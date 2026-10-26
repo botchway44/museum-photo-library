@@ -93,7 +93,7 @@ def run(c, base, cfg, check):
     set_select(c, "#f-cert", "probable")
     c.type_into("#f-evid", HOSTILE_EVIDENCE)
     check("xss: hostile name/evidence did not execute", c.ev("window.__xss") is None)
-    check("xss: face list shows the name as text", cfg["hostile"] in c.ev("document.querySelector('#facelist li').textContent") and c.ev("document.querySelectorAll('#facelist img, #panel img, #facelist script').length") == 0)
+    check("xss: face list shows the name as text", cfg["hostile"] in c.ev("document.querySelector('#facelist li').textContent") and c.ev("document.querySelectorAll('#facelist img, #panel img:not(#cap-img), #facelist script').length") == 0)
     # shortcuts are off while typing: k (skip) typed into the evidence box must not skip the image
     c.ev("document.getElementById('f-evid').focus()")
     c.key("k")
@@ -221,6 +221,14 @@ def sug_state(c):
         return {hidden:document.getElementById('sug').hidden,rows:rows,answer:document.getElementById('sug-answer').textContent,text:document.getElementById('sug').textContent}})()""")
 
 
+def cap_state(c):
+    """What the 'Caption on the photo' panel of the selected face shows."""
+    c.wait("(function(){var i=document.getElementById('cap-img');return document.getElementById('cap').hidden||(i.complete&&i.naturalWidth>0)})()", 10, "caption crop loaded")
+    return c.ev("""(function(){var b=document.getElementById('cap'),i=document.getElementById('cap-img');
+        return {hidden:b.hidden,kind:b.getAttribute('data-kind'),title:b.querySelector('.captitle').textContent,note:document.getElementById('cap-note').textContent,
+        src:i.getAttribute('src'),loaded:i.complete&&i.naturalWidth>0,href:document.getElementById('cap-open').getAttribute('href'),text:b.textContent}})()""")
+
+
 def select_face(c, i):
     c.click("#facelist li:nth-child(%d)" % (i + 1))
     c.wait("document.getElementById('panel').hidden===false", 5)
@@ -243,6 +251,15 @@ def run_suggest(c, base, cfg, check):
     check("suggest: server refuses the assisted view of the locked blind image and sends no names", r["status"] == 403 and "Quentin" not in r["text"] and "uggest" not in r["text"], r["text"][:200])
     r = W.page_get(c, "/api/annotate/images/%s?mode=blind" % b1)
     check("suggest: blind mode response carries an empty suggestion map", r["status"] == 200 and r["json"]["image"]["suggestions"] == {})
+
+    r = W.page_get(c, "/media/caption/%s_cap0" % blind[1])
+    check("caption: the crop of a LOCKED blind image is refused by the media route (404) and the page shows none",
+          r["status"] == 404 and c.ev("document.getElementById('cap').hidden") and "_cap0" not in c.ev("document.documentElement.innerHTML + JSON.stringify(__annotate.suggestions())"))
+    goto(c, blind[0])   # unlocked by this reviewer earlier in the scenario
+    select_face(c, 0)
+    cs = cap_state(c)
+    check("caption: after the unlock the caption crop of that blind image is shown, loaded, with its label", not cs["hidden"] and cs["loaded"] and cs["title"] == "Caption on the photo"
+          and cs["src"] == "/media/caption/%s_cap0" % blind[0], json.dumps(cs)[:300])
 
     # ---------------------------------------------------------------- a control face: the panel looks like any other
     goto(c, p0)
@@ -285,6 +302,39 @@ def run_suggest(c, base, cfg, check):
     select_face(c, 1)
     st = sug_state(c)
     check("suggest: 'From caption' hook row shows the caption name", any("From caption: Cora Caption" in r["text"] for r in st["rows"]), json.dumps(st["rows"])[:300])
+    cs = cap_state(c)
+    check("caption: typed caption shows the crop (loaded, labelled 'Caption on the photo') and a machine-reading note",
+          not cs["hidden"] and cs["loaded"] and cs["title"] == "Caption on the photo" and cs["kind"] == "typed" and "machine reading" in cs["note"]
+          and cs["src"] == "/media/caption/%s_cap1" % p2 and cs["href"] == cs["src"], json.dumps(cs)[:300])
+    cap_row = [r for r in st["rows"] if "From caption" in r["text"]][0]
+    check("caption: the typed name is labelled as a machine reading next to its button, with the Yes button", "Machine reading of the typed caption" in cap_row["text"]
+          and "Yes, that's them" in cap_row["text"])
+    check("caption: Not them / Someone else / Skip are available for it as for the other suggestions", c.ev("['sug-not','sug-else','sug-skip'].every(function(i){return !document.getElementById(i).disabled})"))
+    c.click("#sug-list .sug-caption")
+    check("caption: one click on 'From caption' sets the name and the caption answer", c.ev("__annotate.state().images[%s].faces[1].sg.accepted_source" % js(p2)) == "caption"
+          and c.ev("__annotate.state().images[%s].faces[1].person_name" % js(p2)) == "Cora Caption")
+    saved(c)
+    rec = record(c, p2, "assisted")
+    check("caption: accepted caption answer stored on the server", rec["faces"][1]["suggest"] == {"action": "accepted", "accepted_key": "", "accepted_source": "caption", "typed_name": ""}, json.dumps(rec)[:300])
+    select_face(c, 0)
+    check("caption: a face without a caption shows no caption panel", cap_state(c)["hidden"])
+    select_face(c, 1)
+    # handwriting (p1 face 0): the crop for the reviewer to read, no machine text at all
+    goto(c, p1)
+    select_face(c, 0)
+    cs, st1 = cap_state(c), sug_state(c)
+    check("caption: handwritten caption shows the crop with a 'read it yourself' note", not cs["hidden"] and cs["loaded"] and cs["kind"] == "read" and "Read the caption yourself" in cs["note"], json.dumps(cs)[:300])
+    check("caption: handwriting has NO text suggestion (no 'From caption' row, no caption name in the page)", not any("From caption" in r["text"] for r in st1["rows"])
+          and "caption_name\":\"\"" in c.ev("JSON.stringify(__annotate.suggestions())") and "Cora" not in c.ev("document.getElementById('panel').textContent"))
+    select_face(c, 1)
+    cs = cap_state(c)
+    check("caption: ambiguous link shows the crop with the neighbouring-face note and no name", not cs["hidden"] and cs["kind"] == "ambiguous" and "neighbouring face" in cs["note"]
+          and not any("From caption" in r["text"] for r in sug_state(c)["rows"]), json.dumps(cs)[:300])
+    select_face(c, 0)
+    r = W.page_get(c, "/media/caption/%s_cap0" % p1)
+    check("caption: the crop is a served JPEG for the signed-in reviewer", r["status"] == 200)
+    goto(c, p2)
+    select_face(c, 1)
     c.click("#sug-else")
     check("suggest: Someone else opens a name box with autocomplete from the leads", c.ev("!document.getElementById('sug-typed-row').hidden") and c.ev("document.getElementById('sug-typed').getAttribute('list')") == "names"
           and c.ev("document.querySelectorAll('#names option').length") > 0)

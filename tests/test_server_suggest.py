@@ -205,7 +205,7 @@ class TestBlindRuleAndSecrecy(SuggestCase):
         ctl = full["image"]["suggestions"]["ann04_0"]
         self.assertEqual([c["name"] for c in ctl["candidates"]], ["Wanda Weakling", "Rosa Candidate", "Sven Thirdman"])  # the weak one is first
         for face in full["image"]["suggestions"].values():
-            self.assertEqual(sorted(face), ["candidates", "caption_name", "filename"])
+            self.assertEqual(sorted(face), ["candidates", "caption", "caption_name", "filename"])
             for c in face["candidates"]:
                 self.assertEqual(sorted(c), ["crop", "key", "name"])
         for t in texts:
@@ -232,6 +232,8 @@ class TestAnswers(SuggestCase):
         self.assertEqual(s["ann05_0"]["caption_name"], "")
         self.assertIsNone(s["ann05_1"]["filename"])
         self.assertEqual(s["ann05_1"]["caption_name"], "Cora Caption")
+        self.assertEqual(s["ann05_1"]["caption"], {"url": "/media/caption/ann05_cap1", "link": "linked"})   # a typed name always comes with its crop
+        self.assertIsNone(s["ann05_0"]["caption"])
         self.assertEqual([c["key"] for c in s["ann05_0"]["candidates"]], ["quentin sugg", "rosa cand", "sven third"])
         self.assertEqual(s["ann05_0"]["candidates"][0]["crop"], "sup0_0")
         # the crop is served as a normal media file to signed-in users only
@@ -344,7 +346,8 @@ class TestControlsAndExports(SuggestCase):
         self.assertEqual((meta["kind"], meta["score_bands"]), ("suggestions", "0.2,0.3,0.4,0.6"))
         rows = list(csv.DictReader(io.StringIO(body, newline="")))
         self.assertEqual(list(rows[0].keys()), ["reviewer", "set", "image_id", "face_id", "suggested_keys", "filename_key", "caption_name", "accepted_key",
-                                                "accepted_source", "typed_name", "action", "control", "top_score", "score_band", "updated_at"])
+                                                "accepted_source", "typed_name", "action", "control", "top_score", "score_band", "updated_at",
+                                                "caption_crop", "caption_link", "caption_class"])
         by = {(x["reviewer"], x["face_id"]): x for x in rows}
         self.assertEqual(len(rows), 6)
         a = by[("alice", "ann04_0")]

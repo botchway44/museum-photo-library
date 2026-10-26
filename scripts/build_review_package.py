@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from cv_experiments import annotate as ANN  # noqa: E402
 from cv_experiments import annotate_pkg as AP  # noqa: E402
+from cv_experiments import caption_pkg as CP  # noqa: E402
 from cv_experiments import linking as L  # noqa: E402
 from cv_experiments import people as P  # noqa: E402
 from cv_experiments import review_build as RB  # noqa: E402
@@ -238,9 +239,32 @@ def assemble(args):
     return data, dict(need_crops), need_big, rowmap, info, [r for r in rows]
 
 
-def build_suggestions(args, ctx, pilot_ids, groups_ids, blind_ids, detections):
+def build_caption_crops(args, rowmap, pilot_ids, groups_ids, detections, out):
+    """Caption crops (task A6): for every captioned face of the annotate images (any text class, any link status: typed, light region,
+    unlabelled handwriting, ambiguous links) one JPEG of the caption block (+ small margin, <= 700 px wide) in out/annotate/captions/<key>.jpg
+    from the EXIF-oriented original. Returns ({face_id: {key, link, cls, ...}}, stats). A caption whose crop could not be made is left out
+    (it is never shown without its picture, and a name is never shown without its crop)."""
+    if not args.captions or not Path(args.caption_leads).is_file():
+        return {}, None
+    faces = {f["face_id"] for iid in list(pilot_ids) + list(groups_ids) for f in detections.get(iid, [])}
+    cap_faces = CP.captioned_faces(CP.read_rows(args.caption_leads), faces)
+    cap_faces = {f: c for f, c in cap_faces.items() if c["image_id"] in rowmap}
+    cdir = out / "annotate" / "captions"
+    written, failed = CP.write_crops(cap_faces, lambda i: Path(args.root) / rowmap[i]["path"], cdir,
+                                     lambda i: (int(float(rowmap[i]["width"])), int(float(rowmap[i]["height"]))))
+    cap_faces = {f: c for f, c in cap_faces.items() if c["key"] in set(written)}
+    stats = dict(faces=len(cap_faces), crop_files=len(written), failed=len(failed), images=len({c["image_id"] for c in cap_faces.values()}),
+                 by_link={k: sum(1 for c in cap_faces.values() if c["link"] == k) for k in CP.CAP_LINKS},
+                 by_class={k: sum(1 for c in cap_faces.values() if c["cls"] == k) for k in CP.CAP_CLASSES},
+                 bytes=sum((cdir / (k + ".jpg")).stat().st_size for k in written),
+                 sha256=hashlib.sha256(b"".join(sha256_file(cdir / (k + ".jpg")).encode() for k in written)).hexdigest())
+    return cap_faces, stats
+
+
+def build_suggestions(args, ctx, pilot_ids, groups_ids, blind_ids, detections, cap_faces=None):
     """'Looks like' section for every model face of the annotate images (cv_experiments/suggest_pkg.py). Returns (section, crop face ids,
-    {face_id: box in manifest pixels}). Reference crops never come from a blind-subset image."""
+    {face_id: box in manifest pixels}). Reference crops never come from a blind-subset image. cap_faces: build_caption_crops() result;
+    the typed caption names (data/private/caption_names.csv, typed-class captions only) are kept only for faces that have a caption crop."""
     face_ids, face_images, emb = L.load_faces(args.embeddings, args.index)  # ALL faces: blind-subset faces are queries too
     image_leads = ctx["image_leads"]
     gallery, _ = L.build_gallery(face_ids, face_images, image_leads)
@@ -256,7 +280,7 @@ def build_suggestions(args, ctx, pilot_ids, groups_ids, blind_ids, detections):
     single_lead = {im: ld.person_key for im, ld in image_leads.items() if ld.kind == "single"}
     page_id = ANN.page_id(ann_ids)
     section, crops = SP.build_suggest(annotate_faces, ctx["sug_rows"], names, lead_keys, single_lead, blind, pool, face_index, args.seed, page_id,
-                                      args.suggest_control_frac, SP.read_caption_names(args.caption_names))
+                                      args.suggest_control_frac, SP.read_caption_names(args.caption_names), captions=cap_faces)
     return section, crops, {f: ctx["box_of"][f] for f in crops if f in ctx["box_of"]}
 
 
@@ -330,7 +354,10 @@ def main(argv=None):
                     help="CSV with image_id column: the second annotate set 'groups' (scripts/build_groups_set.py); used when the file exists")
     ap.add_argument("--suggest", action=argparse.BooleanOptionalAction, default=True, help="embed the 'looks like' suggestions (only with the annotate section)")
     ap.add_argument("--suggest-control-frac", type=float, default=0.15, help="fraction of faces whose top suggestion is replaced by a deliberately weak one")
-    ap.add_argument("--caption-names", default=str(d / "caption_names.csv"), help="optional OCR hook: image_id,face_id,caption_name (see cv_experiments/suggest_pkg.py)")
+    ap.add_argument("--caption-names", default=str(d / "caption_names.csv"),
+                    help="optional OCR hook: image_id,face_id,caption_name = typed-class captions only (scripts/build_caption_names.py)")
+    ap.add_argument("--caption-leads", default=str(d / "caption_leads.csv"), help="scripts/link_captions.py output: every captioned face gets a caption crop")
+    ap.add_argument("--captions", action=argparse.BooleanOptionalAction, default=True, help="embed caption crops (only with the 'looks like' section)")
     ap.add_argument("--policy", default=str(ANN.POLICY_PATH))
     ap.add_argument("--leads", default=str(d / "people_leads.csv"))
     args = ap.parse_args(argv)
@@ -343,7 +370,8 @@ def main(argv=None):
     (out / "crops").mkdir()
     # ---- the annotate section is decided BEFORE the images are processed: reference crops of the suggestions are made in the same pass
     section = files = None
-    sug_stats = None
+    sug_stats = cap_stats = None
+    caption_digest = b""
     pilot_ids = AP.read_ids(args.pilot) if Path(args.pilot).is_file() else []
     groups_ids = AP.read_ids(args.groups) if Path(args.groups).is_file() else []
     inputs_ok = False
@@ -356,7 +384,9 @@ def main(argv=None):
         blind_ids = AP.read_ids(args.blind_file) if Path(args.blind_file).exists() else []
         suggest = None
         if args.suggest and Path(args.suggestions).is_file():
-            suggest, crop_ids, crop_boxes = build_suggestions(args, info["ctx"], pilot_ids, groups_ids, blind_ids, RB.load_detections(args.detections))
+            dets = RB.load_detections(args.detections)
+            cap_faces, cap_stats = build_caption_crops(args, rowmap, pilot_ids, groups_ids, dets, out)
+            suggest, crop_ids, crop_boxes = build_suggestions(args, info["ctx"], pilot_ids, groups_ids, blind_ids, dets, cap_faces)
             sug_stats = SP.section_stats(suggest)
             for fid, box in crop_boxes.items():
                 lst = need_crops.setdefault(fid.rsplit("_", 1)[0], [])
@@ -387,9 +417,10 @@ def main(argv=None):
         if section.get("suggest") and failed_faces:  # a candidate without its reference crop is dropped (never shown without the picture)
             for fe in section["suggest"]["faces"].values():
                 fe["c"] = [c for c in fe["c"] if c["crop"] not in failed_faces]
-            section["suggest"]["faces"] = {k: v for k, v in section["suggest"]["faces"].items() if v["c"] or v["file"] or v["caption_name"]}
+            section["suggest"]["faces"] = {k: v for k, v in section["suggest"]["faces"].items() if v["c"] or v["file"] or v["caption_name"] or v.get("cap")}
             section["suggest"]["controls"] = [c for c in section["suggest"]["controls"] if c in section["suggest"]["faces"]]
         annotate_bytes = AP.section_bytes(section)
+        caption_digest = cap_stats["sha256"].encode() if cap_stats else b""
         (out / "annotate" / "images").mkdir(parents=True)
         for rel, src in files:
             shutil.copyfile(src, out / rel)
@@ -398,8 +429,9 @@ def main(argv=None):
         ann_summary = dict(images=len(section["images"]), sets=sets, blind=sum(1 for i in section["images"] if i["blind"]),
                            model_boxes=sum(len(i["faces"]) for i in section["images"]), policy_sha256=section["policy"]["sha256"],
                            detections_fingerprint=section["detections_fingerprint"], groups_fingerprint=section["groups_fingerprint"],
-                           names=len(section["names"]), suggestions=SP.section_stats(section["suggest"]) if section.get("suggest") else None)
-    pkg_id = finalize(data, out, annotate_bytes)
+                           names=len(section["names"]), suggestions=SP.section_stats(section["suggest"]) if section.get("suggest") else None,
+                           captions=cap_stats)
+    pkg_id = finalize(data, out, annotate_bytes + caption_digest)  # the id covers the caption crops too
 
     counts = dict(pairs=len(data["pairs"]), labels=len(data["labels"]), dups=len(data["dups"]), aliases=len(data["aliases"]))
     prov = {k: sum(1 for p in data["pairs"] if p["prov"] == k) for k in RB.PAIR_KINDS}
@@ -417,7 +449,7 @@ def main(argv=None):
                    failed_images=len(failed_images), failed_faces=len(failed_faces), annotate=ann_summary,
                    excluded_blind_from_tasks=info["excluded_from_tasks"])
     cfg = dict(args={k: v for k, v in vars(args).items()}, summary=summary,
-               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads", "groups", "caption_names")
+               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads", "groups", "caption_names", "caption_leads")
                        if Path(getattr(args, k)).exists()})
     Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
     (Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))

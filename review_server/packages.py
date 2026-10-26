@@ -24,9 +24,14 @@ from review_server import db, policy_page, repo, tasks
 FORMAT = "museum-review-data-v1"
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 PKG_RE = re.compile(r"^[A-Za-z0-9]{6,40}\Z")
-MEDIA_RE = re.compile(r"^(thumbs|crops|annotate/images)/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg\Z", re.I)
-MEDIA_KIND = {"thumbs": "thumb", "crops": "crop", "annotate/images": "display"}
-MEDIA_DIR = {"thumb": "thumbs", "crop": "crops", "display": "display"}  # directory under media/<package_id>/
+MEDIA_RE = re.compile(r"^(thumbs|crops|annotate/images|annotate/captions)/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg\Z", re.I)
+MEDIA_KIND = {"thumbs": "thumb", "crops": "crop", "annotate/images": "display", "annotate/captions": "caption"}
+MEDIA_DIR = {"thumb": "thumbs", "crop": "crops", "display": "display", "caption": "captions"}  # directory under media/<package_id>/
+# caption crops (task A6): key = <image_id>_cap<N> (strict), at most CAPTION_MAX_W px wide, small files
+CAPTION_KEY_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})_cap([0-9]{1,3})\Z")
+CAPTION_MAX_W, CAPTION_MAX_H, MAX_CAPTION_FILE = 700, 1400, 1024 * 1024
+CAPTION_LINKS = ("linked", "group", "ambiguous")
+CAPTION_CLASSES = ("typed_label", "light_region", "unlabelled")
 ANNOTATE_FILE = "annotate/annotate.json"
 ANNOTATE_FORMAT = "museum-annotate-v1"
 SUGGEST_FORMAT = "museum-suggest-v1"
@@ -197,7 +202,7 @@ class _DirArchive(_Archive):
             p = ann / "annotate.json"
             if p.is_file() and not p.is_symlink():
                 self.rels[ANNOTATE_FILE] = p.stat().st_size
-        for sub in ("thumbs", "crops", "annotate/images"):
+        for sub in ("thumbs", "crops", "annotate/images", "annotate/captions"):
             d = base / sub
             if not d.is_dir() or d.is_symlink() or (sub.startswith("annotate/") and ann.is_symlink()):
                 continue
@@ -432,7 +437,7 @@ def _validate_suggest(sg, clean, blind_ids):
     fl = sg.get("faces")
     if not isinstance(fl, dict) or len(fl) > 50000:
         raise PackageError("bad_package", "annotate: invalid suggest faces.")
-    faces, crops = {}, set()
+    faces, crops, caption_keys = {}, set(), set()
     for fid, e in fl.items():
         if fid not in model_faces or not isinstance(e, dict):
             raise PackageError("bad_package", "annotate: suggestion for an unknown face.")
@@ -453,12 +458,59 @@ def _validate_suggest(sg, clean, blind_ids):
         if fk != "" and fk not in names:
             raise PackageError("bad_package", "annotate: invalid filename suggestion.")
         cap = _text(e.get("caption_name", ""), "caption name", 200)
-        faces[fid] = {"image_id": model_faces[fid], "c": cands, "scores": scores, "file": {"k": fk, "n": names[fk]} if fk else None, "caption_name": cap}
+        ckey = e.get("cap", "")
+        clink, ccls = e.get("cap_link", ""), e.get("cap_cls", "")
+        if ckey != "":
+            km = CAPTION_KEY_RE.match(ckey) if isinstance(ckey, str) else None
+            if not km or km.group(1) != model_faces[fid]:
+                raise PackageError("bad_package", "annotate: invalid caption crop key (must be <image id>_cap<N> of this face's image).")
+            if clink not in CAPTION_LINKS or ccls not in CAPTION_CLASSES:
+                raise PackageError("bad_package", "annotate: invalid caption link or class.")
+            caption_keys.add(ckey)
+        elif clink != "" or ccls != "":
+            raise PackageError("bad_package", "annotate: caption link without a caption crop.")
+        if cap and not (ckey and clink in ("linked", "group") and ccls == "typed_label"):
+            raise PackageError("bad_package", "annotate: a caption name needs a typed caption crop with a linked or group link (handwriting is never "
+                                              "machine-read, and a name is never shown without the picture).")
+        faces[fid] = {"image_id": model_faces[fid], "c": cands, "scores": scores, "file": {"k": fk, "n": names[fk]} if fk else None, "caption_name": cap,
+                      "cap": ckey, "cap_link": clink, "cap_cls": ccls}
     ctl = sg.get("controls")
     if not isinstance(ctl, list) or len(set(ctl)) != len(ctl) or any(c not in faces or not faces[c]["c"] for c in ctl):
         raise PackageError("bad_package", "annotate: invalid control list.")
     return {"meta": {"score_bands": [float(b) for b in bands], "control_frac": frac, "seed": sg.get("seed") if isinstance(sg.get("seed"), int) else None},
-            "faces": faces, "controls": set(ctl), "crops": crops}
+            "faces": faces, "controls": set(ctl), "crops": crops, "captions": caption_keys}
+
+
+def _jpeg_size(path):
+    """(width, height) from the first SOF marker of a JPEG file, or None when it cannot be found (no image library needed)."""
+    with open(path, "rb") as fh:
+        head = fh.read(1 << 16)
+    if head[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 9 < len(head):
+        if head[i] != 0xFF:
+            i += 1
+            continue
+        m = head[i + 1]
+        if m == 0xFF:
+            i += 1
+            continue
+        if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7:
+            i += 2
+            continue
+        seglen = int.from_bytes(head[i + 2:i + 4], "big")
+        if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(head[i + 7:i + 9], "big"), int.from_bytes(head[i + 5:i + 7], "big")
+        i += 2 + seglen
+    return None
+
+
+def _check_caption_jpeg(path):
+    """A caption crop must be a JPEG of a sane size (builder: <= 700 px wide). Anything else refuses the whole package."""
+    dims = _jpeg_size(path)
+    if dims is None or not (1 <= dims[0] <= CAPTION_MAX_W and 1 <= dims[1] <= CAPTION_MAX_H):
+        raise PackageError("bad_package", "A caption crop is not a JPEG of at most %d px wide." % CAPTION_MAX_W)
 
 
 def _load_json(arc, rel, limit, budget, what):
@@ -510,6 +562,7 @@ def _import(settings, source, imported_by, force):
                 where[kk] = rel
                 present.setdefault(kk[0], set()).add(kk[1])
         thumbs_present, crops_present, displays = present.get("thumb", set()), present.get("crop", set()), present.get("display", set())
+        captions_present = present.get("caption", set())
         _check_references(items, thumbs_present, crops_present)
         ref_thumbs, ref_crops = _referenced(items)
         ann = policy_html = None
@@ -524,9 +577,13 @@ def _import(settings, source, imported_by, force):
                 if missing:
                     raise PackageError("bad_package", "annotate: %d suggestion reference crop(s) are missing from the package (e.g. %s)." % (len(missing), missing[0]))
                 ref_crops = set(ref_crops) | ann["suggest"]["crops"]
-        elif displays:
-            raise PackageError("bad_package", "annotate display images without annotate.json.")
-        wanted = sorted({("thumb", k) for k in ref_thumbs} | {("crop", k) for k in ref_crops} | {("display", k) for k in displays})
+            expected_captions = ann["suggest"]["captions"] if ann["suggest"] is not None else set()
+            if captions_present != expected_captions:
+                raise PackageError("bad_package", "annotate: caption crops do not match the captions named by the suggestions (%d files for %d captions)."
+                                   % (len(captions_present), len(expected_captions)))
+        elif displays or captions_present:
+            raise PackageError("bad_package", "annotate display images or caption crops without annotate.json.")
+        wanted = sorted({("thumb", k) for k in ref_thumbs} | {("crop", k) for k in ref_crops} | {("display", k) for k in displays} | {("caption", k) for k in captions_present})
         unreferenced = sum(len(keys) for keys in present.values()) - len(wanted)
         return _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, items, ann, policy_html, wanted, where, unreferenced)
     finally:
@@ -558,7 +615,10 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
             (stage / folder).mkdir(parents=True)
         try:
             for kind, key in wanted:  # one photo at a time: nothing but one 1 MiB chunk is in memory
-                arc.extract(where[(kind, key)], stage / MEDIA_DIR[kind] / (key + ".jpg"), MAX_MEDIA_FILE, budget)
+                dest = stage / MEDIA_DIR[kind] / (key + ".jpg")
+                arc.extract(where[(kind, key)], dest, MAX_CAPTION_FILE if kind == "caption" else MAX_MEDIA_FILE, budget)
+                if kind == "caption":
+                    _check_caption_jpeg(dest)
             with db.tx(conn):
                 counts = {t: len(v) for t, v in items.items()}
                 if ann is not None:
@@ -608,9 +668,12 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
                                       for c in ann["images"]])
                     if sug:
                         conn.executemany("INSERT INTO annotate_suggest(package_id, image_id, face_id, payload_json, control, top_score) VALUES (?,?,?,?,?,?)",
-                                         [(pid, e["image_id"], fid, json.dumps({"c": e["c"], "file": e["file"], "caption_name": e["caption_name"]}, sort_keys=True),
+                                         [(pid, e["image_id"], fid, json.dumps({"c": e["c"], "file": e["file"], "caption_name": e["caption_name"], "cap": e["cap"], "cap_link": e["cap_link"], "cap_cls": e["cap_cls"]}, sort_keys=True),
                                            int(fid in sug["controls"]), e["scores"][0] if e["scores"] else None) for fid, e in sorted(sug["faces"].items())])
                         counts["suggestions"] = len(sug["faces"])
+                        if sug["captions"]:
+                            counts["caption_crops"] = len(sug["captions"])
+                            counts["caption_faces"] = sum(1 for e in sug["faces"].values() if e["cap"])
                 repo.audit(conn, settings.clock, imported_by, "package_import", {"package_id": pid, "counts": counts, "force": bool(force),
                                                                                    "replaced_active": removed_old or (active["package_id"] if active else None)})
                 if final.exists():
@@ -632,5 +695,5 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
             shutil.rmtree(media_root / removed_old, ignore_errors=True)
     finally:
         conn.close()
-    return {"package_id": pid, "counts": counts, "thumbs": sum(1 for k, _ in wanted if k == "thumb"), "crops": sum(1 for k, _ in wanted if k == "crop"),
+    return {"package_id": pid, "counts": counts, "captions": sum(1 for k, _ in wanted if k == "caption"), "thumbs": sum(1 for k, _ in wanted if k == "thumb"), "crops": sum(1 for k, _ in wanted if k == "crop"),
             "display": sum(1 for k, _ in wanted if k == "display"), "unreferenced_media_ignored": unreferenced, "unpacked_bytes": budget.used}

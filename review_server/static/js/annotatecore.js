@@ -74,9 +74,20 @@
   }
 
   // ---- 'looks like' suggestions (assisted pass only; the server sends them with the model boxes and never in blind mode)
-  // entry = {candidates:[{key,name,crop}], filename:{key,name}|null, caption_name:''}  (no scores, no control flag: the server keeps those)
+  // entry = {candidates:[{key,name,crop}], filename:{key,name}|null, caption_name:'', caption:{url,link}|null}  (no scores, no control flag: the server keeps those)
   function suggestEntry(sug, face) { return sug && face && face.source === 'model' && sug[face.model_face_id] ? sug[face.model_face_id] : null; }
   function hasSuggestions(entry) { return !!entry && (entry.candidates.length > 0 || !!entry.filename || !!entry.caption_name); }
+  // ---- caption on the photograph (task A6). entry.caption = {url, link: linked|group|ambiguous} | null: the crop of the caption block, for
+  // handwriting as well as typed captions, so that the reviewer can READ it. entry.caption_name = the machine reading of a TYPED caption
+  // (never for handwriting, never for an ambiguous link: the server never sends one).
+  function hasCaption(entry) { return !!entry && !!entry.caption && !!entry.caption.url; }
+  // the note under the crop; kind: 'ambiguous' | 'typed' | 'read'. No OCR text is ever part of this (the only machine text is caption_name)
+  function captionNote(entry) {
+    if (!hasCaption(entry)) return { kind: '', text: '' };
+    if (entry.caption.link === 'ambiguous') return { kind: 'ambiguous', text: 'This caption may belong to a neighbouring face. Read it and use it only if it fits this face. No name is suggested from it.' };
+    if (entry.caption_name) return { kind: 'typed', text: 'Typed caption. The name offered below is a machine reading of it and can be wrong: check it against this picture.' };
+    return { kind: 'read', text: 'Read the caption yourself. No machine reading is offered (handwriting and unclear text are not read by the computer).' };
+  }
   function nameOfAnswer(entry, sg) {
     if (!sg || !entry) return '';
     if (sg.action === 'typed') return sg.typed_name;
@@ -156,7 +167,7 @@
     return true;
   }
 
-  var exp = { suggestEntry: suggestEntry, hasSuggestions: hasSuggestions, answerSuggestion: answerSuggestion, nameFieldEdited: nameFieldEdited, nameOfAnswer: nameOfAnswer,
+  var exp = { suggestEntry: suggestEntry, hasSuggestions: hasSuggestions, hasCaption: hasCaption, captionNote: captionNote, answerSuggestion: answerSuggestion, nameFieldEdited: nameFieldEdited, nameOfAnswer: nameOfAnswer,
     describeAnswer: describeAnswer, recordToImage: recordToImage, imageToBody: imageToBody, viewMode: viewMode, readOnly: readOnly, metaFor: metaFor, describe: describe,
     describeLocal: describeLocal, saveText: saveText, progressText: progressText, localProgress: localProgress, matchesFilter: matchesFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = exp; else root.AnnotateCore = exp;

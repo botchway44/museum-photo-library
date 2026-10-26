@@ -65,7 +65,9 @@ class TestAnnotateEndToEnd(unittest.TestCase):
         imgs = annotate_images(3, 3, None, 2)
         cls.control_face = "ann03_0"   # first candidate of this face is the deliberately weak one
         cls.package, cls.section = make_annotate_package(
-            cls.pkg, imgs, suggest={"controls": [cls.control_face], "file_faces": {"ann05_0": "fiona file"}, "caption": {"ann05_1": "Cora Caption"}},
+            cls.pkg, imgs, suggest={"controls": [cls.control_face], "file_faces": {"ann05_0": "fiona file"}, "caption": {"ann05_1": "Cora Caption"},
+                     "caption_crops": {"ann04_0": ("linked", "unlabelled"), "ann04_1": ("ambiguous", "unlabelled"),     # handwriting; unsure link
+                                       "ann00_0": ("linked", "light_region"), "ann01_0": ("linked", "unlabelled")}},    # blind images (ann00 gets unlocked)
             section_mutator=lambda s: s["suggest"]["people"].__setitem__("sven third", cls.hostile_name))
         cls.blind = [i["id"] for i in cls.section["images"] if i["blind"]]
         cls.plain = [i["id"] for i in cls.section["images"] if not i["blind"] and i["set"] == "pilot"]

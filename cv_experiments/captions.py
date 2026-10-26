@@ -110,6 +110,13 @@ def stratified_sample(rows, n_unidentified=150, seed=0):
     return sorted(keep, key=lambda r: r["image_id"])
 
 
+def select_images(rows, all_images=False, n_unidentified=150, seed=0):
+    """Images to OCR: every manifest row (all_images, task A6) or the stratified sample of task C1. Sorted by image id."""
+    if all_images:
+        return sorted(rows, key=lambda r: r["image_id"])
+    return stratified_sample(rows, n_unidentified, seed)
+
+
 # ----------------------------------------------------------------------------- line / block classification
 
 # Photographer imprints printed on card mounts are text but not name captions: address and trade words.

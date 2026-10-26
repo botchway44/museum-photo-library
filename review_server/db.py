@@ -245,6 +245,25 @@ MIGRATIONS = [
     );
     CREATE INDEX annotation_suggest_image ON annotation_suggest(user_id, package_id, image_id);
     """,
+    # v4: caption crops (task A6). media.kind gains 'caption' (table rebuilt again: SQLite cannot alter a CHECK) and the per-face answer log
+    # records whether a caption crop was shown (caption_crop 0/1), how sure its link was and the text class of the caption.
+    """
+    CREATE TABLE media_v4(
+      id INTEGER PRIMARY KEY,
+      package_id TEXT NOT NULL REFERENCES packages(package_id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('thumb','crop','display','caption')),
+      key TEXT NOT NULL,
+      path TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      UNIQUE(package_id, kind, key)
+    );
+    INSERT INTO media_v4(id, package_id, kind, key, path, content_type) SELECT id, package_id, kind, key, path, content_type FROM media;
+    DROP TABLE media;
+    ALTER TABLE media_v4 RENAME TO media;
+    ALTER TABLE annotation_suggest ADD COLUMN caption_crop INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE annotation_suggest ADD COLUMN caption_link TEXT NOT NULL DEFAULT '';
+    ALTER TABLE annotation_suggest ADD COLUMN caption_class TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

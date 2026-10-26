@@ -141,6 +141,42 @@ test('suggestion entries: lookup by model face, nothing for manual boxes or miss
   assert.equal(AC.hasSuggestions({ candidates: [], filename: null, caption_name: '' }), false);
 });
 
+// ---------------------------------------------------------------- caption on the photo (task A6)
+const CAP = (link) => ({ url: '/media/caption/img1_cap0', link: link });
+
+test('caption crop: shown for typed and handwritten captions, note text never carries machine text', () => {
+  const typed = { candidates: [], filename: null, caption_name: 'Cap Name', caption: CAP('linked') };
+  const hand = { candidates: [], filename: null, caption_name: '', caption: CAP('linked') };
+  const amb = { candidates: [], filename: null, caption_name: '', caption: CAP('ambiguous') };
+  assert.deepEqual([AC.hasCaption(typed), AC.hasCaption(hand), AC.hasCaption(amb), AC.hasCaption(SUGG), AC.hasCaption(null)], [true, true, true, false, false]);
+  assert.equal(AC.captionNote(typed).kind, 'typed');
+  assert.match(AC.captionNote(typed).text, /machine reading/);
+  assert.equal(AC.captionNote(hand).kind, 'read');
+  assert.match(AC.captionNote(hand).text, /Read the caption yourself/);
+  assert.equal(AC.captionNote(amb).kind, 'ambiguous');
+  assert.match(AC.captionNote(amb).text, /neighbouring face/);
+  for (const e of [typed, hand, amb]) assert.equal(AC.captionNote(e).text.indexOf('Cap Name'), -1);
+  assert.deepEqual(AC.captionNote(SUGG), { kind: '', text: '' });
+  // a crop alone does not make a 'looks like' box; a typed name does
+  assert.equal(AC.hasSuggestions(hand), false);
+  assert.equal(AC.hasSuggestions(typed), true);
+});
+
+test('typed caption name keeps the same Yes / Not them semantics as the other suggestions; a crop-only face has no caption answer', () => {
+  const typed = { candidates: [], filename: null, caption_name: 'Cap Name', caption: CAP('linked') };
+  const f = mkFace();
+  assert.equal(AC.answerSuggestion(f, typed, { type: 'caption' }), true);
+  assert.deepEqual([f.person_name, f.sg.action, f.sg.accepted_source, f.sg.accepted_key], ['Cap Name', 'accepted', 'caption', '']);
+  assert.equal(AC.answerSuggestion(f, typed, { type: 'notthem' }), true);
+  assert.deepEqual([f.person_name, f.sg.action], ['', 'rejected_all']);
+  const hand = { candidates: [], filename: null, caption_name: '', caption: CAP('linked') };
+  const g = mkFace();
+  assert.equal(AC.answerSuggestion(g, hand, { type: 'caption' }), false);      // handwriting has no machine reading to accept
+  assert.equal(g.sg, undefined);
+  assert.equal(AC.nameFieldEdited(g, hand, 'Read By Me'), true);               // the reviewer types what they read
+  assert.deepEqual([g.sg.action, g.sg.typed_name], ['typed', 'Read By Me']);
+});
+
 test('answering suggestions sets name and answer, one click each', () => {
   const f = mkFace();
   assert.equal(AC.answerSuggestion(f, SUGG, { type: 'candidate', key: 'kb' }), true);

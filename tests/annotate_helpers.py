@@ -44,9 +44,11 @@ PEOPLE = {"quentin sugg": "Quentin Suggested", "rosa cand": "Rosa Candidate", "s
 WEAK_KEY, WEAK_SCORE = "wanda weak", -0.0517
 
 
-def build_suggest(images, controls=(), file_faces=None, caption=None, seed=0):
+def build_suggest(images, controls=(), file_faces=None, caption=None, seed=0, caption_crops=None):
     """'Looks like' section for every model face of `images`: candidates A, B, C (crops sup0_0..sup2_0, scores .61 .52 .43); a control face
-    has the weak candidate in first place (wanda weak, score -0.0517). file_faces: {face_id: person_key} filename suggestions; caption: {face_id: name}."""
+    has the weak candidate in first place (wanda weak, score -0.0517). file_faces: {face_id: person_key} filename suggestions; caption: {face_id: name}
+    (a TYPED caption: such a face also gets a linked typed_label caption crop, as the importer requires); caption_crops: {face_id: (link, cls)} a caption
+    crop without a name (handwriting: ("linked", "unlabelled"); unsure link: ("ambiguous", "unlabelled")). The crop key is <image>_cap<face index>."""
     faces = {}
     for im in images:
         for f in im["faces"]:
@@ -55,6 +57,9 @@ def build_suggest(images, controls=(), file_faces=None, caption=None, seed=0):
             if fid in controls:
                 c = [{"k": WEAK_KEY, "crop": "sup3_0", "s": WEAK_SCORE}] + c[1:]
             faces[fid] = {"c": c, "file": (file_faces or {}).get(fid, ""), "caption_name": (caption or {}).get(fid, "")}
+            cc = (caption_crops or {}).get(fid) or (("linked", "typed_label") if fid in (caption or {}) else None)
+            if cc:
+                faces[fid].update({"cap": "%s_cap%s" % (im["id"], fid.rsplit("_", 1)[1]), "cap_link": cc[0], "cap_cls": cc[1]})
     return {"format": "museum-suggest-v1", "seed": seed, "control_frac": 0.15, "score_bands": [0.2, 0.3, 0.4, 0.6], "people": dict(PEOPLE),
             "faces": faces, "controls": sorted(controls)}
 
@@ -95,6 +100,10 @@ def make_annotate_package(folder, images=None, section_mutator=None, package_id=
         for k in range(4):  # reference crops (faces of non-blind photos)
             (folder / "crops" / ("sup%d_0.jpg" % k)).write_bytes(jpeg_bytes(k + 300))
     section = build_section(images, suggest=sug)
+    if sug:
+        (folder / "annotate" / "captions").mkdir(parents=True)
+        for k, key in enumerate(sorted({e["cap"] for e in sug["faces"].values() if e.get("cap")})):
+            (folder / "annotate" / "captions" / (key + ".jpg")).write_bytes(jpeg_bytes(k + 400))
     if section_mutator:
         section_mutator(section)
     (folder / "annotate" / "images").mkdir(parents=True)

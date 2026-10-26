@@ -25,6 +25,7 @@ MODES = ("blind", "assisted")
 SETS = ("pilot", "groups")
 SUGGEST_ACTIONS = ("accepted", "rejected_all", "typed", "skipped")
 SUGGEST_SOURCES = ("looks_like", "filename", "caption")
+CAPTION_KEY_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})_cap[0-9]{1,3}\Z")
 MIN_SIZE = 2.0  # original pixels, same as AnnMath.MIN_SIZE
 MAX_FACES = 120  # the pilot's busiest image has 33 model boxes; 120 faces still fit the 64 KiB JSON body limit
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
@@ -120,6 +121,17 @@ def may_see_model_boxes(conn, uid, pid, row):
     return (not row["blind"]) or is_unlocked(conn, uid, pid, row["image_id"])
 
 
+def caption_media_allowed(conn, uid, pid, key):
+    """Media route rule for kind 'caption' (task A6): a caption crop is derived from the detection boxes (which block belongs to which
+    face), so the crop of a LOCKED blind image is withheld exactly like its boxes and suggestions (the route answers 404, the same as for
+    an unknown key). Crops of other images are served. A key that does not name an annotate image of this package is refused."""
+    m = CAPTION_KEY_RE.match(key or "")
+    if not m:
+        return False
+    row = image_row(conn, pid, m.group(1))
+    return row is not None and may_see_model_boxes(conn, uid, pid, row)
+
+
 # ------------------------------------------------------------------ 'looks like' suggestions (task A5)
 
 def stored_suggestions(conn, pid, image_id):
@@ -134,14 +146,18 @@ def stored_suggestions(conn, pid, image_id):
 
 
 def reviewer_suggestions(conn, uid, pid, row, mode):
-    """What the signed-in reviewer may see: {face_id: {candidates:[{key,name,crop}], filename:{key,name}|None, caption_name}}.
-    The ONLY route from stored suggestions to a response. Empty for blind mode and for a blind image that this user has not
-    unlocked (the same rule as the model boxes: the suggestions belong to the model output). No score, no control flag, no band."""
+    """What the signed-in reviewer may see: {face_id: {candidates:[{key,name,crop}], filename:{key,name}|None, caption_name,
+    caption:{url, link}|None}}. `caption` = the crop of the caption on the photograph (task A6; link linked|group|ambiguous), `caption_name`
+    = the machine reading of a TYPED caption (never for handwriting or an ambiguous link; the builder and the importer enforce that).
+    The ONLY route from stored suggestions, caption names and caption links to a response. Empty for blind mode and for a blind image that
+    this user has not unlocked (the same rule as the model boxes: all of it is derived from the detection boxes). No score, no control
+    flag, no band, no caption text class."""
     if mode != "assisted" or not may_see_model_boxes(conn, uid, pid, row):
         return {}
     return {fid: {"candidates": [{"key": c["k"], "name": c["n"], "crop": c["crop"]} for c in e["c"]],
                   "filename": {"key": e["file"]["k"], "name": e["file"]["n"]} if e.get("file") else None,
-                  "caption_name": e.get("caption_name", "")}
+                  "caption_name": e.get("caption_name", ""),
+                  "caption": {"url": "/media/caption/" + e["cap"], "link": e.get("cap_link", "")} if e.get("cap") else None}
             for fid, e in stored_suggestions(conn, pid, row["image_id"]).items()}
 
 
@@ -325,9 +341,11 @@ def save(conn, clock, uid, pid, row, mode, data):
             s, e = f.get("suggest"), sugs.get(f["face_id"])
             if s and e:  # what was shown, the control flag and the score come from the server's own store
                 rows.append((uid, pid, iid, f["face_id"], json.dumps([c["k"] for c in e["c"]]), e["file"]["k"] if e.get("file") else "", e.get("caption_name", ""),
-                             s["accepted_key"], s["accepted_source"], s["typed_name"], s["action"], int(e["control"]), e["top_score"], ts))
+                             s["accepted_key"], s["accepted_source"], s["typed_name"], s["action"], int(e["control"]), e["top_score"], ts,
+                             int(bool(e.get("cap"))), e.get("cap_link", ""), e.get("cap_cls", "")))
         conn.executemany("""INSERT INTO annotation_suggest(user_id, package_id, image_id, face_id, shown_json, filename_key, caption_name, accepted_key,
-                            accepted_source, typed_name, action, control, top_score, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
+                            accepted_source, typed_name, action, control, top_score, updated_at, caption_crop, caption_link, caption_class)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
     rec = {"image_id": iid, "mode": mode, "image_decision": decision, "skip_reason": reason, "updated_at": ts, "faces": faces}
     conn.execute("INSERT INTO annotation_log(user_id, package_id, image_id, mode, action, state_json, at) VALUES (?,?,?,?,'save',?,?)",
                  key + (json.dumps(rec, sort_keys=True), ts))
@@ -438,7 +456,7 @@ def export_csv(conn, clock, pid, user, mode, safe=False, set_name="pilot"):
 
 
 SUGGEST_COLUMNS = ["reviewer", "set", "image_id", "face_id", "suggested_keys", "filename_key", "caption_name", "accepted_key", "accepted_source",
-                   "typed_name", "action", "control", "top_score", "score_band", "updated_at"]
+                   "typed_name", "action", "control", "top_score", "score_band", "updated_at", "caption_crop", "caption_link", "caption_class"]
 
 
 def suggestion_rows(conn, pid):
@@ -455,7 +473,8 @@ def suggestion_rows(conn, pid):
                     "suggested_keys": "|".join(json.loads(r["shown_json"])), "filename_key": r["filename_key"], "caption_name": r["caption_name"],
                     "accepted_key": r["accepted_key"], "accepted_source": r["accepted_source"], "typed_name": r["typed_name"], "action": r["action"],
                     "control": r["control"], "top_score": "" if r["top_score"] is None else "%.4f" % r["top_score"],
-                    "score_band": band_of(r["top_score"], bands) if bands else "", "updated_at": r["updated_at"]})
+                    "score_band": band_of(r["top_score"], bands) if bands else "", "updated_at": r["updated_at"],
+                    "caption_crop": r["caption_crop"], "caption_link": r["caption_link"], "caption_class": r["caption_class"]})
     return out
 
 
@@ -474,12 +493,12 @@ def export_suggestions(conn, clock, pid, safe=False):
     return buf.getvalue()
 
 
-COMBINED_EXTRA = ["mode", "set", "suggested_keys", "accepted_key", "action", "control"]
+COMBINED_EXTRA = ["mode", "set", "suggested_keys", "accepted_key", "action", "control", "caption_name", "caption_crop"]
 
 
 def export_combined(conn, clock, pid, safe=False):
     """All users, both modes, one file: the standard columns plus trailing `mode`, `set`, and the suggestion columns `suggested_keys`,
-    `accepted_key`, `action`, `control` (admin only; control is the hidden control flag). Not for score_annotations.py (use the
+    `accepted_key`, `action`, `control`, `caption_name`, `caption_crop` (admin only; control is the hidden control flag). Not for score_annotations.py (use the
     per-user files); header says kind=combined."""
     meta = meta_row(conn, pid)
     buf = io.StringIO()
@@ -499,6 +518,7 @@ def export_combined(conn, clock, pid, safe=False):
             for r in export_rows(conn, pid, u["id"], u["username"], mode):
                 s = sugg.get((u["username"], r.get("face_id", ""))) if mode == "assisted" else None
                 row = ([ANN.fmt_num(r.get(k, "")) if k in ("x", "y", "w", "h") else ("" if r.get(k) is None else str(r.get(k, ""))) for k in ANN.FIELDS]
-                       + [mode, r.get("set", "pilot"), s["suggested_keys"] if s else "", s["accepted_key"] if s else "", s["action"] if s else "", str(s["control"]) if s else ""])
+                       + [mode, r.get("set", "pilot"), s["suggested_keys"] if s else "", s["accepted_key"] if s else "", s["action"] if s else "", str(s["control"]) if s else "",
+                                            s["caption_name"] if s else "", str(s["caption_crop"]) if s else ""])
                 w.writerow(csvsafe.protect_row(row) if safe else row)
     return buf.getvalue()

@@ -18,7 +18,7 @@
   var DEBOUNCE_MS = 500;
 
   var me = null, SQ = null, ready = false, loadError = '';
-  var ENTRIES = [], BYID = {}, NAMES = [], POLICY = {}, SET = 'pilot', SETS = [], SUG = {}, sugFaceKey = null;
+  var ENTRIES = [], BYID = {}, NAMES = [], POLICY = {}, SET = 'pilot', SETS = [], SUG = {}, sugFaceKey = null, capUrl = null;
   var S = { blind: M.newState(), assisted: M.newState() };
   var H = { blind: M.newHistory(), assisted: M.newHistory() };
   var META = {}, LOADED = {}, LOADING = {}, BASES = {}, CONFLICTS = {}, DIRTY = {}, SHOW_BLIND = {};
@@ -274,7 +274,7 @@
   function renderPanel() {
     var img = curImg(), f = sel !== null ? img.faces[sel] : null;
     $('#panel').hidden = !f;
-    if (!f) { clearSuggest(); return; }
+    if (!f) { clearSuggest(); clearCaption(); return; }
     var ro = blocked();
     $('#f-title').textContent = 'Face ' + (sel + 1) + ' (' + f.face_id + ')';
     $('#f-box').textContent = 'x ' + f.x + '  y ' + f.y + '  w ' + f.w + '  h ' + f.h + ' (original px)';
@@ -284,12 +284,26 @@
     ['f-name', 'f-cert', 'f-evid'].forEach(function (id) { $('#' + id).disabled = ro; });
     $('#f-del').hidden = ro || f.source !== 'manual';
     $('#f-reset').hidden = ro || !(f.source === 'model' && M.isEdited(f, meta()));
+    renderCaption(f);
     renderSuggest(f, ro);
   }
   // 'looks like' suggestions of the selected face: shown only in the assisted pass (the server sends none otherwise), as text and
   // images created with textContent / setAttribute only. No score is ever shown.
   function sugBtn(text, cls, handler, ro) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'b ' + cls; b.textContent = text; b.disabled = ro; b.addEventListener('click', handler); return b;
+  }
+  // 'Caption on the photo' (task A6): the crop of the caption block next to the selected face, for typed AND handwritten captions. The only
+  // text that is machine-read is the typed name on the 'From caption' button below; handwriting is never transcribed. The server sends the
+  // crop only in the assisted pass (and for a blind image only after the unlock).
+  function clearCaption() { var b = $('#cap'); b.hidden = true; $('#cap-img').removeAttribute('src'); $('#cap-open').removeAttribute('href'); $('#cap-note').textContent = ''; capUrl = null; }
+  function renderCaption(f) {
+    var entry = curMode() === 'assisted' ? AC.suggestEntry(SUG[curKey()], f) : null;
+    if (!AC.hasCaption(entry)) { clearCaption(); return; }
+    var note = AC.captionNote(entry), url = entry.caption.url;
+    $('#cap').hidden = false;
+    if (capUrl !== url) { capUrl = url; $('#cap-img').setAttribute('src', url); $('#cap-open').setAttribute('href', url); }
+    $('#cap').setAttribute('data-kind', note.kind);
+    $('#cap-note').textContent = note.text;
   }
   function clearSuggest() { $('#sug').hidden = true; C.clear($('#sug-list')); $('#sug-answer').textContent = ''; $('#sug-typed').value = ''; sugFaceKey = null; }
   function renderSuggest(f, ro) {
@@ -320,7 +334,8 @@
       var r3 = document.createElement('div'); r3.className = 'sugrow';
       var s3 = document.createElement('span'); s3.className = 'sugname';
       var l3 = document.createElement('span'); l3.className = 'sugsrc'; l3.textContent = 'From caption: ' + entry.caption_name;
-      s3.appendChild(l3);
+      var w3 = document.createElement('span'); w3.className = 'sugwarn'; w3.textContent = 'Machine reading of the typed caption: it can be wrong. Check it against the caption picture above.';
+      s3.appendChild(l3); s3.appendChild(w3);
       s3.appendChild(sugBtn('Yes, that\'s them', 'ghost sug-caption' + (sg && sg.action === 'accepted' && sg.accepted_source === 'caption' ? ' chosen' : ''), function () { answer({ type: 'caption' }); }, ro));
       r3.appendChild(s3); list.appendChild(r3);
     }

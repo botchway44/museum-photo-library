@@ -566,7 +566,7 @@ class TestExport(AnnotateCase):
         self.assertEqual(meta["kind"], "combined")
         self.assertNotIn("mode", meta)  # so that score_annotations.py cannot mistake it for a per-user file
         self.assertEqual(meta["users"], "admin1,alice,bob")
-        self.assertEqual(t.split("\r\n")[9], ",".join(annotate.FIELDS + ["mode", "set", "suggested_keys", "accepted_key", "action", "control"]))
+        self.assertEqual(t.split("\r\n")[9], ",".join(annotate.FIELDS + ["mode", "set", "suggested_keys", "accepted_key", "action", "control", "caption_name", "caption_crop"]))
         self.assertEqual(sorted((r["reviewer"], r["image_id"], r["face_id"], r["status"]) for r in rows),
                          sorted([("alice", self.plain[0], self.plain[0] + "_0", "accepted"), ("alice", self.plain[0], self.plain[0] + "_1", "accepted"),
                                  ("bob", self.plain[0], self.plain[0] + "_0", "rejected"), ("bob", self.plain[0], self.plain[0] + "_1", "accepted"),

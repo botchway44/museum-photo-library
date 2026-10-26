@@ -54,3 +54,11 @@ aside input[type=text],aside select,aside textarea{width:100%;max-width:none;fon
 .sugactions button.chosen{background:#2e6b3a;border-color:#6c6}
 #sug-typed-row{margin-top:6px;display:flex;gap:6px}
 #sug-answer{margin-top:6px;font-size:12px}
+
+#cap{margin:8px 0;padding:6px;background:#23262b;border:1px solid #6a8f6a;border-radius:6px}
+.captitle{font-size:12px;color:#b7e0b7;margin-bottom:4px;font-weight:600}
+#cap-img{display:block;width:100%;height:auto;max-height:220px;object-fit:contain;background:#eee;border-radius:3px}
+#cap[data-kind=ambiguous]{border-color:#c9a23a}
+#cap[data-kind=ambiguous] #cap-note{color:#ecd9a0}
+#cap-note{margin-top:4px;font-size:12px}
+.sugrow .sugwarn{font-size:11px;color:#ecd9a0;display:block;margin:2px 0}

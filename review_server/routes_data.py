@@ -259,9 +259,11 @@ def browse_image(image_id: str, conn=Depends(get_conn), auth: Auth = Depends(rev
 
 @router.get("/media/{kind}/{key}")
 def media(request: Request, kind: str, key: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
-    if kind not in ("thumb", "crop", "display") or not KEY_RE.match(key):
+    if kind not in ("thumb", "crop", "display", "caption") or not KEY_RE.match(key):
         raise ApiError(404)
     pkg = repo.active_package(conn)
+    if kind == "caption" and (pkg is None or not annotate_store.caption_media_allowed(conn, auth.uid, pkg["package_id"], key)):
+        raise ApiError(404)  # caption crops follow the blind rule (derived from the detection boxes); same answer as an unknown key
     row = conn.execute("SELECT path, content_type FROM media WHERE package_id=? AND kind=? AND key=?",
                        (pkg["package_id"], kind, key)).fetchone() if pkg else None
     if row is None:

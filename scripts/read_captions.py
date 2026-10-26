@@ -6,6 +6,7 @@ Raw results: var/outputs/ocr/<image_id>.json (git-ignored: they contain names).
 
   .venv/bin/python scripts/read_captions.py --build
   .venv/bin/python scripts/read_captions.py --seed 0 --n-unidentified 150
+  .venv/bin/python scripts/read_captions.py --all        # every image of the manifest (task A6); re-running only does what is missing
 """
 import argparse
 import csv
@@ -30,6 +31,7 @@ def main(argv=None):
     ap.add_argument("--tmp-dir", default=str(ROOT / "var/outputs/ocr_tmp"))
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--n-unidentified", type=int, default=150)
+    ap.add_argument("--all", action="store_true", help="OCR every manifest image (task A6) instead of the stratified sample; resumable")
     ap.add_argument("--batch", type=int, default=6)
     ap.add_argument("--limit", type=int, default=0, help="debug: only the first N sampled images")
     ap.add_argument("--build", action="store_true", help="compile the Swift tool first")
@@ -44,7 +46,7 @@ def main(argv=None):
         return 2
     with open(a.manifest, newline="") as f:
         rows = list(csv.DictReader(f))
-    sample = C.stratified_sample(rows, a.n_unidentified, a.seed)
+    sample = C.select_images(rows, a.all, a.n_unidentified, a.seed)
     if a.limit:
         sample = sample[:a.limit]
     out_dir, tmp_dir = Path(a.out_dir), Path(a.tmp_dir)
@@ -85,7 +87,7 @@ def main(argv=None):
         tmp_dir.rmdir()
     except OSError:
         pass
-    cfg = dict(task="C1 read_captions", seed=a.seed, n_unidentified=a.n_unidentified, manifest=a.manifest,
+    cfg = dict(task="C1/A6 read_captions", all_images=bool(a.all), seed=a.seed, n_unidentified=a.n_unidentified, manifest=a.manifest,
                manifest_sha256=hashlib.sha256(Path(a.manifest).read_bytes()).hexdigest(),
                tool_src_sha256=hashlib.sha256(Path(a.src).read_bytes()).hexdigest(),
                engine="Apple Vision VNRecognizeTextRequest accurate, en-US, language correction on, auto language off",
