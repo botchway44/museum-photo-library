@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Museum photo review</title>
+<style>
+:root{--bg:#f6f5f1;--fg:#1d1d1b;--mut:#5b5b57;--line:#d6d4cc;--card:#fff;--good:#1b6e3a;--bad:#a4262c;--acc:#0b4f8a;--warn:#7a3b00}
+*{box-sizing:border-box}
+body{font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+#banner{background:#7a1f1f;color:#fff;text-align:center;font-weight:600;padding:6px 10px;font-size:14px}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:8px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header h1{font-size:17px;margin:0 8px 0 0}
+header label{font-size:13px;color:var(--mut)}
+#reviewer{padding:6px 8px;font-size:15px;width:200px;border:1px solid #888;border-radius:4px}
+.status{font-size:12px;color:var(--mut)} .status.bad{color:var(--bad);font-weight:600}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line);background:var(--card)}
+.tab{border:1px solid var(--line);border-bottom:none;background:#ecebe5;padding:8px 12px;font-size:14px;cursor:pointer;border-radius:6px 6px 0 0;color:var(--fg)}
+.tab.on{background:var(--bg);font-weight:700;border-color:#888}
+main{padding:14px;max-width:1100px;margin:0 auto}
+.help{color:var(--mut);max-width:800px}
+.pairrow{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin:10px 0}
+figure{margin:0;text-align:center} figure img{width:min(300px,42vw);height:min(300px,42vw);object-fit:contain;background:#ddd;border:1px solid var(--line);display:block}
+figcaption{font-size:13px;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.row.small{margin:4px 0}
+.b{font:inherit;padding:10px 16px;border:2px solid #777;border-radius:6px;background:#fff;color:var(--fg);cursor:pointer}
+.b kbd{font:11px monospace;margin-left:6px;background:#eee;border:1px solid #bbb;border-radius:3px;padding:0 4px;color:#333}
+.b.good{border-color:var(--good)} .b.bad{border-color:var(--bad)} .b.ghost{border-color:var(--line);padding:6px 10px;font-size:13px}
+.b.sel{background:#dfeaf5;box-shadow:inset 0 0 0 2px var(--acc)}
+.b:focus-visible,.tab:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #f2a900;outline-offset:1px}
+textarea,input[type=text],input[type=search],select{font:inherit;padding:6px;width:100%;max-width:700px;border:1px solid #999;border-radius:4px}
+.notewrap{margin:6px 0}
+.cur{font-size:13px;color:var(--mut);margin:4px 0}
+.nav{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.pos{font-size:13px;color:var(--mut)}
+.msg{min-height:1.4em;font-weight:600;color:var(--good);margin:6px 14px} .msg.bad{color:var(--bad)}
+.photos{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0} .photos .ph{flex:1 1 320px;max-width:520px}
+.photos.big .ph{max-width:540px}
+.wrap{position:relative;display:block;max-width:100%} .wrap img{width:100%;height:100%;display:block;background:#ddd}
+.box{position:absolute;border:2px solid #e63946;box-sizing:border-box}
+.box span{position:absolute;top:-1.5em;left:0;background:#e63946;color:#fff;font-size:12px;padding:0 4px}
+.box.hl{border-color:#ffd60a;border-width:3px;box-shadow:0 0 0 1px #000} .box.hl span{background:#ffd60a;color:#000}
+.box.sel{border-color:#1fbf5b;border-width:3px} .box.sel span{background:#1fbf5b}
+.bigname{font-size:18px;margin:8px 0} .tag{font-size:12px;color:var(--warn)}
+.lbl{display:block;font-size:13px;color:var(--mut);margin-top:8px}
+.cols{display:flex;gap:18px;flex-wrap:wrap} .col{flex:1 1 300px;max-width:520px} .col .ph{margin-bottom:8px}
+.details{font-size:12px;background:#fff3cd;border:1px solid #e0c36a;padding:6px 8px;border-radius:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+.card{background:#fff;border:1px solid var(--line);cursor:pointer;padding:4px;font-size:11px;word-break:break-word}
+.card img{width:100%;height:120px;object-fit:cover;display:block;background:#ddd}
+.sug{margin:3px 0} .weak{color:var(--bad);font-weight:600;font-size:12px}
+a{color:var(--acc)} .chain div{margin:2px 0}
+.topbtns{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.keys{font-size:12px;color:var(--mut);padding:0 14px 14px;max-width:1100px;margin:0 auto}
+</style></head><body>
+<div id="banner" role="note">Private museum collection - do not share outside the team.</div>
+<header>
+  <h1>Museum photo review</h1>
+  <label for="reviewer">Your name</label><input id="reviewer" type="text" autocomplete="off" placeholder="First and last name">
+  <div class="topbtns">
+    <button id="btn-export" type="button" class="b good">Export my progress</button>
+    <label class="b ghost" for="file-import" style="cursor:pointer">Load progress file<input id="file-import" type="file" accept=".json,.csv" style="display:none"></label>
+  </div>
+  <div id="status" class="status" style="flex-basis:100%"></div>
+</header>
+<nav id="tabs" aria-label="Review tasks"></nav>
+<div id="msg" class="msg" role="status"></div>
+<main id="main"></main>
+<div class="keys">Keyboard: S same, D different, C cannot tell, K skip, U unsure, Y name correct, W name wrong, E same exposure, T same sitting, P photos, I details, N note, Z undo, left/right arrows to move. Shortcuts are off while you type in a box (press Esc to leave it).</div>
+<script>/*__LOGIC__*/</script>
+<script src="data.js"></script>
+<script>/*__APP__*/</script>
+</body></html>

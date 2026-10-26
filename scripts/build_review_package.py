@@ -1,0 +1,341 @@
+#!/usr/bin/env python
+"""Build the private team review package: a self-contained folder (index.html + thumbs + face crops +
+data.js), a README for reviewers and a zip. Works from file:// in Chrome, no server, no network.
+Never modifies the museum image folder (read only). Everything in the output is private museum data:
+do not commit it, do not upload it.
+
+Usage: .venv/bin/python scripts/build_review_package.py [--seed 0] [--date YYYYMMDD]
+Writes var/outputs/review_package/, var/outputs/museum-review-<date>.zip and
+var/outputs/review_package.config.json (version record kept OUTSIDE the zipped folder).
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import sys
+import zipfile
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from cv_experiments import linking as L  # noqa: E402
+from cv_experiments import people as P  # noqa: E402
+from cv_experiments import review_build as RB  # noqa: E402
+
+JS_DIR = ROOT / "cv_experiments" / "js"
+ZIP_BUDGET_MB = 200
+
+README = """MUSEUM PHOTO REVIEW - INSTRUCTIONS FOR REVIEWERS
+==================================================
+
+PRIVATE: this folder contains photographs from the museum collection and names taken from
+file names. Do not share it, post it, or copy it outside the team. Delete it when the project
+lead tells you the review is finished.
+
+1. OPEN IT
+   Unzip the folder, then open the file index.html in Google Chrome (double-click, or drag it
+   onto a Chrome window). You do not need internet. Nothing is uploaded anywhere.
+
+2. TYPE YOUR NAME
+   Enter your first and last name in the box at the top. The page remembers it. Please always
+   use the same spelling: your answers are kept under that name.
+
+3. THE FIVE TABS (do them in this order; you do not have to finish a tab)
+   Same person?        Two faces are shown side by side. Press Same person, Different people,
+                       Can't tell, or Skip. "Can't tell" is a good answer when it is hard. You
+                       can open the full photos with "Show full photos". Please do not open
+                       "Details": answers given after opening it are set aside.
+   Is the name right?  A photo with the name taken from its file name. Say whether the name is
+                       correct, wrong, or unsure. If it is wrong, type the right name. If the
+                       photo has several faces, click the face that belongs to the name.
+   Same photograph?    Two images: are they the same picture (copy, scan, crop), a different
+                       frame from the same sitting, or different photos?
+   Same name?          Two spellings of a name: same person or not?
+   Browse and comment  Look around, search, and leave a comment on any photo or flag a problem
+                       (a face the computer missed, a box in the wrong place). Do this tab last,
+                       because it shows computer guesses that could influence your other answers.
+
+   The computer's guesses are only guesses. Some pairs are deliberately unrelated so we can check
+   how reliable the guesses are; just answer honestly from what you see. If you are unsure,
+   say so. Wrong answers hurt more than "Can't tell".
+
+4. KEYBOARD
+   S same, D different, C can't tell, K skip, U unsure, Y name correct, W name wrong,
+   E same exposure, T same sitting, P photos, N note, Z undo, left/right arrows to move.
+   The "Undo last decision" button also works. Shortcuts pause while you type in a box.
+
+5. SAVING AND SENDING YOUR ANSWERS
+   Your answers are saved automatically in this browser. Click "Export my progress" whenever you
+   stop (and at the end): it downloads two files, review_<your-name>_<date>.csv and .json.
+   Send them (either one is enough) to the project lead by the channel they told you to use,
+   not by public email lists or shared drives. You can export again later; only the latest answer
+   for each item counts. If you switch computer or clear Chrome's data, use "Load progress file"
+   to bring your last export back before carrying on.
+   If the page says it cannot save automatically, it downloads a progress file every 25 answers:
+   keep those files.
+
+6. WORKLOAD
+   About 4 seconds per decision. A tab does not need to be finished; the order of items is
+   shuffled per reviewer, so stopping early is fine. The counts on each tab show your progress.
+
+Thank you.
+"""
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def process_image(job):
+    """One image: write its thumbnail (max edge) and the face crops requested. Returns (image_id, ok, failed_faces)."""
+    from PIL import Image, ImageOps
+    src, image_id, out_dir, thumb_edge, thumb_q, crops, crop_px, margin, mw, mh = job
+    failed = []
+    try:
+        with Image.open(src) as im0:
+            im = ImageOps.exif_transpose(im0)
+            if getattr(im0, "n_frames", 1) > 1:
+                im0.seek(0)
+                im = ImageOps.exif_transpose(im0)
+            im = im.convert("RGB")
+        sx, sy = im.width / float(mw), im.height / float(mh)
+        for face_id, (x, y, w, h) in crops:
+            try:
+                x, y, w, h = x * sx, y * sy, w * sx, h * sy
+                side = max(w, h) * (1 + 2 * margin)
+                cx, cy = x + w / 2, y + h / 2
+                l, t = int(round(cx - side / 2)), int(round(cy - side / 2))
+                s = max(2, int(round(side)))
+                canvas = Image.new("RGB", (s, s), (127, 127, 127))
+                il, it_, ir, ib = max(l, 0), max(t, 0), min(l + s, im.width), min(t + s, im.height)
+                if ir > il and ib > it_:
+                    canvas.paste(im.crop((il, it_, ir, ib)), (il - l, it_ - t))
+                canvas.resize((crop_px, crop_px), Image.LANCZOS).save(Path(out_dir) / "crops" / (face_id + ".jpg"), "JPEG", quality=88)
+            except Exception:
+                failed.append(face_id)
+        th = im.copy()
+        th.thumbnail((thumb_edge, thumb_edge))
+        th.save(Path(out_dir) / "thumbs" / (image_id + ".jpg"), "JPEG", quality=thumb_q)
+        return image_id, True, failed
+    except Exception as e:  # report, keep going
+        return image_id, False, [f for f, _ in crops] + [repr(e)]
+
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def make_zip(folder, zip_path, prefix="museum-review"):
+    folder = Path(folder)
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for p in sorted(folder.rglob("*")):
+            if p.is_file():
+                zi = zipfile.ZipInfo(prefix + "/" + p.relative_to(folder).as_posix(), date_time=(2020, 1, 1, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_STORED if p.suffix.lower() in (".jpg", ".png") else zipfile.ZIP_DEFLATED
+                zi.external_attr = 0o644 << 16
+                z.writestr(zi, p.read_bytes())
+
+
+def assemble(args):
+    """Build everything except images. Returns (data dict, need_crops {image_id: [(face_id, box)]}, need_big set, info)."""
+    rr = load_script("render_links")
+    rows = L.read_rows(args.manifest)
+    if args.limit:
+        rows = rows[:args.limit]
+    valid = {r["image_id"] for r in rows}
+    rowmap = {r["image_id"]: r for r in rows}
+    det = RB.load_detections(args.detections)
+    face_ids, face_images, emb = L.load_faces(args.embeddings, args.index)
+    keep = [i for i, im in enumerate(face_images) if im in valid]
+    if len(keep) != len(face_ids):
+        face_ids = [face_ids[i] for i in keep]
+        face_images = [face_images[i] for i in keep]
+        emb = emb[keep]
+    box_of = {f["face_id"]: f["box"] for faces in det.values() for f in faces}
+    face_width = [float(box_of[f][2]) if f in box_of else 0.0 for f in face_ids]
+    aliases = P.load_aliases(args.person_aliases)
+    people_rows, image_leads = P.build_people_leads(rows, aliases)
+    gallery, _ = L.build_gallery(face_ids, face_images, image_leads)
+    face_key = [None] * len(face_ids)
+    for fi, pk in gallery:
+        face_key[fi] = pk
+    face_cat = [rowmap[im]["category"] for im in face_images]
+    dup_pairs = L.read_dup_pairs(args.dup_candidates, args.dup_decisions)
+    sp_rows = L.read_rows(args.same_photo) if Path(args.same_photo).exists() else []
+    _, group_pairs = L.same_photo_groups(sp_rows)
+    groups = L.build_image_groups(rows, dup_pairs, group_pairs)
+    face_group = [groups.get(im, im) for im in face_images]
+    sug_rows = L.read_rows(args.suggestions)
+    alias_rows = L.read_rows(args.alias_suggestions) if Path(args.alias_suggestions).exists() else []
+    alias_pairs = P.load_alias_pairs(args.alias_suggestions, args.person_aliases)
+    cfg = dict(seed=args.seed, n_unid_top=args.n_unid_top, n_unid_deep=args.n_unid_deep, n_ident_top=args.n_ident_top,
+               n_ident_deep=args.n_ident_deep, control_frac=args.control_frac, dbl_frac=args.dbl_frac,
+               min_face_px=args.min_face_px, n_adjacent=args.n_adjacent)
+    pairs = RB.build_pair_pool(face_ids, face_images, face_group, emb, face_width, face_cat, face_key, sug_rows, alias_pairs, cfg)
+    faces_by_image = {im: faces for im, faces in det.items()}
+    labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed)
+    dup_cands = L.read_rows(args.dup_candidates) if Path(args.dup_candidates).exists() else []
+    dup_dec = L.read_rows(args.dup_decisions) if Path(args.dup_decisions).exists() else []
+    dups = RB.build_dup_items(dup_cands, dup_dec, sp_rows, valid, args.n_adjacent, args.dbl_frac, args.seed)
+    alias_items = RB.build_alias_items(alias_rows, people_rows, 4, args.dbl_frac, args.seed)
+
+    # browse data (existing link viewer logic)
+    names = {r["person_key"]: r["display_name"] for r in people_rows}
+    sugs = defaultdict(list)
+    for r in sug_rows:
+        sugs[r["face_id"]].append((int(r["rank"]), r["person_key"], float(r["score"]), r["supporting_image_id"]))
+    sugs = {k: [(pk, sc, im) for _, pk, sc, im in sorted(v)] for k, v in sugs.items()}
+    edges = {}
+    if Path(args.edges).exists():
+        for r in L.read_rows(args.edges):
+            edges[(r["image_a"], r["image_b"])] = float(r["score"])
+    bd = rr.build_data(rows, args.detections, sugs, edges, names, image_leads, args.max_hops, args.min_score, 5, args.weak_below)
+    for im in bd["images"]:
+        r = rowmap[im["id"]]
+        im["w"], im["h"] = int(float(r["width"])), int(float(r["height"]))
+
+    # which images / faces need files
+    need_big = set()
+    for p in pairs:
+        need_big.update((p["ia"], p["ib"]))
+    need_big.update(x["id"] for x in labels)
+    for x in dups:
+        need_big.update((x["a"], x["b"]))
+    for x in alias_items:
+        need_big.update(x["ia"] + x["ib"])
+    need_crops = defaultdict(list)
+    for p in pairs:
+        for f in (p["fa"], p["fb"]):
+            im = f.rsplit("_", 1)[0]
+            need_crops[im].append((f, box_of[f]))
+    info = dict(n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)))
+    data = dict(format=RB.FORMAT, built=args.date, seed=args.seed, images=bd["images"], pairs=pairs, labels=labels,
+                dups=dups, aliases=alias_items,
+                params=dict(max_hops=args.max_hops, min_score=args.min_score, weak_below="%.2f" % args.weak_below,
+                            bin_edges=RB.DEFAULTS["bin_edges"], dbl_frac=args.dbl_frac, control_frac=args.control_frac))
+    return data, dict(need_crops), need_big, rowmap, info
+
+
+def finalize(data, out):
+    """Write data.json / data.js / index.html / README into out. package_id = hash of the data."""
+    body = json.dumps(data, sort_keys=True, separators=(",", ":"))
+    data["package_id"] = hashlib.sha1(body.encode()).hexdigest()[:12]
+    body = json.dumps(data, sort_keys=True, separators=(",", ":")).replace("</", "<\\/")
+    (out / "data.json").write_text(json.dumps(data, sort_keys=True, indent=0))
+    (out / "data.js").write_text("window.REVIEW_DATA=" + body + ";\n")
+    tpl = (JS_DIR / "review_template.html").read_text()
+    logic = (JS_DIR / "reviewlogic.js").read_text()
+    app = (JS_DIR / "review_app.js").read_text()
+    for s in (logic, app):
+        assert "</script" not in s.lower()
+    html = tpl.replace("/*__LOGIC__*/", logic).replace("/*__APP__*/", app)
+    (out / "index.html").write_text(html)
+    (out / "README_FOR_REVIEWERS.txt").write_text(README)
+    return data["package_id"]
+
+
+def main(argv=None):
+    d = ROOT / "data/private"
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(ROOT), help="project root that manifest paths are relative to (read only)")
+    ap.add_argument("--manifest", default=str(d / "manifest.csv"))
+    ap.add_argument("--detections", default=str(ROOT / "var/outputs/detections"))
+    ap.add_argument("--embeddings", default=str(ROOT / "var/outputs/embeddings.npy"))
+    ap.add_argument("--index", default=str(ROOT / "var/outputs/embeddings_index.csv"))
+    ap.add_argument("--suggestions", default=str(d / "face_suggestions.csv"))
+    ap.add_argument("--edges", default=str(d / "link_edges.csv"))
+    ap.add_argument("--dup-candidates", default=str(d / "dup_candidates.csv"))
+    ap.add_argument("--dup-decisions", default=str(d / "dup_decisions.csv"))
+    ap.add_argument("--same-photo", default=str(d / "same_photo_pairs.csv"))
+    ap.add_argument("--alias-suggestions", default=str(d / "person_alias_suggestions.csv"))
+    ap.add_argument("--person-aliases", default=str(d / "person_aliases.csv"))
+    ap.add_argument("--out", default=str(ROOT / "var/outputs/review_package"))
+    ap.add_argument("--zip-dir", default=str(ROOT / "var/outputs"))
+    ap.add_argument("--date", default=date.today().strftime("%Y%m%d"))
+    ap.add_argument("--seed", type=int, default=0)
+    d0 = RB.DEFAULTS
+    ap.add_argument("--n-unid-top", type=int, default=d0["n_unid_top"])
+    ap.add_argument("--n-unid-deep", type=int, default=d0["n_unid_deep"])
+    ap.add_argument("--n-ident-top", type=int, default=d0["n_ident_top"])
+    ap.add_argument("--n-ident-deep", type=int, default=d0["n_ident_deep"])
+    ap.add_argument("--control-frac", type=float, default=d0["control_frac"])
+    ap.add_argument("--dbl-frac", type=float, default=d0["dbl_frac"])
+    ap.add_argument("--min-face-px", type=int, default=d0["min_face_px"])
+    ap.add_argument("--n-adjacent", type=int, default=d0["n_adjacent"])
+    ap.add_argument("--max-hops", type=int, default=d0["max_hops"])
+    ap.add_argument("--min-score", type=float, default=d0["min_score"])
+    ap.add_argument("--weak-below", type=float, default=d0["weak_below"])
+    ap.add_argument("--thumb-max", type=int, default=800, help="max edge for photos used in review tasks")
+    ap.add_argument("--browse-thumb-max", type=int, default=480, help="max edge for browse-only photos")
+    ap.add_argument("--thumb-quality", type=int, default=72)
+    ap.add_argument("--crop-px", type=int, default=160)
+    ap.add_argument("--crop-margin", type=float, default=0.3, help="context added around the box on each side, as a fraction of the box size")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--limit", type=int, default=0, help="debug: only first N manifest rows")
+    ap.add_argument("--no-zip", action="store_true")
+    args = ap.parse_args(argv)
+
+    data, need_crops, need_big, rowmap, info = assemble(args)
+    out = Path(args.out)
+    if out.exists():
+        import shutil
+        shutil.rmtree(out)
+    (out / "thumbs").mkdir(parents=True)
+    (out / "crops").mkdir()
+    jobs = []
+    for iid, r in sorted(rowmap.items()):
+        edge = args.thumb_max if iid in need_big else args.browse_thumb_max
+        jobs.append((str(Path(args.root) / r["path"]), iid, str(out), edge, args.thumb_quality, need_crops.get(iid, []),
+                     args.crop_px, args.crop_margin, r["width"], r["height"]))
+    failed_images, failed_faces = [], set()
+    if args.workers > 1 and len(jobs) > 8:
+        with ProcessPoolExecutor(args.workers) as ex:
+            results = list(ex.map(process_image, jobs, chunksize=16))
+    else:
+        results = [process_image(j) for j in jobs]
+    for iid, ok, failed in results:
+        if not ok:
+            failed_images.append(iid)
+        failed_faces.update(f for f in failed if "_" in f and f.startswith(iid))
+    if failed_faces:  # drop pairs whose crops could not be made
+        data["pairs"] = [p for p in data["pairs"] if p["fa"] not in failed_faces and p["fb"] not in failed_faces]
+    data["images"] = [im for im in data["images"] if im["id"] not in set(failed_images)] if failed_images else data["images"]
+    pkg_id = finalize(data, out)
+
+    counts = dict(pairs=len(data["pairs"]), labels=len(data["labels"]), dups=len(data["dups"]), aliases=len(data["aliases"]))
+    prov = {k: sum(1 for p in data["pairs"] if p["prov"] == k) for k in RB.PAIR_KINDS}
+    dbl = {k: sum(1 for x in data[k2] if x["dbl"]) for k, k2 in (("pairs", "pairs"), ("labels", "labels"), ("dups", "dups"), ("aliases", "aliases"))}
+    size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+    zip_path = None
+    if not args.no_zip:
+        Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
+        zip_path = Path(args.zip_dir) / ("museum-review-%s.zip" % args.date)
+        make_zip(out, zip_path)
+    summary = dict(package_id=pkg_id, folder_mb=round(size / 1e6, 1), zip=str(zip_path) if zip_path else None,
+                   zip_mb=round(zip_path.stat().st_size / 1e6, 1) if zip_path else None, items=counts, pair_kinds=prov,
+                   doubly_reviewed=dbl, minutes_if_all_items_at_4s=RB.workload_estimate(counts, 4.0),
+                   thumbs=len(list((out / "thumbs").glob("*.jpg"))), crops=len(list((out / "crops").glob("*.jpg"))),
+                   failed_images=len(failed_images), failed_faces=len(failed_faces))
+    cfg = dict(args={k: v for k, v in vars(args).items()}, summary=summary,
+               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions")
+                       if Path(getattr(args, k)).exists()})
+    Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
+    (Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))
+    print(json.dumps(summary, indent=1))
+    if zip_path and summary["zip_mb"] > ZIP_BUDGET_MB:
+        print("WARNING: zip is larger than %d MB; lower --thumb-max / --browse-thumb-max / --thumb-quality" % ZIP_BUDGET_MB, file=sys.stderr)
+    return summary
+
+
+if __name__ == "__main__":
+    main()
