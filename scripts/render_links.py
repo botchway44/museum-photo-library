@@ -36,6 +36,7 @@ header input{width:min(420px,60vw);padding:6px;font-size:14px}
 .sug{margin:3px 0}.tag{font-size:11px;color:#8a3b00}
 a{color:#0b5cad;cursor:pointer;text-decoration:underline}
 .chain a{margin-right:10px}
+.weak{color:#b00020;font-weight:600}
 </style></head><body>
 <header><input id="q" placeholder="search by name or file name"> <span id="count"></span>
 <div class="note">All matches are <b>suggestions, not confirmed</b>. Scores are cosine similarity, not probability. Names come from filename leads (provisional).</div></header>
@@ -74,6 +75,7 @@ function renderDetail(id){
   if(!i.chain.length)d.append(el('div',0,'None.'));
   const c=el('div',{className:'chain'});
   i.chain.forEach(h=>{const s=el('span');s.append(link(h.img));s.append(el('span',{className:'tag'},' hop '+h.hop+' sim '+h.score+(h.via?' via ':'')));
+    if(h.weak)s.append(el('span',{className:'weak'},' [weak: a link on this chain scores below '+DATA.weak_below+']'));
     if(h.via)s.append(link(h.via));s.append(el('br'));c.append(s)});
   d.append(c);window.scrollTo(0,0)}
 function route(){const m=location.hash.match(/img=([0-9a-f]+)/);renderDetail(m?m[1]:null);if(!m)renderGrid()}
@@ -93,7 +95,7 @@ def make_thumb(src, dst):
         im.save(dst, "JPEG", quality=80)
 
 
-def build_data(rows, det_dir, sugs, edges, people_names, image_leads, max_hops, min_score, sug_k):
+def build_data(rows, det_dir, sugs, edges, people_names, image_leads, max_hops, min_score, sug_k, weak_below=0.5):
     """Pure: assemble the JSON blob embedded in the page."""
     rowmap = {r["image_id"]: r for r in rows}
     imgs = []
@@ -115,14 +117,15 @@ def build_data(rows, det_dir, sugs, edges, people_names, image_leads, max_hops, 
         file = Path(r["path"]).name
         chain = []
         if edges:
-            for n, (hop, sc, via) in sorted(L.neighbourhood(edges, iid, max_hops, min_score).items(),
+            for n, (hop, sc, via, weakest) in sorted(L.neighbourhood(edges, iid, max_hops, min_score).items(),
                                             key=lambda t: (t[1][0], -t[1][1], t[0])):
                 if n in rowmap:
-                    chain.append(dict(img=n, hop=hop, score="%.2f" % sc, via=via if hop > 1 else None))
+                    chain.append(dict(img=n, hop=hop, score="%.2f" % sc, via=via if hop > 1 else None,
+                                      weak=bool(weakest < weak_below)))
         search = (file + " " + (r.get("name_lead") or "") + " " + (lead.display_name if lead else "")).lower()
         imgs.append(dict(id=iid, file=file, cat=r["category"], lead=r.get("name_lead") or "",
                          faces=faces, chain=chain, search=search))
-    return dict(images=imgs, max_hops=max_hops, min_score=min_score)
+    return dict(images=imgs, max_hops=max_hops, min_score=min_score, weak_below="%.2f" % weak_below)
 
 
 def main(argv=None):
@@ -137,6 +140,8 @@ def main(argv=None):
     ap.add_argument("--out", default=str(ROOT / "var/outputs/linkview"))
     ap.add_argument("--max-hops", type=int, default=2)
     ap.add_argument("--min-score", type=float, default=0.4)
+    ap.add_argument("--weak-below", type=float, default=0.5, help="chains containing a link below this score are labelled weak")
+    ap.add_argument("--edge-max-faces", type=int, default=0, help="only use edges between images with <= N faces (0 = all)")
     ap.add_argument("--sug-k", type=int, default=5)
     ap.add_argument("--limit", type=int, default=0, help="debug: only first N manifest rows")
     ap.add_argument("--skip-thumbs", action="store_true")
@@ -156,8 +161,11 @@ def main(argv=None):
     if Path(a.edges).exists():
         for r in L.read_rows(a.edges):
             edges[(r["image_a"], r["image_b"])] = float(r["score"])
+    if a.edge_max_faces:
+        keep = {(r["image_a"], r["image_b"]) for r in L.read_rows(a.edges) if int(r.get("max_faces_in_pair") or 0) <= a.edge_max_faces}
+        edges = {k: v for k, v in edges.items() if k in keep}
     _, leads = P.build_people_leads(rows)
-    data = build_data(rows, a.detections, sugs, edges, names, leads, a.max_hops, a.min_score, a.sug_k)
+    data = build_data(rows, a.detections, sugs, edges, names, leads, a.max_hops, a.min_score, a.sug_k, a.weak_below)
     out = Path(a.out)
     (out / "thumbs").mkdir(parents=True, exist_ok=True)
     failed = []

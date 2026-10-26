@@ -25,7 +25,8 @@ def main():
     p.add_argument("--max-edge", type=int, default=None, help="Downscale longest edge before detection")
     p.add_argument("--overlays", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--force", action="store_true", help="Redo images that already have JSON")
-    p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--limit", type=int, default=None, help="debug subset; merged outputs go to <out-dir>/subset/")
+    p.add_argument("--force-subset", action="store_true", help="with --limit: overwrite the full embeddings.npy/index anyway")
     args = p.parse_args()
 
     with open(args.manifest, newline="") as h:
@@ -41,7 +42,7 @@ def main():
     (out_dir / "detections" / "_config.json").write_text(json.dumps(config, indent=1))
 
     stats = detect.run_detection(rows, detector, out_dir, args.det_size, args.max_edge, model_info,
-                                 overlays=args.overlays, force=args.force, root=args.root, limit=args.limit,
+                                 overlays=args.overlays, force=args.force, root=args.root, limit=args.limit, force_subset=args.force_subset,
                                  log=lambda m: print(m, flush=True))
     print(json.dumps(stats), f"runtime_s={time.perf_counter() - start:.1f}")
 

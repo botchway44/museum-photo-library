@@ -138,7 +138,7 @@ def write_overlay(bgr, faces, out_path, max_width=1600):
 
 
 # ---------- merge ----------
-def merge_embeddings(image_ids, det_dir, parts_dir, out_dir):
+def merge_embeddings(image_ids, det_dir, parts_dir, out_dir, update_json=True):
     """Merge per-image parts into embeddings.npy + embeddings_index.csv (sorted by image_id, face order),
     and write embedding_index back into each per-image JSON. Returns number of embeddings."""
     out_dir = Path(out_dir)
@@ -157,7 +157,8 @@ def merge_embeddings(image_ids, det_dir, parts_dir, out_dir):
             n += 1
         if len(part):
             chunks.append(part)
-        jp.write_text(json.dumps(rec, indent=1))
+        if update_json:
+            jp.write_text(json.dumps(rec, indent=1))
     emb = np.concatenate(chunks).astype(np.float32) if chunks else np.zeros((0, EMBED_DIM), np.float32)
     out_dir.mkdir(parents=True, exist_ok=True)
     np.save(out_dir / "embeddings.npy", emb)
@@ -177,8 +178,11 @@ def write_failures(path, failures):
 
 
 def run_detection(manifest_rows, detector, out_dir, det_size, max_edge, model_info,
-                  overlays=True, force=False, root=ROOT, log=print, limit=None):
-    """Process manifest rows (dicts with image_id, path). Resumable; failures never abort."""
+                  overlays=True, force=False, root=ROOT, log=print, limit=None, force_subset=False):
+    """Process manifest rows (dicts with image_id, path). Resumable; failures never abort.
+    With limit (a subset), the merged embeddings go to <out_dir>/subset/ and the per-image JSONs
+    keep their embedding_index, so the full embeddings.npy/embeddings_index.csv are never
+    overwritten with a subset; force_subset=True writes them into out_dir anyway."""
     out_dir = Path(out_dir)
     det_dir, parts_dir, overlay_dir = out_dir / "detections", out_dir / "embeddings_parts", out_dir / "overlays"
     stats = {"processed": 0, "skipped": 0, "failed": 0}
@@ -200,6 +204,12 @@ def run_detection(manifest_rows, detector, out_dir, det_size, max_edge, model_in
         if i % 25 == 0:
             log(f"[{i}/{len(rows)}] {stats}")
     write_failures(det_dir / "_failures.csv", failures)
-    merged = merge_embeddings([r["image_id"] for r in rows], det_dir, parts_dir, out_dir)
+    is_subset = bool(limit) and limit < len(manifest_rows)
+    if is_subset and not force_subset:
+        merged = merge_embeddings([r["image_id"] for r in rows], det_dir, parts_dir, out_dir / "subset",
+                                  update_json=False)
+        stats["subset_output"] = str(out_dir / "subset")
+    else:
+        merged = merge_embeddings([r["image_id"] for r in rows], det_dir, parts_dir, out_dir)
     stats["embeddings"] = merged
     return stats

@@ -99,6 +99,24 @@ class DetectTests(unittest.TestCase):
         with Image.open(self.out / "overlays" / "cccc.jpg") as ov:
             self.assertLessEqual(ov.width, 1600)
 
+    def test_limit_does_not_overwrite_full_embeddings(self):
+        self.run_it(StubDetector())
+        full = np.load(self.out / "embeddings.npy").copy()
+        idx = (self.out / "embeddings_index.csv").read_text()
+        jsons = {p.name: p.read_text() for p in (self.out / "detections").glob("*.json")}
+        stats = self.run_it(StubDetector(), limit=1, force=True)
+        self.assertIn("subset_output", stats)
+        self.assertTrue(np.array_equal(np.load(self.out / "embeddings.npy"), full))
+        self.assertEqual((self.out / "embeddings_index.csv").read_text(), idx)
+        self.assertTrue((self.out / "subset" / "embeddings.npy").exists())
+        self.assertEqual(len(np.load(self.out / "subset" / "embeddings.npy")), 2)
+        for p in (self.out / "detections").glob("*.json"):
+            if p.name != "_config.json" and p.name != "aaaa.json":
+                self.assertEqual(p.read_text(), jsons[p.name])
+        # explicit override still possible
+        self.run_it(StubDetector(), limit=1, force=True, force_subset=True)
+        self.assertEqual(len(np.load(self.out / "embeddings.npy")), 2)
+
     def test_resume_and_force(self):
         d1 = StubDetector()
         self.run_it(d1)

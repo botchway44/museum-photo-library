@@ -156,6 +156,39 @@ class GroupTests(Base):
         self.assertEqual(open(self.root / "c/dup_decisions.csv").read().splitlines()[1], "p1,q1,")
         self.assertTrue((self.root / "sh/sheet_001.html").exists())
 
+    def test_refresh_keeps_decisions(self):
+        cands = [dict(image_id_a="a", image_id_b="b"), dict(image_id_a="c", image_id_b="d"), dict(image_id_a="n", image_id_b="m")]
+        old = [dict(image_id_a="b", image_id_b="a", decision="confirm"),   # still present, reversed order
+               dict(image_id_a="c", image_id_b="d", decision=""),          # present blank: kept
+               dict(image_id_a="x", image_id_b="y", decision=""),          # stale blank: dropped
+               dict(image_id_a="p", image_id_b="q", decision="reject")]    # stale decided: never dropped
+        rows, dropped = D.refresh_decisions(old, cands)
+        got = {frozenset((r["image_id_a"], r["image_id_b"])): r["decision"] for r in rows}
+        self.assertEqual(dropped, 1)
+        self.assertEqual(got[frozenset("ab")], "confirm")
+        self.assertEqual(got[frozenset("pq")], "reject")
+        self.assertNotIn(frozenset("xy"), got)
+        self.assertEqual(got[frozenset("nm")], "")
+        self.assertEqual(len(rows), 4)
+
+    def test_find_duplicates_rerun_preserves_decisions_and_backs_up(self):
+        scene(1).save(self.root / "imgs/p.png")
+        scene(1).resize((160, 120)).save(self.root / "imgs/q.png")
+        man = self.make_manifest({"p1": ("imgs/p.png", (320, 240)), "q1": ("imgs/q.png", (160, 120))})
+        args = [sys.executable, str(ROOT / "scripts/find_duplicates.py"), "--root", str(self.root), "--manifest", str(man),
+                "--out-csv", str(self.root / "c/dup_candidates.csv"), "--decisions", str(self.root / "c/dup_decisions.csv"),
+                "--sheet-dir", str(self.root / "sh"), "--workers", "1"]
+        self.assertEqual(subprocess.run(args, capture_output=True, text=True).returncode, 0)
+        dec = self.root / "c/dup_decisions.csv"
+        dec.write_text("image_id_a,image_id_b,decision\np1,q1,confirm\nzz,yy,reject\nold,gone,\n")
+        r = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = dec.read_text().splitlines()
+        self.assertIn("p1,q1,confirm", lines)
+        self.assertIn("zz,yy,reject", lines)  # stale but decided: kept
+        self.assertNotIn("old,gone,", lines)    # stale blank: dropped
+        self.assertTrue((self.root / "c/dup_decisions.csv.bak").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

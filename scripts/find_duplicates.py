@@ -3,7 +3,9 @@
 Usage: .venv/bin/python scripts/find_duplicates.py [--manifest data/private/manifest.csv]
 """
 import argparse
+import csv
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -37,7 +39,17 @@ def main(argv=None):
     out = Path(a.out_csv).parent
     D.write_csv(out / "dup_decisions_template.csv", D.DECISION_COLUMNS,
                 [dict(image_id_a=c["image_id_a"], image_id_b=c["image_id_b"], decision="") for c in cands])
-    if not Path(a.decisions).exists():  # never clobber the user's decisions
+    dpath = Path(a.decisions)
+    if dpath.exists():  # refresh, never lose curator decisions
+        with open(dpath, newline="") as f:
+            old = list(csv.DictReader(f))
+        new, dropped = D.refresh_decisions(old, cands)
+        if new != [dict(image_id_a=r["image_id_a"], image_id_b=r["image_id_b"], decision=r.get("decision", "")) for r in old]:
+            if any((r.get("decision") or "").strip() for r in old):
+                shutil.copy2(dpath, str(dpath) + ".bak")  # decisions exist: keep a backup before rewriting
+            D.write_csv(dpath, D.DECISION_COLUMNS, new)
+        print("decisions: %d rows kept/added, %d stale blank rows dropped" % (len(new), dropped), file=sys.stderr)
+    else:
         D.write_csv(a.decisions, D.DECISION_COLUMNS,
                     [dict(image_id_a=c["image_id_a"], image_id_b=c["image_id_b"], decision="") for c in cands])
     reasons = {}

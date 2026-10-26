@@ -208,6 +208,35 @@ def build_candidates(rows, hashes, phash_max=DEFAULT_PHASH_MAX, dhash_max=DEFAUL
     return out
 
 
+def refresh_decisions(existing_rows, candidates):
+    """New decision rows for the current candidates without losing curator work.
+    Keeps every non-blank decision (even for a pair no longer a candidate), keeps blanks only
+    for pairs still present, adds blank rows for new pairs. Pair order a/b is ignored when
+    matching. Returns (rows, n_stale_blank_dropped)."""
+    cur = {}
+    for c in candidates:
+        cur[frozenset((c["image_id_a"], c["image_id_b"]))] = (c["image_id_a"], c["image_id_b"])
+    kept, seen, dropped = [], set(), 0
+    for r in existing_rows:
+        key = frozenset((r["image_id_a"], r["image_id_b"]))
+        dec = (r.get("decision") or "").strip()
+        if key in seen:
+            continue
+        if dec:
+            kept.append(dict(image_id_a=r["image_id_a"], image_id_b=r["image_id_b"], decision=r["decision"]))
+        elif key in cur:
+            kept.append(dict(image_id_a=r["image_id_a"], image_id_b=r["image_id_b"], decision=""))
+        else:
+            dropped += 1
+            continue
+        seen.add(key)
+    for key, (a, b) in cur.items():
+        if key not in seen:
+            kept.append(dict(image_id_a=a, image_id_b=b, decision=""))
+    kept.sort(key=lambda r: (r["decision"] == "", r["image_id_a"], r["image_id_b"]))
+    return kept, dropped
+
+
 def write_csv(path, columns, rows):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

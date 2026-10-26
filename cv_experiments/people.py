@@ -8,7 +8,9 @@ Leads are NOT ground truth. kinds:
   none          no usable name (e.g. 'image00022'); not written to people_leads.csv
 Merging across variants is conservative: only case/punctuation differences
 (dots become spaces, hyphens/underscores spaces, digit descriptors dropped). Different
-spellings or titles ('Capt' vs 'Captain') are NOT merged.
+spellings, nicknames or titles ('Capt' vs 'Captain') are NOT merged automatically; the curator
+lists them in data/private/person_aliases.csv (alias_key,canonical_key,note), which
+build_people_leads applies when given (never auto-generated).
 """
 from __future__ import annotations
 
@@ -16,7 +18,8 @@ import csv
 import json
 import re
 from collections import Counter, OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 TITLES = {"mr", "mrs", "miss", "ms", "dr", "capt", "captain", "rev", "judge", "col", "prof"}
 KINDS = ("single", "uncertain", "group", "surname_only", "none")
@@ -155,9 +158,38 @@ def _finish(raw, display_src, kind, maiden, toks=None) -> Lead:
     return Lead(KIND_PREFIX.get(kind, "") + base, display, kind, base)
 
 
-def build_people_leads(manifest_rows: list[dict]):
+ALIAS_COLUMNS = ["alias_key", "canonical_key", "note"]
+
+
+def load_aliases(path) -> dict[str, str]:
+    """person_aliases.csv -> {alias_key: canonical_key}, chains resolved (a->b, b->c gives a->c).
+    Missing file -> {}. Rows with blank cells are ignored; a cycle raises ValueError."""
+    if not path or not Path(path).exists():
+        return {}
+    with open(path, newline="") as f:
+        raw = {}
+        for r in csv.DictReader(f):
+            a, c = (r.get("alias_key") or "").strip().lower(), (r.get("canonical_key") or "").strip().lower()
+            if a and c and a != c:
+                raw[a] = c
+    out = {}
+    for a in raw:
+        seen, cur = {a}, raw[a]
+        while cur in raw:
+            if cur in seen:
+                raise ValueError("alias cycle at %r" % cur)
+            seen.add(cur)
+            cur = raw[cur]
+        out[a] = cur
+    return out
+
+
+def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None = None):
     """Returns (people_rows, image_leads). image_leads: image_id -> Lead for identified images
-    with a usable name. people_rows: person_key, display_name, kind, image_ids (json list)."""
+    with a usable name. people_rows: person_key, display_name, kind, image_ids (json list).
+    aliases (alias_key -> canonical_key, curator-supplied) rewrite person_key of 'single' leads
+    only; the display name of the canonical key is kept where it occurs."""
+    aliases = aliases or {}
     image_leads: dict[str, Lead] = OrderedDict()
     groups: dict[str, dict] = OrderedDict()
     for r in manifest_rows:
@@ -166,6 +198,8 @@ def build_people_leads(manifest_rows: list[dict]):
         lead = normalize_lead(r["name_lead"], int(r.get("name_lead_uncertain") or 0))
         if lead.kind == "none":
             continue
+        if lead.kind == "single" and lead.person_key in aliases:
+            lead = replace(lead, person_key=aliases[lead.person_key])
         image_leads[r["image_id"]] = lead
         g = groups.setdefault(lead.person_key, dict(kind=lead.kind, names=Counter(), images=[]))
         g["names"][lead.display_name] += 1

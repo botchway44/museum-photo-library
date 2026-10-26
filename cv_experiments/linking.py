@@ -7,11 +7,12 @@ from __future__ import annotations
 import csv
 import json
 import math
-import re
 from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+
+from cv_experiments import duplicates as D
 
 # ---------------------------------------------------------------- basics
 
@@ -60,33 +61,29 @@ def load_faces(emb_path, index_csv):
     return [r["face_id"] for r in rows], [r["image_id"] for r in rows], emb
 
 
-STEM_RES = re.compile(r"\s*\(\d+x\d+\)\s*$")
-
-
-def stem_key(path: str) -> str:
-    stem = Path(path).stem
-    stem = STEM_RES.sub("", stem)
-    stem = re.sub(r"\s*\(\d+\)\s*$", "", stem)
-    return re.sub(r"[^a-z0-9]+", "", stem.lower())
-
-
-def build_image_groups(manifest_rows, dup_pairs=(), group_pairs=()):
-    """image_id -> group id. Same group = same source / near-duplicate candidate / same
-    filename stem (any alias). Used to exclude trivially related photos from suggestions."""
+def build_image_groups(manifest_rows, dup_pairs=(), group_pairs=(), max_stem_group=D.MAX_STEM_GROUP):
+    """image_id -> group id. Same group = same source / near-duplicate candidate / shared
+    descriptive filename stem (any alias) / extra pairs (e.g. same-photograph pairs).
+    Stems use duplicates.normalise_stem (generic names such as 'image00022' and numbered
+    series such as 'Album (1)'..'Album (45)' give distinct or empty keys) and stem groups
+    larger than max_stem_group images are ignored as too generic."""
     uf = UnionFind(r["image_id"] for r in manifest_rows)
-    by_stem = defaultdict(list)
+    by_stem = defaultdict(set)
     for r in manifest_rows:
         paths = [r["path"]]
         try:
             paths += list(json.loads(r.get("aliases") or "[]"))
         except ValueError:
             pass
-        for k in {stem_key(p) for p in paths}:
-            if len(k) >= 4 and not re.fullmatch(r"\d+", k):
-                by_stem[k].append(r["image_id"])
+        for p in paths:
+            k = D.normalise_stem(p)
+            if k:
+                by_stem[k].add(r["image_id"])
     for ids in by_stem.values():
-        for x in ids[1:]:
-            uf.union(ids[0], x)
+        if 1 < len(ids) <= max_stem_group:
+            ids = sorted(ids)
+            for x in ids[1:]:
+                uf.union(ids[0], x)
     for a, b in list(dup_pairs) + list(group_pairs):
         uf.union(a, b)
     return {r["image_id"]: uf.find(r["image_id"]) for r in manifest_rows}
@@ -131,6 +128,98 @@ def read_source_groups(path):
         for ids in byg.values():
             pairs += [(ids[0], x) for x in ids[1:]]
     return pairs
+
+# ---------------------------------------------------------------- same photograph (crop-aware)
+
+SAME_PHOTO_COS = 0.86
+SAME_PHOTO_GEOM = 0.036
+ADJACENT_COS = 0.80
+ADJACENT_GEOM = 0.08
+
+
+def landmark_geometry(lm):
+    """5 landmarks (x,y) -> geometry normalised by the eye line: origin at the eye midpoint,
+    x axis along left-eye -> right-eye, unit = eye distance. Returns (5,2) or None."""
+    lm = np.asarray(lm, dtype=np.float64)
+    if lm.shape != (5, 2) or not np.isfinite(lm).all():
+        return None
+    d = lm[1] - lm[0]
+    iod = float(np.hypot(*d))
+    if iod < 1e-6:
+        return None
+    c, s = d / iod
+    rot = np.array([[c, s], [-s, c]])  # rotates the eye line onto +x
+    return ((lm - (lm[0] + lm[1]) / 2) @ rot.T) / iod
+
+
+def geometry_diff(lm_a, lm_b):
+    """Mean point distance (units of eye distance) between two normalised 5-point geometries;
+    NaN when either is unusable. Two crops of one photograph give ~0; a different exposure of
+    the same sitter differs by more (head turn, expression)."""
+    ga, gb = landmark_geometry(lm_a), landmark_geometry(lm_b)
+    if ga is None or gb is None:
+        return float("nan")
+    return float(np.linalg.norm(ga - gb, axis=1).mean())
+
+
+def load_landmarks(det_dir, face_ids, face_images):
+    """(N,5,2) landmarks aligned with the embedding index; NaN where unavailable."""
+    out = np.full((len(face_ids), 5, 2), np.nan)
+    cache = {}
+    for i, (fid, im) in enumerate(zip(face_ids, face_images)):
+        if im not in cache:
+            p = Path(det_dir) / (im + ".json")
+            cache[im] = {f["face_id"]: f.get("landmarks") for f in json.loads(p.read_text()).get("faces", [])} if p.exists() else {}
+        lm = cache[im].get(fid)
+        if lm is not None and np.asarray(lm).shape == (5, 2):
+            out[i] = lm
+    return out
+
+
+def find_same_photo_pairs(emb, face_images, landmarks, cos_same=SAME_PHOTO_COS, geom_same=SAME_PHOTO_GEOM,
+                          cos_adjacent=ADJACENT_COS, geom_adjacent=ADJACENT_GEOM, block=1024):
+    """Face pairs from different images that look like the SAME PHOTOGRAPH (crops/rescans):
+    cosine >= cos_same AND landmark geometry diff <= geom_same  -> kind 'same_photo'.
+    Less strict 'adjacent_exposure' (cosine >= cos_adjacent, geometry <= geom_adjacent, not
+    same_photo) is reporting-only. Returns dicts (face_a<face_b, image_a, image_b, cosine,
+    geom_diff, kind), sorted by -cosine."""
+    n = len(emb)
+    imgs = np.array([{x: i for i, x in enumerate(dict.fromkeys(face_images))}[x] for x in face_images])
+    low = min(cos_same, cos_adjacent)
+    out = []
+    for s in range(0, n, block):
+        S = emb[s:s + block] @ emb.T
+        rows, cols = np.nonzero(S >= low)
+        rows = rows + s
+        keep = (rows < cols) & (imgs[rows] != imgs[cols])
+        for a, b in zip(rows[keep], cols[keep]):
+            c = float(emb[a] @ emb[b])
+            g = geometry_diff(landmarks[a], landmarks[b])
+            if not np.isfinite(g):
+                continue
+            if c >= cos_same and g <= geom_same:
+                kind = "same_photo"
+            elif c >= cos_adjacent and g <= geom_adjacent:
+                kind = "adjacent_exposure"
+            else:
+                continue
+            out.append(dict(face_a=int(a), face_b=int(b), image_a=face_images[a], image_b=face_images[b],
+                            cosine=c, geom_diff=g, kind=kind))
+    out.sort(key=lambda r: (-r["cosine"], r["face_a"], r["face_b"]))
+    return out
+
+
+def same_photo_groups(pairs, kinds=("same_photo",)):
+    """Union-find over the images of the pairs of the given kinds. Returns {image_id: root}
+    for images that are in a multi-image group, and the list of image pairs."""
+    uf = UnionFind()
+    ip = []
+    for r in pairs:
+        if r["kind"] in kinds:
+            uf.union(r["image_a"], r["image_b"])
+            ip.append((r["image_a"], r["image_b"]))
+    return {x: uf.find(x) for x in list(uf.p)}, ip
+
 
 # ---------------------------------------------------------------- gallery
 
@@ -230,14 +319,27 @@ def face_links(emb, face_images, face_group, threshold, block=1024, keep_same_gr
     return links
 
 
-def image_edges(links, face_images):
-    """Image-level edges: max cosine over face pairs. Returns {(ia, ib): score}."""
+def image_edges(links, face_images, max_faces=None):
+    """Image-level edges: max cosine over face pairs. Returns {(ia, ib): score}.
+    max_faces: only use links whose two images each contain <= max_faces detected faces
+    (crowd photos otherwise bridge unrelated people into giant components)."""
+    count = defaultdict(int)
+    if max_faces is not None:
+        for im in face_images:
+            count[im] += 1
     best = {}
     for a, b, c, _ in links:
+        if max_faces is not None and (count[face_images[a]] > max_faces or count[face_images[b]] > max_faces):
+            continue
         ia, ib = sorted((face_images[a], face_images[b]))
         if (ia, ib) not in best or c > best[(ia, ib)]:
             best[(ia, ib)] = c
     return best
+
+
+def face_edges(links, min_score=-1.0):
+    """Face-level edges {(fa, fb): score} from links."""
+    return {(a, b): c for a, b, c, _ in links if c >= min_score}
 
 
 def components(edges, nodes=(), min_score=-1.0):
@@ -259,20 +361,20 @@ def component_sizes(comp):
 
 def neighbourhood(edges, start, max_hops=2, min_score=-1.0):
     """Breadth-first 'looks like' chain from start. Returns {node: (hops, score_of_last_edge,
-    via_node)} excluding start; hop-limited so giant chains cannot form."""
+    via_node, weakest_edge_on_path)} excluding start; hop-limited so giant chains cannot form."""
     adj = defaultdict(list)
     for (a, b), s in edges.items():
         if s >= min_score:
             adj[a].append((b, s))
             adj[b].append((a, s))
-    seen = {start: (0, 1.0, None)}
+    seen = {start: (0, 1.0, None, 1.0)}
     frontier = [start]
     for h in range(1, max_hops + 1):
         nxt = []
         for u in frontier:
             for v, s in sorted(adj[u], key=lambda t: (-t[1], t[0])):
                 if v not in seen:
-                    seen[v] = (h, s, u)
+                    seen[v] = (h, s, u, min(s, seen[u][3]))
                     nxt.append(v)
         frontier = nxt
     seen.pop(start)
@@ -325,19 +427,61 @@ def threshold_at_far(diff_vals, far):
     return float(np.quantile(diff_vals, 1.0 - far))
 
 
-def evaluate_weak(emb, face_images, face_group, gallery, image_labels, k=5, seed=0, far=0.01):
+def make_split(gallery, seed=0):
+    """Seeded validation/test split of GALLERY PEOPLE (never of faces). People with >=2 gallery
+    faces (the only ones that can produce same-person pairs/queries) are dealt alternately first
+    so both halves get about the same number of them. Returns {'seed','validation','test'}."""
+    n_faces = defaultdict(int)
+    for _, p in gallery:
+        n_faces[p] += 1
+    rng = np.random.default_rng(seed)
+    multi = sorted(p for p, n in n_faces.items() if n >= 2)
+    single = sorted(p for p, n in n_faces.items() if n < 2)
+    order = [multi[i] for i in rng.permutation(len(multi))] + [single[i] for i in rng.permutation(len(single))]
+    val, test = [], []
+    for i, p in enumerate(order):
+        (val if i % 2 == 0 else test).append(p)
+    return dict(seed=seed, validation=sorted(val), test=sorted(test))
+
+
+def threshold_validated(emb, gallery, face_group, split, far=0.01):
+    """Pick the cosine threshold at the target false-accept rate on VALIDATION people's pairs
+    only, then report acceptance on TEST people's pairs (never used to choose it).
+    Pairs are only formed inside one half, so halves never share a person."""
+    out = {}
+    val = set(split["validation"])
+    test = set(split["test"])
+    sv, dv = pair_distributions(emb, [g for g in gallery if g[1] in val], face_group)
+    st, dt = pair_distributions(emb, [g for g in gallery if g[1] in test], face_group)
+    thr = threshold_at_far(dv, far)
+    def rate(v):
+        return float((v >= thr).mean()) if len(v) and thr == thr else float("nan")
+    out.update(far=far, value=thr,
+               val_n_same=int(len(sv)), val_n_diff=int(len(dv)),
+               val_far=rate(dv), val_tar=rate(sv),
+               test_n_same=int(len(st)), test_n_diff=int(len(dt)),
+               test_n_same_above=int((st >= thr).sum()) if thr == thr else 0,
+               test_n_diff_above=int((dt >= thr).sum()) if thr == thr else 0,
+               test_far=rate(dt), test_tar=rate(st))
+    return out
+
+
+def evaluate_weak(emb, face_images, face_group, gallery, image_labels, k=5, seed=0, far=0.01, split=None):
     """WEAK-label evaluation. Labels are filename leads; near-duplicates are not curator-confirmed.
 
     leave-one-image-out: every gallery face is a query; its group (same image/near-dups) is
     removed from the gallery; queries counted only if the true person still has >=1 other
-    gallery face. Distractors = all other gallery people.
-    hide-the-lead: for every (person, image) with person in >=2 labelled images (any images
-    with a single-kind lead, including multi-face ones), the image's label is withheld and
-    all its detected faces are queried; recovered if the person is in top-1/top-k of ANY face.
-    image_labels: image_id -> person_key for all single-kind lead images.
+    gallery face. Distractors = all other gallery people. With `split`, also reported per half.
+    hide-the-lead: for every image with a single-kind lead whose person has >=2 labelled images:
+      * single-face image: the face is the person's face; hit iff the person is in THAT face's
+        suggestions (overlaps LOO by construction).
+      * multi-face image: no face is labelled. Reported as 'any face' (person in the top-k of
+        any face; optimistic, grows with face count) and 'best face' (only the face with the
+        highest top-1 score is read). Neither is an accuracy; chance rises with faces.
+    Threshold: chosen on validation people only (split) and reported on test people; without a
+    split it is computed in-sample and flagged so.
     """
     sug = suggest(emb, face_group, gallery, k=k)
-    g_person = {f: p for f, p in gallery}
     n_by_person_faces = defaultdict(list)
     for f, p in gallery:
         n_by_person_faces[p].append(f)
@@ -359,11 +503,16 @@ def evaluate_weak(emb, face_images, face_group, gallery, image_labels, k=5, seed
     out["loo"] = _summ(loo, seed)
     out["loo"]["n_gallery_people"] = len(n_by_person_faces)
     out["loo"]["n_gallery_faces"] = len(gallery)
+    if split:
+        for half in ("validation", "test"):
+            ppl = set(split[half])
+            out["loo_" + half] = _summ([r for r in loo if r[0] in ppl], seed)
 
     faces_by_image = defaultdict(list)
     for i, im in enumerate(face_images):
         faces_by_image[im].append(i)
-    hide = {"single_face": [], "multi_face": []}
+    hide = {"single": [], "multi_any": [], "multi_best": []}
+    face_counts = []
     for im, p in image_labels.items():
         if p not in multi:
             continue
@@ -374,22 +523,80 @@ def evaluate_weak(emb, face_images, face_group, gallery, image_labels, k=5, seed
         if remaining(p, grp) < 1:
             continue
         sg = suggest(emb, face_group, gallery, k=k, queries=fs)
-        h1 = any(sg[q][:1] and sg[q][0][0] == p for q in fs)
-        hk = any(p in [r[0] for r in sg[q]] for q in fs)
-        hide["single_face" if len(fs) == 1 else "multi_face"].append((p, h1, hk))
-    out["hide_single"] = _summ(hide["single_face"], seed)
-    out["hide_multi"] = _summ(hide["multi_face"], seed)
+        if len(fs) == 1:
+            r = [x[0] for x in sg[fs[0]]]
+            hide["single"].append((p, r[:1] == [p], p in r))
+            continue
+        face_counts.append(len(fs))
+        hide["multi_any"].append((p, any(sg[q][:1] and sg[q][0][0] == p for q in fs),
+                                  any(p in [r[0] for r in sg[q]] for q in fs)))
+        best = max(fs, key=lambda q: (sg[q][0][1] if sg[q] else -2.0, -q))
+        rb = [x[0] for x in sg[best]]
+        hide["multi_best"].append((p, rb[:1] == [p], p in rb))
+    out["hide_single"] = _summ(hide["single"], seed)
+    out["hide_multi_any"] = _summ(hide["multi_any"], seed)
+    out["hide_multi_best"] = _summ(hide["multi_best"], seed)
+    out["hide_multi_mean_faces"] = float(np.mean(face_counts)) if face_counts else float("nan")
     same, diff = pair_distributions(emb, gallery, face_group)
     out["pairs"] = dict(n_same=int(len(same)), n_diff=int(len(diff)),
                         same_mean=float(same.mean()) if len(same) else float("nan"),
                         diff_mean=float(diff.mean()) if len(diff) else float("nan"))
-    thr = threshold_at_far(diff, far)
-    out["threshold"] = dict(far=far, value=thr,
-                            far_check=float((diff >= thr).mean()) if len(diff) else float("nan"),
-                            n_diff_above=int((diff >= thr).sum()) if len(diff) else 0,
-                            tar=float((same >= thr).mean()) if len(same) else float("nan"),
-                            n_same_above=int((same >= thr).sum()) if len(same) else 0)
+    if split:
+        out["threshold"] = threshold_validated(emb, gallery, face_group, split, far)
+        out["threshold"]["selected_on"] = "validation people only"
+    else:
+        thr = threshold_at_far(diff, far)
+        out["threshold"] = dict(far=far, value=thr, selected_on="IN-SAMPLE (no split given)",
+                                test_far=float((diff >= thr).mean()) if len(diff) else float("nan"),
+                                test_tar=float((same >= thr).mean()) if len(same) else float("nan"),
+                                test_n_same=int(len(same)), test_n_diff=int(len(diff)),
+                                test_n_same_above=int((same >= thr).sum()) if len(same) else 0,
+                                test_n_diff_above=int((diff >= thr).sum()) if len(diff) else 0)
     out["_same"], out["_diff"] = same, diff
+    return out
+
+
+# ---------------------------------------------------------------- label quality
+
+def label_conflicts(emb, gallery, face_group, max_mean=0.35):
+    """Keys whose gallery faces (different groups) look like different people: complete-linkage
+    view (min pairwise cosine) plus mean intra-key cosine. Flags only; nothing is removed.
+    Returns rows (key, n_faces, mean_cos, min_cos, max_cos) for keys with mean < max_mean."""
+    by = defaultdict(list)
+    for f, p in gallery:
+        by[p].append(f)
+    rows = []
+    for p, fs in sorted(by.items()):
+        vals = [float(emb[a] @ emb[b]) for i, a in enumerate(fs) for b in fs[i + 1:] if face_group[a] != face_group[b]]
+        if vals and float(np.mean(vals)) < max_mean:
+            rows.append((p, len(fs), float(np.mean(vals)), min(vals), max(vals)))
+    return rows
+
+
+def suggest_aliases(emb, gallery, face_group, min_cos=0.6):
+    """Key pairs (a != b) that share a name token and have gallery faces in different groups with
+    cosine >= min_cos. For human review only; never applied. Returns dicts sorted by -cosine."""
+    by = defaultdict(list)
+    for f, p in gallery:
+        by[p].append(f)
+    keys = sorted(by)
+    toks = {p: {t for t in p.split() if len(t) >= 3} for p in keys}
+    n_img = {p: len({face_group[f] for f in by[p]}) for p in keys}
+    out = []
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            common = toks[a] & toks[b]
+            if not common:
+                continue
+            S = emb[by[a]] @ emb[by[b]].T
+            ok = np.array([[face_group[x] != face_group[y] for y in by[b]] for x in by[a]])
+            if not ok.any():
+                continue
+            c = float(np.where(ok, S, -2).max())
+            if c >= min_cos:
+                keep, drop = sorted((a, b), key=lambda p: (-n_img[p], -len(p), p))[:2]
+                out.append(dict(alias_key=drop, canonical_key=keep, cosine=c, shared_tokens=" ".join(sorted(common))))
+    out.sort(key=lambda r: (-r["cosine"], r["alias_key"]))
     return out
 
 
@@ -418,13 +625,13 @@ def write_csv(path, header, rows):
 
 
 def run_link_pipeline(emb, face_ids, face_images, manifest_rows, image_leads, dup_pairs=(),
-                      group_pairs=(), threshold=0.4, k=5, keep_same_group=False):
+                      group_pairs=(), threshold=0.4, k=5, keep_same_group=False, edge_max_faces=None):
     """Gallery -> suggestions -> face links -> image edges. Pure function over in-memory data."""
     groups = build_image_groups(manifest_rows, dup_pairs, group_pairs)
     face_group = [groups.get(im, im) for im in face_images]
     gallery, image_level = build_gallery(face_ids, face_images, image_leads)
     sug = suggest(emb, face_group, gallery, k=k)
     links = face_links(emb, face_images, face_group, threshold, keep_same_group=keep_same_group)
-    edges = image_edges(links, face_images)
+    edges = image_edges(links, face_images, edge_max_faces)
     return dict(groups=groups, face_group=face_group, gallery=gallery, image_level=image_level,
                 suggestions=sug, links=links, edges=edges)

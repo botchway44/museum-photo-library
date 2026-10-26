@@ -95,5 +95,40 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(s["keys_per_kind"]["uncertain"], 1)
 
 
+class TestAliases(unittest.TestCase):
+    def rows(self):
+        return [dict(image_id="1", category="identified", name_lead="Capt Wm Symonds", name_lead_uncertain="0"),
+                dict(image_id="2", category="identified", name_lead="William Symonds", name_lead_uncertain="0"),
+                dict(image_id="3", category="identified", name_lead="Sally Bourne", name_lead_uncertain="0")]
+
+    def test_no_automatic_merge(self):
+        people, leads = build_people_leads(self.rows())
+        self.assertEqual(len({l.person_key for l in leads.values()}), 3)
+
+    def test_alias_file_applied_and_chains(self):
+        import tempfile
+        from pathlib import Path
+        from cv_experiments.people import load_aliases
+        self.assertEqual(load_aliases("/nonexistent.csv"), {})
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "a.csv"
+            f.write_text("alias_key,canonical_key,note\nCapt Wm Symonds,capt william symonds,nick\ncapt william symonds,william symonds,\n,,blank\n")
+            al = load_aliases(f)
+            self.assertEqual(al["capt wm symonds"], "william symonds")  # chain resolved, keys lower-cased
+            people, leads = build_people_leads(self.rows(), al)
+            self.assertEqual(leads["1"].person_key, "william symonds")
+            self.assertEqual(leads["1"].person_key, leads["2"].person_key)
+            self.assertEqual(leads["3"].person_key, "sally bourne")
+            self.assertEqual(len(people), 2)
+            f.write_text("alias_key,canonical_key,note\na b,c d,\nc d,a b,\n")
+            with self.assertRaises(ValueError):
+                load_aliases(f)
+
+    def test_aliases_only_touch_single_kind(self):
+        rows = [dict(image_id="1", category="identified", name_lead="The Smith Family", name_lead_uncertain="0")]
+        _, leads = build_people_leads(rows, {"group:the smith family": "x y"})
+        self.assertEqual(leads["1"].person_key, "group:the smith family")
+
+
 if __name__ == "__main__":
     unittest.main()
