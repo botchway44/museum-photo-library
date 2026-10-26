@@ -1,0 +1,85 @@
+# Typed caption reading (task C1): aggregate results
+
+Status: proof of concept on a sample, all local. Captions are leads, never ground truth. No names or images in this file.
+
+## What was run
+
+- OCR: Apple Vision (`VNRecognizeTextRequest`, accurate, en-US, automatic language detection off, language correction on) through a small Swift tool, `tools/ocr/ocr.swift`, compiled with `swiftc -O` to `var/bin/ocr` (git-ignored). Driven from Python by `scripts/read_captions.py` over a JSONL contract (`path,width,height,lines[{text,confidence,box}]`, pixel boxes, top-left origin). If `swiftc` or the binary is missing the script exits 2 with a clear message. No network code exists in the tool or the scripts; images are only read, EXIF-oriented temporary JPEG copies went to `var/outputs/ocr_tmp/` and were deleted (directory removed after the run).
+- Sample (seed 0): 324 identified + 523 album + 150 random unidentified = 997 images. 997 OCR runs, 0 errors, 67 s wall clock. 1,301 text lines in total.
+- Classification, grouping, linking and parsing: `scripts/link_captions.py` (`cv_experiments/captions.py`). Output `data/private/caption_leads.csv` (contract columns plus `link_status, block_id, category, album, label_rect, text_class`), contact sheet `var/outputs/caption_review/contact_sheet.html` (60 seeded linked captions).
+
+## Method (short)
+
+- Line filter: Vision confidence >= 0.5, >= 3 letters, >= 60% alphabetic, horizontal, aspect >= 1.5, height 0.6% to 12% of image height. Vision confidence is nearly useless here: almost every kept line scores 1.0, including misread handwriting.
+- Blocks: stacked lines of similar height, horizontally overlapping and left- or centre-aligned, gap <= 1 line height.
+- Label rectangle: grow a rectangle around the block while the next strip stays light (>= 165 background); `typed_label` = light rectangle closed by darker pixels on all 4 sides with >= 50 grey levels of contrast to its surroundings; `light_region` = closed on 2 or 3 sides (mats, card mounts, paper); `unlabelled` = no light rectangle, kept only if it looks like a printed name at confidence >= 0.85. Photographer imprints and addresses (street, Mass., Boston, Co., ...) are rejected by keyword.
+- Linking: a face belongs to the caption directly below it in its column (face centre within the caption's horizontal span +- 0.5 face widths, gap <= 4.5 face heights, smallest gap wins). One caption owning one face: `linked`. Several faces in a row under a group caption: `group` (one row per face). Several similar faces under a single-name caption: all `ambiguous`; one clearly largest face (>= 2.5x area): linked, discounted. Contested by another caption at a similar gap, or score < 0.45: `ambiguous`. No face: `face_id` empty. Score = 0.5 * horizontal alignment + 0.5 * (1 - gap / max gap).
+- Name parsing (conservative, nothing merged into existing person keys): relationship phrases ("brother of ...", "daughter of ...", anything after a spaced dash), dates and non-name parentheses go to `notes` only. Titles Mr/Miss/Dr/Capt are stripped. Decision for a married woman printed `Mrs. <Husband Given> <Surname> (<Given Maiden>)`: `parsed_name` = `<Given Maiden> <Surname>` with alias `<Given Maiden>`, and the printed form in notes; this keeps her from colliding with her husband's key. `Mrs. <Husband Given> <Surname>` with no maiden name keeps the title (`Mrs <Husband Given> <Surname>`) for the same reason. A one-word alias is not guessed (kind uncertain, no parsed name). kind: single (2 to 4 capitalised name tokens, passes `people.normalize_lead`), group (and, &, family, plural words, <= 7 tokens), otherwise uncertain. If a multi-line block does not parse but its first line is a clean name, the first line is the name and the rest goes to notes.
+- Comparison with the filename lead (`people.normalize_lead`): agree_exact (same token set after dropping titles, or the printed form), agree_overlap (>= 2 shared tokens covering >= 60% of the smaller set), conflict (anything else, including a shared surname only), adds_name (filename lead none or surname-only), lead_group (filename lead is a group: not compared).
+
+## Aggregate numbers (997 sampled images)
+
+Retained text blocks (any class) vs strict typed label:
+
+| | all retained blocks | `typed_label` only |
+|---|---|---|
+| images with a caption: identified | 43 | 12 |
+| images with a caption: album | 82 | 0 |
+| images with a caption: unidentified (150 sampled) | 0 | 0 |
+| captions (blocks) | 149 | 17 |
+| by class | unlabelled 69, light_region 63, typed_label 17 | 17 |
+| kind single / group / uncertain | 89 / 2 / 58 | 8 / 0 / 9 |
+| names parsed (single kind) | 89 | 8 |
+
+Comparison of the parsed names with the filename lead:
+
+| | all (89) | typed_label (8) |
+|---|---|---|
+| agree, exact normalised key | 15 | 2 |
+| agree, token overlap | 7 | 2 |
+| conflict | 17 | 1 |
+| adds a name (filename lead none or surname-only) | 47 | 0 |
+| filename lead is a group (not compared) | 3 | 3 |
+
+The 17 conflicts and most of the 47 added names come from handwriting that Vision misread (see accuracy below), so they are not evidence of wrong filenames. The one typed conflict is a pencil note misread, against a two-person lead.
+
+Faces:
+
+- Face rows in the CSV: 65 (43 `linked`, 22 `ambiguous`), no `group` rows, on 237 detected faces in the 125 captioned images. 65 distinct faces get some caption; 29 get a caption that parsed as a name (single or group kind, status linked or group). For the 17 typed captions: 8 faces linked, 5 with a parsed name.
+- 8 of the 17 typed captions have a face; 9 are unlinked.
+
+## Accuracy: hand check (done by me, viewing the crops, not independent ground truth)
+
+Strict: an OCR text counts as correct only if every word of the caption block is right; the link is judged on geometry only (does this caption belong to the portrait it was linked to), independent of the OCR text.
+
+Random 40 captions (seed 1, all retained classes; montages `var/outputs/caption_review/handcheck_*.jpg`, index `data/private/caption_handcheck_index.csv`):
+
+- OCR text correct: 15 of 40. By my reading of the crop, 29 of the 40 are handwriting, 10 typewritten, printed or hand-lettered slips and stickers, 1 newspaper. Handwriting: 6 of 29 correct (21%). Typewritten, printed or sticker: 9 of 10 correct (the miss is a typed slip whose second line, "2nd", was dropped). The newspaper caption was misread.
+- 8 of the 40 are not person-name captions at all (studio imprints, index headers, column headings); they were retained because the rules cannot tell.
+- Captions that received a face: 15 (11 `linked`, 4 `ambiguous`). Link correct: 14 of 15. Of the 11 `linked`, 10 correct (one group-photo caption was attached to a single child's face); all 4 `ambiguous` pointed at the right face.
+- Unlinked: 25. I judged at least 7 of them as having a portrait the caption belongs to, which the rules missed (label beside the portrait, or a sticker on the case, or the caption above the photo).
+
+All 17 `typed_label` captions (montages `typedcheck_*.jpg`, index `data/private/caption_typedcheck_index.csv`):
+
+- 6 are real typewritten captions or slips; of the 17, OCR correct 11 of 17 (6 wrong: hand-lettered stickers with partial or dropped words, pencil notes, a cut-off label). The typewritten ones were all read correctly.
+- 8 have a face. Link correct: 7 of 8 (a caption naming two men, painted on a photo, was attached to one face; one `ambiguous` link was right). 9 unlinked: 2 correctly (a group title, a pencil note), 7 missed (a sticker inside or beside a daguerreotype case).
+- `typed_label` is a weak proxy for typed: besides the typewritten ones it contains hand-lettered stickers, pencil and painted lettering; and it misses typed slips with low contrast to the table (at least 4 of the 40 random ones were typed slips classed `unlabelled` or `light_region`). Its recall and precision were not measured beyond these counts.
+
+## Failure modes
+
+- Handwriting is the bulk of the text on albums and in the identified set (29 of the 40 random captions). Vision reads some of it ("clean" cursive) and misreads much of it; the confidence is always about 1.0 so it cannot be used to filter. This is not supported: do not use handwriting OCR output as a name source without a person checking it. A scrawl on a negative edge is the same case.
+- Typewritten captions on white slips are read reliably; this is the part that works (the album-page example with two cabinet cards each with a typed label under it is read and linked correctly to both faces).
+- Imprints, index pages, headings and newspaper text pass the rules (8 of 40) and appear as `uncertain` or wrongly as `single` rows; the parser cannot tell "Births Names" from a name.
+- Layouts other than "portrait above caption" are not linked: caption beside the portrait, sticker on the case or inside the frame, caption above the photo, a caption over a group photo with one detected face (linked wrongly once).
+- Block merging can truncate a caption (a name continued after a gap, a line below at a different size).
+- Sample too small for any rate beyond the counts above (40 random + 17 typed, judged by one person); the unidentified sample (150) produced 0 captions.
+
+## Reproduce
+
+```
+.venv/bin/python scripts/read_captions.py --build --seed 0 --n-unidentified 150
+.venv/bin/python scripts/link_captions.py --seed 0 --handcheck 40 --hc-seed 1 --handcheck-typed
+.venv/bin/python -m unittest tests.test_captions
+```
+
+Config records: `var/outputs/ocr/_config.json` (sample ids, tool source hash, engine settings), `data/private/caption_leads.csv.config.json`, `var/outputs/caption_review/stats.json`.
