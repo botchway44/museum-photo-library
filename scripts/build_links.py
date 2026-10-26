@@ -95,7 +95,9 @@ def write_report(path, n, ev, sens):
           "## Inputs", "",
           "- Faces: %d in %d images (%d images with >=1 face)" % (n["n_faces"], n["n_images"], n["n_images_with_faces"]),
           "- Lead kinds (images): %s" % json.dumps(n["lead_images_per_kind"], sort_keys=True),
-          "- Gallery: %d faces, %d people (single-kind leads on single-face images); aliases applied from person_aliases.csv: %d" % (n["n_gallery"], n["n_gallery_people"], n["n_aliases"]),
+          "- Gallery: %d faces, %d people (single-kind leads on single-face images); person keys merged by aliases: %d (%s; provisional auto merges %s)" % (
+              n["n_gallery"], n["n_gallery_people"], n["n_aliases"], ", ".join("%s %d" % kv for kv in sorted(n["alias_by_status"].items())) or "none",
+              "ON" if n["aliases_auto"] else "OFF (--no-aliases-auto)"),
           "- Image-level leads not in gallery (multi-face or no face): %d" % n["n_image_level"],
           "- Exclusion groups: %d images in a multi-image group, largest group %d images (dup candidates %s, source groups %s, same-photograph pairs %d). "
           "Filename stems use duplicates.normalise_stem with its generic-name filter and group cap (<=%d images)." % (
@@ -107,7 +109,7 @@ def write_report(path, n, ev, sens):
               n["sp_cos"], n["sp_geom"], n["n_sp1"], n["repro_cos"], n["repro_geom"], n["repro_aspect"], L.REPRO_MIN_FACE, L.REPRO_STEM_MAX_FACES, n["repro_phash"], n["n_sp2"], n["n_sp2_new"],
               n["n_same_photo_pairs"], n["n_same_photo_groups"], n["n_same_photo_images"], n["review_dir"],
               n["adj_cos"], n["adj_geom"], n["n_adjacent_pairs"]),
-          "- Label quality flags (not removed): %d keys with low mean intra-key cosine (label_conflicts.csv); %d alias suggestions for review (not applied)." % (n["n_conflicts"], n["n_alias_sugg"]),
+          "- Label quality flags (not removed): %d keys with low mean intra-key cosine (label_conflicts.csv); %d alias suggestions for review (person_alias_suggestions.csv; the 'auto' ones are applied provisionally, see docs/ALIASES.md)." % (n["n_conflicts"], n["n_alias_sugg"]),
           "- Suggestions: %d faces have >=1 suggestion; top-%d distinct people, max similarity per person" % (n["n_faces_with_sug"], k),
           "- Link threshold for face_links.csv: %.3f (cosine); face links: %d; image-level edges: %d (%d among images with <=%d faces)" % (
               n["threshold"], n["n_links"], n["n_edges"], n["n_edges_small"], SMALL_IMAGE_FACES), ""]
@@ -127,6 +129,35 @@ def write_report(path, n, ev, sens):
            "| 2-hop neighbourhood | %s | median %.0f, max %d |" % (L1["hood"], n["hood_median"], n["hood_max"]),
            "| threshold | %s | %.3f chosen on validation people; test people FAR %.4f, TAR %d/%d |" % (
                L1["thr"], t["value"], t["test_far"], t["test_n_same_above"], t["test_n_same"]), ""]
+    ba = n.get("alias_ba")
+    if ba:
+        b, af = ba["before"], ba["after"]
+        eb, ea = b["ev"], af["ev"]
+
+        def half(e, h):
+            x = e["loo_" + h]
+            return "%s (%d queries / %d people)" % (fmt_k(x["top1"], x["n_queries"]), x["n_queries"], x["n_people"])
+        ln += ["## Provisional name aliases: before / after", "",
+               "'Before' repeats this run without the provisional auto aliases (--no-aliases-auto); 'after' is the primary run above. Same same-photograph "
+               "exclusions in both (%d same-photograph pairs, %d groups, %d images); only person keys differ. %d person keys were merged "
+               "(%s). Weak-label numbers, aliases are automatic and unconfirmed; merging can only move a person's faces into one key." % (
+                   n["n_same_photo_pairs"], n["n_same_photo_groups"], n["n_same_photo_images"], ba["n_merged_keys"],
+                   ", ".join("%s %d" % kv for kv in sorted(ba["by_status"].items()))), "",
+               "| quantity | before (no auto aliases) | after (auto aliases) |", "|---|---|---|",
+               "| gallery | %d faces / %d people | %d faces / %d people |" % (b["n_gallery"], b["n_people"], af["n_gallery"], af["n_people"]),
+               "| independent people with leave-one-image-out queries | %d | %d |" % (eb["loo"]["n_people"], ea["loo"]["n_people"]),
+               "| leave-one-image-out queries | %d | %d |" % (eb["loo"]["n_queries"], ea["loo"]["n_queries"]),
+               "| top-1 | %s | %s |" % (fmt_k(eb["loo"]["top1"], eb["loo"]["n_queries"]), fmt_k(ea["loo"]["top1"], ea["loo"]["n_queries"])),
+               "| top-%d | %s | %s |" % (k, fmt_k(eb["loo"]["topk"], eb["loo"]["n_queries"]), fmt_k(ea["loo"]["topk"], ea["loo"]["n_queries"])),
+               "| person units for the split | %d | %d |" % (b["n_units"], af["n_units"]),
+               "| validation half, top-1 | %s | %s |" % (half(eb, "validation"), half(ea, "validation")),
+               "| test half, top-1 | %s | %s |" % (half(eb, "test"), half(ea, "test")),
+               "| face links at %.2f / image edges | %d / %d | %d / %d |" % (n["threshold"], b["n_links"], b["n_edges"], af["n_links"], af["n_edges"]),
+               "| threshold chosen on validation people | %.3f | %.3f |" % (eb["threshold"]["value"], ea["threshold"]["value"]),
+               "", "Merging keys changes which pairs count as 'same person'; more same-person queries can move top-1 either way. Reading the change as an accuracy gain would be wrong: "
+               "both columns use the same provisional filename labels and the merged keys are unconfirmed. In particular the detector uses face similarity as evidence "
+               "(a merge needs faces that do not contradict, and pairs with supporting faces are merged), so the merged people are by construction the ones whose faces "
+               "already look alike: that is circular and raises leave-one-image-out top-1 mechanically. The table shows the effect of the merge, not an improvement of the model.", ""]
     ln += ["## Link graph", "",
            "Union-find components with >=2 nodes. 'image, all edges' is the L1 definition; 'image, <=%d-face images' uses only edges between images "
            "with at most %d detected faces (crowd photos no longer bridge people); 'face' components join individual faces." % (SMALL_IMAGE_FACES, SMALL_IMAGE_FACES), "",
@@ -298,7 +329,7 @@ def main(argv=None):
     ap.add_argument("--dup-candidates", default=str(d / "dup_candidates.csv"))
     ap.add_argument("--dup-decisions", default=str(d / "dup_decisions.csv"))
     ap.add_argument("--source-groups", default=str(d / "source_groups.csv"))
-    ap.add_argument("--aliases", default=str(d / "person_aliases.csv"), help="curator-edited alias_key,canonical_key,note")
+    P.add_alias_args(ap, d)
     ap.add_argument("--out-dir", default=str(d))
     ap.add_argument("--report", default=str(ROOT / "docs/results/poc_linking_report.md"))
     ap.add_argument("--hist", default=str(v / "linking_cosine_hist.png"))
@@ -331,9 +362,10 @@ def main(argv=None):
     if not aliases_path.exists():  # empty, curator-edited file; never auto-filled
         aliases_path.parent.mkdir(parents=True, exist_ok=True)
         aliases_path.write_text(",".join(P.ALIAS_COLUMNS) + "\n")
-    aliases = P.load_aliases(a.aliases)
+    aliases, alias_status, alias_skipped = P.alias_args_to_mapping(a)  # rejected > confirmed > manual > auto (provisional)
+    alias_by_status = Counter(alias_status.values())
     face_ids, face_images, emb = L.load_faces(a.embeddings, a.index)
-    _, image_leads = P.build_people_leads(rows, aliases)
+    _, image_leads = P.build_people_leads(rows, aliases, alias_status)
     dup_pairs = L.read_dup_pairs(a.dup_candidates, a.dup_decisions)
     sg_pairs = L.read_source_groups(a.source_groups)
 
@@ -403,9 +435,16 @@ def main(argv=None):
             continue
         sugg_rows.append((r["alias_key"], r["canonical_key"], "embedding_name_overlap", "%.3f" % r["cosine"], r["shared_tokens"],
                           "gallery faces cosine>=%.2f in different images; share name token(s)" % a.alias_min_cos))
-    prev_pairs = P.load_alias_pairs(out / "person_alias_suggestions.csv")  # earlier file, read before it is rewritten
-    L.write_csv(out / "person_alias_suggestions.csv",
-                ["alias_key", "canonical_key", "source", "cosine", "shared_tokens", "note"], sugg_rows)
+    # rows written by detect_aliases.py (source alias_detect_*) are that script's output: keep them verbatim
+    sugg_file = out / "person_alias_suggestions.csv"
+    prev_rows = L.read_rows(sugg_file) if sugg_file.exists() else []
+    detect_rows = [r for r in prev_rows if (r.get("source") or "").startswith("alias_detect")]
+    prev_pairs = P.load_alias_pairs(sugg_file)  # earlier file, read before it is rewritten
+    if not a.aliases_auto:  # --no-aliases-auto: the detector's pairs do not influence anything (old behaviour)
+        dp = {(r["alias_key"].strip().lower(), r["canonical_key"].strip().lower()) for r in detect_rows}
+        prev_pairs = [p for p in prev_pairs if p not in dp]
+    L.write_csv(sugg_file, ["alias_key", "canonical_key", "source", "cosine", "shared_tokens", "note"],
+                sugg_rows + [(r["alias_key"], r["canonical_key"], r["source"], r["cosine"], r["shared_tokens"], r["note"]) for r in detect_rows])
 
     image_labels = {im: l.person_key for im, l in image_leads.items() if l.kind == "single"}
     # person units for the split: identical key, possibly-same people (alias suggestions + curator aliases,
@@ -416,6 +455,29 @@ def main(argv=None):
     L.assert_split_respects_units(split, units)
     (out / "linking_split.json").write_text(json.dumps(split, indent=1, sort_keys=True))
     ev = L.evaluate_weak(emb, face_images, res["face_group"], gallery, image_labels, a.k, a.seed, a.far, split=split)
+    alias_ba = None
+    if a.aliases_auto and aliases:
+        # before = the same run without the provisional auto aliases (manual/confirmed/rejected precedence unchanged)
+        base_map, base_status, _ = P.load_alias_sources(a.aliases, a.aliases_confirmed, a.aliases_rejected, a.aliases_auto_file, False)
+        _, leads_b = P.build_people_leads(rows, base_map, base_status)
+        res_b = L.run_link_pipeline(emb, face_ids, face_images, rows, leads_b, dup_pairs, sg_pairs + sp_img_pairs,
+                                    a.threshold, a.k, a.keep_same_group_links)
+        dpairs = {(r["alias_key"].strip().lower(), r["canonical_key"].strip().lower()) for r in detect_rows}
+        pairs_b = P.load_alias_pairs(a.aliases) + [p_ for p_ in prev_pairs if p_ not in dpairs] + \
+            [(r[0], r[1]) for r in sugg_rows] + list(base_map.items())
+        units_b = L.person_units(res_b["gallery"], res_b["face_group"], pairs_b)
+        split_b = L.make_split(res_b["gallery"], a.seed, units_b)
+        L.assert_split_respects_units(split_b, units_b)
+        labels_b = {im: l.person_key for im, l in leads_b.items() if l.kind == "single"}
+        ev_b = L.evaluate_weak(emb, face_images, res_b["face_group"], res_b["gallery"], labels_b, a.k, a.seed, a.far, split=split_b)
+        alias_ba = dict(
+            before=dict(ev=ev_b, n_gallery=len(res_b["gallery"]), n_people=len({g[1] for g in res_b["gallery"]}),
+                        n_units=len({units_b[p] for p in {g[1] for g in res_b["gallery"]}}), n_links=len(res_b["links"]),
+                        n_edges=len(res_b["edges"]), val_people=len(split_b["validation"]), test_people=len(split_b["test"])),
+            after=dict(ev=ev, n_gallery=len(gallery), n_people=len({g[1] for g in gallery}),
+                       n_units=len({units[p] for p in {g[1] for g in gallery}}), n_links=len(res["links"]),
+                       n_edges=len(edges), val_people=len(split["validation"]), test_people=len(split["test"])),
+            n_merged_keys=len(aliases), by_status=dict(alias_by_status), skipped=len(alias_skipped))
     Path(a.hist).parent.mkdir(parents=True, exist_ok=True)
     hist_png(ev["_same"], ev["_diff"], ev["threshold"]["value"], a.hist)
 
@@ -423,7 +485,7 @@ def main(argv=None):
     rev_aliases = dict(REVIEWER_ALIASES)
     sens = [("raw (exclusion groups of L2: dups, stems; no same-photograph rule, no aliases)", loo_variant(rows, emb, face_ids, face_images, {}, dup_pairs, sg_pairs, a.k, a.seed)),
             ("same-photograph criterion 1 only (cosine >= %.2f)" % a.same_photo_cos, loo_variant(rows, emb, face_ids, face_images, {}, dup_pairs, sg_pairs + sp1_img_pairs, a.k, a.seed)),
-            ("**PRIMARY: same-photograph criteria 1 + 2 excluded** (person_aliases.csv applied: %d aliases)" % len(aliases), ev["loo"]),
+            ("**PRIMARY: same-photograph criteria 1 + 2 excluded** (aliases applied: %d keys merged; %s)" % (len(aliases), ", ".join("%s %d" % kv for kv in sorted(alias_by_status.items())) or "none"), ev["loo"]),
             ("primary + same-sitting excluded (adjacent exposure: cosine >= %.2f and geometry <= %.2f)" % (a.adjacent_cos, a.adjacent_geom),
              loo_variant(rows, emb, face_ids, face_images, aliases, dup_pairs, sg_pairs + sp_img_pairs + adj_img_pairs, a.k, a.seed)),
             ("primary + reviewer-suggested aliases applied (sensitivity only, not applied in outputs)",
@@ -454,7 +516,8 @@ def main(argv=None):
                n_same_photo_pairs=n_sp, n_same_photo_groups=len(set(sp_groups.values())), n_same_photo_images=len(sp_groups),
                n_adjacent_pairs=len(sp) - n_sp, sp_cos=a.same_photo_cos, sp_geom=a.same_photo_geom,
                adj_cos=a.adjacent_cos, adj_geom=a.adjacent_geom, n_conflicts=len(conflicts),
-               n_alias_sugg=len(sugg_rows), n_aliases=len(aliases),
+               n_alias_sugg=len(sugg_rows) + len(detect_rows), n_aliases=len(aliases), alias_by_status=dict(alias_by_status),
+               aliases_auto=bool(a.aliases_auto), alias_ba=alias_ba, n_alias_skipped=len(alias_skipped),
                n_faces_with_sug=sum(1 for q in sug if sug[q]), k=a.k, threshold=a.threshold, seed=a.seed,
                n_links=len(res["links"]), n_links_no_sp=len(res0["links"]), n_edges=len(edges), n_edges_small=len(small_edges),
                comp_all=comp_all, comp_small=comp_small, comp_face=comp_face,

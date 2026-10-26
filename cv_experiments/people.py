@@ -10,10 +10,14 @@ Merging across variants is conservative: only case/punctuation differences
 (dots become spaces, hyphens/underscores spaces, digit descriptors dropped). Different
 spellings, nicknames or titles ('Capt' vs 'Captain') are NOT merged automatically; the curator
 lists them in data/private/person_aliases.csv (alias_key,canonical_key,note), which
-build_people_leads applies when given (never auto-generated).
+build_people_leads applies when given. That file is never written by code. Since task A8 a detector
+(cv_experiments/aliases.py) also proposes PROVISIONAL merges in person_aliases_auto.csv; precedence is
+reviewer-rejected > reviewer-confirmed (person_aliases_confirmed.csv) > manual > auto, see resolve_aliases and
+docs/ALIASES.md. Auto merges are reversible (--no-aliases-auto).
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import re
@@ -202,6 +206,106 @@ def load_alias_pairs(*paths):
     return out
 
 
+ALIAS_STATUS_ORDER = ("auto", "manual", "confirmed")  # weakest first: a merge that involves any auto edge stays 'auto'
+
+
+def read_alias_edges(path):
+    """Ordered (alias_key, canonical_key) edges of an alias-style CSV (lower-cased, blanks and self-links dropped).
+    Missing file -> []. Unlike load_aliases no chain is resolved and a cycle is not an error here."""
+    if not path or not Path(path).exists():
+        return []
+    out = []
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            a, c = (r.get("alias_key") or "").strip().lower(), (r.get("canonical_key") or "").strip().lower()
+            if a and c and a != c:
+                out.append((a, c))
+    return out
+
+
+def resolve_aliases(rejected=(), confirmed=(), manual=(), auto=()):
+    """Combine alias sources with the documented precedence
+        reviewer-rejected  >  reviewer-confirmed  >  manual person_aliases.csv  >  auto (provisional).
+    Each source is an iterable of (alias_key, canonical_key) edges (rejected: unordered pairs). Edges are applied
+    strongest source first. An edge is skipped when it is itself rejected, or when applying it would put two keys that
+    a reviewer rejected into one person (also through a chain). Returns (mapping, status, skipped):
+      mapping  {alias_key: canonical_key}  (every non-canonical key -> the final canonical key, chains resolved)
+      status   {alias_key: 'confirmed'|'manual'|'auto'}  the weakest source among the applied edges that touch the key
+      skipped  [(alias, canonical, source, reason)] edges that were not applied."""
+    rej = {frozenset(p) for p in rejected if p[0] != p[1]}
+    parent, key_src, best = {}, {}, {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    members = {}
+    skipped = []
+
+    def comp_members(root):
+        return members.get(root, {root})
+    for source, edges in (("confirmed", confirmed), ("manual", manual), ("auto", auto)):
+        for a, c in edges:
+            if a == c:
+                continue
+            if frozenset((a, c)) in rej:
+                skipped.append((a, c, source, "pair rejected by reviewer"))
+                continue
+            ra, rc = find(a), find(c)
+            if ra == rc:
+                continue
+            ma, mc = comp_members(ra), comp_members(rc)
+            if any(frozenset((x, y)) in rej for x in ma for y in mc):
+                skipped.append((a, c, source, "would join keys a reviewer rejected"))
+                continue
+            # the root (= canonical key) of the more trusted component survives; ties keep the edge's canonical side
+            if best.get(ra, -1) > best.get(rc, -1):
+                ra, rc = rc, ra
+                ma, mc = mc, ma
+            parent[ra] = rc
+            members[rc] = ma | mc
+            members.pop(ra, None)
+            for k_ in (a, c):
+                key_src.setdefault(k_, set()).add(source)
+            best[rc] = max(best.pop(ra, -1), best.get(rc, -1), ALIAS_STATUS_ORDER.index(source))
+    mapping, status = {}, {}
+    for k in sorted(parent):
+        r = find(k)
+        if r != k:
+            mapping[k] = r
+            status[k] = min(key_src[k], key=ALIAS_STATUS_ORDER.index)
+    return mapping, status, skipped
+
+
+def add_alias_args(ap, data_dir, manual_default=None):
+    """Shared CLI flags of normalize_leads.py and build_links.py."""
+    d = Path(data_dir)
+    ap.add_argument("--aliases", default=str(manual_default or d / "person_aliases.csv"),
+                    help="curator-edited alias_key,canonical_key,note (never written by code)")
+    ap.add_argument("--aliases-auto", action=getattr(argparse, "BooleanOptionalAction"), default=True,
+                    help="apply provisional detector merges from --aliases-auto-file (default on; --no-aliases-auto reproduces the pre-A8 outputs)")
+    ap.add_argument("--aliases-auto-file", default=str(d / "person_aliases_auto.csv"))
+    ap.add_argument("--aliases-confirmed", default=str(d / "person_aliases_confirmed.csv"), help="reviewer-confirmed pairs")
+    ap.add_argument("--aliases-rejected", default=str(d / "person_aliases_rejected.csv"), help="reviewer-rejected pairs, never merged")
+
+
+def alias_args_to_mapping(a):
+    """parsed args -> (mapping, status, skipped) with the documented precedence."""
+    return load_alias_sources(a.aliases, a.aliases_confirmed, a.aliases_rejected, a.aliases_auto_file, a.aliases_auto)
+
+
+def load_alias_sources(manual_path=None, confirmed_path=None, rejected_path=None, auto_path=None, use_auto=True):
+    """Read the four alias files (any may be missing) and resolve them with the documented precedence.
+    use_auto=False ignores the auto file entirely (reproduces the pre-A8 behaviour)."""
+    rejected = read_alias_edges(rejected_path)
+    mapping, status, skipped = resolve_aliases(
+        rejected, read_alias_edges(confirmed_path), read_alias_edges(manual_path),
+        read_alias_edges(auto_path) if use_auto else [])
+    return mapping, status, skipped
+
+
 def _album_adjust(lead: Lead, unc_flag: int, album: str) -> Lead:
     """Album captions: 4+ name tokens (several first names + surname) are group captions, not one
     person ('Will Annie Mary Hackett'). Explicitly uncertain ('maybe') leads stay uncertain."""
@@ -212,12 +316,16 @@ def _album_adjust(lead: Lead, unc_flag: int, album: str) -> Lead:
     return lead
 
 
-def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None = None):
+def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None = None,
+                       alias_status: dict[str, str] | None = None):
     """Returns (people_rows, image_leads). image_leads: image_id -> Lead for identified images
     with a usable name (category identified, or album when the manifest carries a lead). people_rows: person_key, display_name, kind, image_ids (json list).
     aliases (alias_key -> canonical_key, curator-supplied) rewrite person_key of 'single' leads
-    only; the display name of the canonical key is kept where it occurs."""
+    only; the display name of the canonical key is kept where it occurs. alias_status (alias_key -> auto|confirmed|manual,
+    default 'manual') is recorded per merged person: rows carry merged_from (JSON list of the original keys that were
+    rewritten into this key) and alias_status ('' when nothing was merged into the row)."""
     aliases = aliases or {}
+    alias_status = alias_status or {}
     image_leads: dict[str, Lead] = OrderedDict()
     groups: dict[str, dict] = OrderedDict()
     for r in manifest_rows:
@@ -230,10 +338,15 @@ def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None
             continue
         if cat == "album":
             lead = _album_adjust(lead, unc_flag, r.get("album", ""))
+        orig_key = lead.person_key
         if lead.kind == "single" and lead.person_key in aliases:
             lead = replace(lead, person_key=aliases[lead.person_key])
         image_leads[r["image_id"]] = lead
-        g = groups.setdefault(lead.person_key, dict(kind=lead.kind, names=Counter(), images=[], sources=set(), albums=set()))
+        g = groups.setdefault(lead.person_key, dict(kind=lead.kind, names=Counter(), images=[], sources=set(), albums=set(),
+                                                    merged=set(), status=set()))
+        if lead.person_key != orig_key:
+            g["merged"].add(orig_key)
+            g["status"].add(alias_status.get(orig_key, "manual"))
         g["sources"].add(lead.source)
         if lead.album:
             g["albums"].add(lead.album)
@@ -245,7 +358,9 @@ def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None
         best = sorted(g["names"].items(), key=lambda kv: (-kv[1], -sum(c.isupper() for c in kv[0]), kv[0]))[0][0]
         rows.append(dict(person_key=key, display_name=best, kind=g["kind"],
                          image_ids=json.dumps(sorted(set(g["images"]))),
-                         source="+".join(sorted(g["sources"])), album="; ".join(sorted(g["albums"]))))
+                         source="+".join(sorted(g["sources"])), album="; ".join(sorted(g["albums"])),
+                         merged_from=json.dumps(sorted(g["merged"])),
+                         alias_status=min(g["status"], key=ALIAS_STATUS_ORDER.index) if g["status"] else ""))
     rows.sort(key=lambda r: (r["kind"], r["person_key"]))
     return rows, image_leads
 
@@ -281,7 +396,12 @@ def summarize(people_rows, n_none=0):
 
 
 def write_people_csv(path, rows):
+    """merged_from/alias_status columns are written only when at least one person was merged, so a run without
+    any alias reproduces the earlier file byte for byte."""
+    cols = ["person_key", "display_name", "kind", "image_ids", "source", "album"]
+    if any(r.get("alias_status") for r in rows):
+        cols += ["merged_from", "alias_status"]
     with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, ["person_key", "display_name", "kind", "image_ids", "source", "album"])
+        w = csv.DictWriter(f, cols, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
