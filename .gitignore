@@ -1,0 +1,26 @@
+.DS_Store
+Thumbs.db
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+node_modules/
+dist/
+*.egg-info/
+
+# Museum images, generated libraries, model weights, outputs: never committed.
+var/
+Brick Store Museum--Experiential Project Fall _26/
+*.onnx
+*.zip
+*.tif
+*.tiff
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.webp
+
+# Manifests, annotations, splits and per-image results contain collection paths and names.
+data/private/

@@ -1,0 +1,1 @@
+"""Museum photo library backend."""
