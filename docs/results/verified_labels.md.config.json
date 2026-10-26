@@ -1,0 +1,35 @@
+{
+ "args": {
+  "aliases": [
+   "data/private/person_aliases.csv",
+   "data/private/person_alias_suggestions.csv",
+   "data/private/person_aliases_confirmed.csv",
+   "data/private/person_aliases_auto.csv"
+  ],
+  "dup_candidates": "data/private/dup_candidates.csv",
+  "dup_decisions": "data/private/dup_decisions.csv",
+  "embeddings": "var/outputs/embeddings.npy",
+  "far": 0.01,
+  "index": "var/outputs/embeddings_index.csv",
+  "manifest": "data/private/manifest.csv",
+  "min_people": 20,
+  "out": "docs/results/verified_labels.md",
+  "people_leads": "data/private/people_leads.csv",
+  "same_photo": "data/private/same_photo_pairs.csv",
+  "same_photo_confirmed": "data/private/same_photo_confirmed.csv",
+  "seed": 0,
+  "split_out": "data/private/verified_split.json",
+  "verified_dir": "data/private"
+ },
+ "input_sha256": {
+  "reviewer_reliability.csv": "d7239ab9eec5efe28ac8a3d3dc2a2da83f0c53166f95b77beb0ec8d38957254f",
+  "verified_faces.csv": "2a277a9cd2dfae567421cd0495caf0053783462e339b7d587afbe260fe294c41",
+  "verified_labels.config.json": "86cf9088da66335cec4aae69aed2f5f56c267a8bfe1c52160682e90fa317bda5",
+  "verified_pairs.csv": "04cc5daa633533ea13d3165af9acde766f89fddcadbfc03fc3452ecdbb8fa0e1",
+  "verified_suggestion_answers.csv": "d8946aeed2d69ee9b38a47acf80d64a4098d2bad84a46b3823ae6fe47f28fc6d"
+ },
+ "min_cell": 20,
+ "min_people": 20,
+ "script": "scripts/eval_verified.py",
+ "version": "verified-labels-v1"
+}
