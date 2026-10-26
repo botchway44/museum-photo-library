@@ -1,0 +1,60 @@
+"""Application factory. `uvicorn review_server.app:app` builds the app lazily from the environment."""
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from starlette.staticfiles import StaticFiles
+
+from review_server import db, errors, routes_admin, routes_auth, routes_data, security
+from review_server.config import Settings
+from review_server.middleware import Guard
+
+FALLBACK_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Museum photo review</title></head>
+<body><p><strong>Private museum collection - do not share outside the team.</strong></p>
+<h1>Museum photo review</h1><p>The server is running, but the web interface is not installed.</p></body></html>
+"""
+
+
+def create_app(settings: Optional[Settings] = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    settings.validate()
+    app = FastAPI(title="Museum review", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
+    app.state.db_path = db.init_db(settings.data_dir)
+    app.state.hasher = security.Hasher(settings)
+    logging.getLogger("review_server").setLevel(logging.INFO)
+
+    @app.get("/healthz")
+    def healthz():
+        return {"ok": True}
+
+    app.include_router(routes_auth.router)
+    app.include_router(routes_data.router)
+    app.include_router(routes_admin.router)
+    errors.install(app)
+
+    static = settings.static_dir
+    if static and (static / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=str(static), html=True), name="static")
+    else:
+        @app.get("/", include_in_schema=False)
+        def fallback():
+            return HTMLResponse(FALLBACK_HTML)
+    app.add_middleware(Guard, settings=settings)
+    return app
+
+
+def __getattr__(name):  # `app = create_app()` for uvicorn, built on first access so importing the module has no side effects
+    if name == "app":
+        global _app
+        try:
+            return _app
+        except NameError:
+            _app = create_app()
+            return _app
+    raise AttributeError(name)

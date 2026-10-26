@@ -1,0 +1,26 @@
+# Review server: API notes and deviations from docs/WEBAPP_PLAN.md
+
+Backend in `review_server/` (FastAPI + SQLite). Run: `python -m review_server {create-admin|create-user|reset-password|import-package|export|serve}`; `uvicorn review_server.app:app` also works (the app is built lazily from the environment). Environment: `REVIEW_DATA_DIR` (default `var/review_data`), `REVIEW_ENV=dev|prod`, `REVIEW_SECRET_KEY` (required, >= 32 chars, in prod), `REVIEW_INSECURE_COOKIES=1` (dev only; refused in prod), `REVIEW_ALLOWED_ORIGINS`, `REVIEW_MAX_PACKAGE_MB`, `REVIEW_FORWARDED_ALLOW_IPS` (uvicorn proxy headers, default 127.0.0.1), `REVIEW_ADMIN_PASSWORD` / `REVIEW_USER_PASSWORD` (CLI only). Session cookie: `__Host-session` (Secure) or `session` (insecure dev flag).
+
+## Deviations and additions (all deliberate)
+
+1. **Task names and decision values follow `reviewlogic.js`, not the plan's prose.** Tasks: `pair`, `label`, `dup`, `alias`. Decisions: pair same|different|cant_tell|skip; label correct|wrong|unsure|skip; dup same_exposure|same_sitting|different|unsure|skip; alias same|different|unsure|skip. The plan's `same_person`, `labels`, `dups`, `aliases` are accepted as URL aliases for the task name only. The plan's dup values (`different_exposure_same_sitting`, `different_photo`) are NOT valid: `merge_reviews.py` would drop those rows. A test checks the sets against the JS.
+2. **Export `reviewer` = username** (unique, lower-case), not display name (not unique). `ts` = server time of the last save (`updated_at`), not `client_ts` (kept in the DB). Comments/flags are exported as `task=comment|flag` rows exactly like the page; `ref_a/ref_b/extra` are derived server side from the item payload (clients do not send them), so they cannot be forged.
+3. **Item payloads omit `dbl`** always, and omit the "details" fields (pair: score, prov, rank, bin, sn; dup: score, src) unless `?details=1`. A details request marks `details_used=1` server side for that user/item (also on an already saved answer); the client cannot clear it. Label/alias have no details fields, so `?details=1` marks nothing there.
+4. **Extra routes:** `GET /api/browse/images/{image_id}` (full image payload with face boxes, suggestions and chain, for the Browse detail view). `GET /api/admin/export.csv?package_id=` optional.
+5. **Comments API:** `PUT /api/comments/{image_id}` body `{comment, flag, flag_note, flag_extra}`; an empty comment with no flag deletes the row. `GET /api/comments` returns `{comments: {image_id: {...}}}` for the current user only.
+6. **Queue seed** is the username (lower-cased by the shared `reviewer_key`), via the existing `cv_experiments.review_build.queue_order`. Import therefore needs `numpy` (added to the `web` extra). Parity with JS is tested for all four tasks.
+7. **Package upload** `POST /api/admin/package[?force=1]` accepts the zip either raw (`Content-Type: application/zip`) or as multipart field `file`. Limit `REVIEW_MAX_PACKAGE_MB` (default 600); all other bodies are limited to 64 KiB. Needs the CSRF header. Errors: 409 `already_imported` / `has_decisions`, 422 `unsafe_archive` / `bad_package` / `too_large`. Replacing an active package without decisions deletes the old one; with `force` and decisions, the old package stays as inactive history (its decisions are kept, not exported unless `?package_id=`). Re-importing the same `package_id` needs force and keeps decisions (ids are content hashes).
+8. **Media cache header is `private, no-store`** (not max-age): photos are private museum material, the server shares a machine with a browser profile that may be shared, and revoked or disabled users must not keep reading from disk cache. The cost is one extra request per photo view; thumbs are <= 800 px.
+9. **No OpenAPI / docs routes** (disabled to shrink the surface).
+10. **Disable endpoint** takes optional `{"disabled": false}` to re-enable. The last enabled admin and your own account cannot be disabled.
+11. **Login throttling:** 5 failures per (username, ip) in 15 min, 20 per ip, 20 per username across IPs; lockout 30 s doubling to 15 min (429 + `Retry-After`). A lockout also refuses the correct password. Failed old-password attempts at `/api/me/password` count too. Behind Caddy, run uvicorn with the proxy's address in `REVIEW_FORWARDED_ALLOW_IPS` or every client shares one IP bucket.
+12. **Password change rotates the session** (new cookie and new `csrf` in the response); all sessions of the user are revoked then recreated, so other devices are logged out.
+13. **Origin check:** state-changing requests with an `Origin` that is not the request's own host (or in `REVIEW_ALLOWED_ORIGINS`), or `Sec-Fetch-Site: cross-site`, get 403. Requests with no `Origin` rely on the CSRF header.
+14. `python-multipart` is used only by the multipart variant of the package upload.
+
+## Known limits (not defects of the contract)
+
+- Export CSV cells are not neutralised against spreadsheet formula injection (a note starting with `=`), to stay byte-compatible with the offline export; open exports in a text editor or import as text.
+- Data model adds columns/tables beyond the plan: `items.dbl/search`, `packages.active/params_json/built/seed`, `details_seen`, `comments`.
+- SQLite: one connection per request, WAL, `BEGIN IMMEDIATE` for writes; intended for a handful of concurrent reviewers on one process.

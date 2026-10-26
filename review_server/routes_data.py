@@ -1,0 +1,267 @@
+"""Package info, task queues, items, decisions, progress, comments, browse, media."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse
+from pydantic import Field, StrictBool
+
+from review_server import repo, tasks
+from review_server.db import tx
+from review_server.deps import Auth, Model, body, get_conn, reviewer
+from review_server.errors import ApiError
+
+router = APIRouter()
+KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _package(conn):
+    pkg = repo.active_package(conn)
+    if pkg is None:
+        raise ApiError(404, "no_package", "No review package has been imported.")
+    return pkg
+
+
+def _task(name):
+    t = tasks.canonical_task(name)
+    if t is None:
+        raise ApiError(404)
+    return t
+
+
+def _clean(text, field, multiline=True):
+    if _CTRL.search(text) or (not multiline and ("\n" in text or "\r" in text)):
+        raise ApiError(422, "invalid_input", "Invalid characters in " + field + ".")
+    return text
+
+
+@router.get("/api/package")
+def package_info(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    pkg = repo.active_package(conn)
+    if pkg is None:
+        return {"package_id": None, "counts": {}, "params": {}}
+    counts = repo.package_counts(conn, pkg["package_id"])
+    return {"package_id": pkg["package_id"], "built": pkg["built"], "seed": pkg["seed"],
+            "counts": {t: counts.get(t, 0) for t in tasks.TASKS + ("image",)}, "params": json.loads(pkg["params_json"])}
+
+
+@router.get("/api/tasks/{task}/queue")
+def queue(task: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    task = _task(task)
+    pkg = _package(conn)
+    rows = [(r["item_id"], r["dbl"]) for r in conn.execute("SELECT item_id, dbl FROM items WHERE package_id=? AND task=?", (pkg["package_id"], task))]
+    return {"task": task, "package_id": pkg["package_id"], "item_ids": tasks.ordered_ids(rows, auth.username),
+            "decisions": repo.user_decisions(conn, auth.uid, pkg["package_id"], task)}
+
+
+@router.get("/api/tasks/{task}/items/{item_id}")
+def get_item(task: str, item_id: str, details: int = Query(0, ge=0, le=1), conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    task = _task(task)
+    pkg = _package(conn)
+    row = repo.get_item(conn, pkg["package_id"], task, item_id[:100])
+    if row is None:
+        raise ApiError(404)
+    if details and task in tasks.DETAIL_FIELDS:
+        now = repo.iso(auth.clock())
+        with tx(conn):
+            conn.execute("INSERT OR IGNORE INTO details_seen(user_id, package_id, task, item_id, at) VALUES (?,?,?,?,?)",
+                         (auth.uid, pkg["package_id"], task, row["item_id"], now))
+            conn.execute("UPDATE decisions SET details_used=1 WHERE user_id=? AND package_id=? AND task=? AND item_id=?",
+                         (auth.uid, pkg["package_id"], task, row["item_id"]))
+    return {"task": task, "item": tasks.public_payload(task, json.loads(row["payload_json"]), bool(details))}
+
+
+class DecisionIn(Model):
+    decision: str = Field(max_length=40)
+    note: str = Field("", max_length=2000)
+    details_used: StrictBool = False
+    face_id: str = Field("", max_length=64)
+    corrected_name: str = Field("", max_length=200)
+    client_ts: str = Field("", max_length=40)
+
+
+CLIENT_TS_RE = re.compile(r"^[0-9T:.+\-Z ]{0,40}$")
+
+
+@router.put("/api/decisions/{task}/{item_id}")
+def put_decision(task: str, item_id: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer),
+                 data: DecisionIn = Depends(body(DecisionIn))):
+    task = _task(task)
+    pkg = _package(conn)
+    pid = pkg["package_id"]
+    row = repo.get_item(conn, pid, task, item_id[:100])
+    if row is None:
+        raise ApiError(404)
+    if data.decision not in tasks.DECISIONS[task]:
+        raise ApiError(422, "invalid_decision", "Decision not allowed for this task.")
+    _clean(data.note, "note")
+    _clean(data.corrected_name, "corrected_name", multiline=False)
+    if not CLIENT_TS_RE.match(data.client_ts):
+        raise ApiError(422, "invalid_input", "Invalid client_ts.")
+    if data.face_id:
+        faces = set()
+        if task == "label":
+            img = repo.get_item(conn, pid, "image", row["item_id"])
+            if img is not None:
+                faces = {f["id"] for f in json.loads(img["payload_json"]).get("faces", [])}
+        if data.decision not in ("correct", "wrong") or data.face_id not in faces:
+            raise ApiError(422, "invalid_input", "face_id is not valid here.")
+    if data.corrected_name and not (task == "label" and data.decision == "wrong"):
+        raise ApiError(422, "invalid_input", "corrected_name is only valid for a 'wrong' label decision.")
+    now = repo.iso(auth.clock())
+    with tx(conn):
+        seen = conn.execute("SELECT 1 FROM details_seen WHERE user_id=? AND package_id=? AND task=? AND item_id=?",
+                            (auth.uid, pid, task, row["item_id"])).fetchone()
+        du = 1 if (seen or data.details_used) else 0
+        vals = (auth.uid, pid, task, row["item_id"], data.decision, data.note, du, data.face_id, data.corrected_name, data.client_ts, now)
+        conn.execute("""INSERT INTO decisions(user_id, package_id, task, item_id, decision, note, details_used, face_id, corrected_name, client_ts, updated_at)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(user_id, package_id, task, item_id) DO UPDATE SET decision=excluded.decision, note=excluded.note,
+                        details_used=excluded.details_used, face_id=excluded.face_id, corrected_name=excluded.corrected_name,
+                        client_ts=excluded.client_ts, updated_at=excluded.updated_at""", vals)
+        conn.execute("""INSERT INTO decision_log(user_id, package_id, task, item_id, decision, note, details_used, face_id, corrected_name, client_ts, at, action)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,'set')""", vals)
+    saved = repo.decision_public(conn.execute("SELECT * FROM decisions WHERE user_id=? AND package_id=? AND task=? AND item_id=?",
+                                              (auth.uid, pid, task, row["item_id"])).fetchone())
+    return {"task": task, "item_id": row["item_id"], **saved}
+
+
+@router.delete("/api/decisions/{task}/{item_id}")
+def delete_decision(task: str, item_id: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    task = _task(task)
+    pkg = _package(conn)
+    pid = pkg["package_id"]
+    now = repo.iso(auth.clock())
+    with tx(conn):
+        cur = conn.execute("SELECT * FROM decisions WHERE user_id=? AND package_id=? AND task=? AND item_id=?", (auth.uid, pid, task, item_id[:100])).fetchone()
+        if cur is None:
+            return {"ok": True, "removed": False}
+        conn.execute("DELETE FROM decisions WHERE user_id=? AND package_id=? AND task=? AND item_id=?", (auth.uid, pid, task, cur["item_id"]))
+        conn.execute("""INSERT INTO decision_log(user_id, package_id, task, item_id, decision, note, details_used, face_id, corrected_name, client_ts, at, action)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,'undo')""",
+                     (auth.uid, pid, task, cur["item_id"], cur["decision"], cur["note"], cur["details_used"], cur["face_id"],
+                      cur["corrected_name"], cur["client_ts"], now))
+    return {"ok": True, "removed": True}
+
+
+@router.get("/api/progress")
+def progress(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    pkg = repo.active_package(conn)
+    out = {t: {"total": 0, "done": 0, "skipped": 0} for t in tasks.TASKS}
+    if pkg is None:
+        return {"package_id": None, "tasks": out, "comments": 0, "flags": 0}
+    pid = pkg["package_id"]
+    for t, n in repo.package_counts(conn, pid).items():
+        if t in out:
+            out[t]["total"] = n
+    for r in conn.execute("SELECT task, decision, COUNT(*) AS n FROM decisions WHERE user_id=? AND package_id=? GROUP BY task, decision", (auth.uid, pid)):
+        if r["task"] in out:
+            out[r["task"]]["skipped" if r["decision"] == "skip" else "done"] += r["n"]
+    c = conn.execute("SELECT SUM(comment<>'') AS c, SUM(flag) AS f FROM comments WHERE user_id=? AND package_id=?", (auth.uid, pid)).fetchone()
+    return {"package_id": pid, "tasks": out, "comments": c["c"] or 0, "flags": c["f"] or 0}
+
+
+# ---------------------------------------------------------------- comments (Browse tab)
+
+class CommentIn(Model):
+    comment: str = Field("", max_length=2000)
+    flag: StrictBool = False
+    flag_note: str = Field("", max_length=1000)
+    flag_extra: str = Field("", max_length=100)
+
+
+@router.get("/api/comments")
+def list_comments(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    pkg = repo.active_package(conn)
+    out = {}
+    if pkg:
+        for r in conn.execute("SELECT * FROM comments WHERE user_id=? AND package_id=?", (auth.uid, pkg["package_id"])):
+            out[r["image_id"]] = {"comment": r["comment"], "flag": bool(r["flag"]), "flag_note": r["flag_note"],
+                                  "flag_extra": r["flag_extra"], "updated_at": r["updated_at"]}
+    return {"comments": out}
+
+
+@router.put("/api/comments/{image_id}")
+def put_comment(image_id: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer), data: CommentIn = Depends(body(CommentIn))):
+    pkg = _package(conn)
+    pid = pkg["package_id"]
+    img = repo.get_item(conn, pid, "image", image_id[:100])
+    if img is None:
+        raise ApiError(404)
+    for v, f in ((data.comment, "comment"), (data.flag_note, "flag_note"), (data.flag_extra, "flag_extra")):
+        _clean(v, f)
+    now = repo.iso(auth.clock())
+    iid = img["item_id"]
+    with tx(conn):
+        if not data.comment and not data.flag:
+            conn.execute("DELETE FROM comments WHERE user_id=? AND package_id=? AND image_id=?", (auth.uid, pid, iid))
+        else:
+            conn.execute("""INSERT INTO comments(user_id, package_id, image_id, comment, flag, flag_note, flag_extra, updated_at) VALUES (?,?,?,?,?,?,?,?)
+                            ON CONFLICT(user_id, package_id, image_id) DO UPDATE SET comment=excluded.comment, flag=excluded.flag,
+                            flag_note=excluded.flag_note, flag_extra=excluded.flag_extra, updated_at=excluded.updated_at""",
+                         (auth.uid, pid, iid, data.comment, int(data.flag), data.flag_note, data.flag_extra, now))
+        for t, dec, note, extra in (("comment", "comment", data.comment, ""), ("flag", "flag" if data.flag else "unflag", data.flag_note, data.flag_extra)):
+            conn.execute("""INSERT INTO decision_log(user_id, package_id, task, item_id, decision, note, details_used, face_id, corrected_name, client_ts, at, action)
+                            VALUES (?,?,?,?,?,?,0,'','',?,?,'set')""", (auth.uid, pid, t, iid, dec, note, extra, now))
+    return {"image_id": iid, "comment": data.comment, "flag": data.flag, "flag_note": data.flag_note, "flag_extra": data.flag_extra, "updated_at": now}
+
+
+# ---------------------------------------------------------------- browse
+
+def _like(tokens):
+    return ["%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for t in tokens]
+
+
+@router.get("/api/browse/images")
+def browse_images(q: str = Query("", max_length=100), cat: str = Query("", max_length=20), offset: int = Query(0, ge=0, le=1000000),
+                  limit: int = Query(60, ge=1, le=200), conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    pkg = _package(conn)
+    where, params = ["package_id=?", "task='image'"], [pkg["package_id"]]
+    for pat in _like(q.lower().split()[:8]):
+        where.append("search LIKE ? ESCAPE '\\'")
+        params.append(pat)
+    if cat:
+        where.append("json_extract(payload_json,'$.cat')=?")
+        params.append(cat)
+    w = " AND ".join(where)
+    total = conn.execute("SELECT COUNT(*) AS n FROM items WHERE " + w, params).fetchone()["n"]
+    rows = conn.execute("SELECT item_id, payload_json FROM items WHERE " + w +
+                        " ORDER BY json_extract(payload_json,'$.file'), item_id LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
+    items = []
+    for r in rows:
+        p = json.loads(r["payload_json"])
+        items.append({"id": r["item_id"], "file": p.get("file", ""), "cat": p.get("cat", ""), "lead": p.get("lead", ""),
+                      "w": p.get("w"), "h": p.get("h"), "n_faces": len(p.get("faces", []))})
+    return {"total": total, "offset": offset, "items": items}
+
+
+@router.get("/api/browse/images/{image_id}")
+def browse_image(image_id: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    pkg = _package(conn)
+    row = repo.get_item(conn, pkg["package_id"], "image", image_id[:100])
+    if row is None:
+        raise ApiError(404)
+    return {"image": json.loads(row["payload_json"])}
+
+
+# ---------------------------------------------------------------- media (id lookup only)
+
+@router.get("/media/{kind}/{key}")
+def media(request: Request, kind: str, key: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    if kind not in ("thumb", "crop") or not KEY_RE.match(key):
+        raise ApiError(404)
+    pkg = repo.active_package(conn)
+    row = conn.execute("SELECT path, content_type FROM media WHERE package_id=? AND kind=? AND key=?",
+                       (pkg["package_id"], kind, key)).fetchone() if pkg else None
+    if row is None:
+        raise ApiError(404)
+    root = (request.app.state.settings.data_dir / "media").resolve()
+    path = (request.app.state.settings.data_dir / row["path"]).resolve()
+    if root not in path.parents or not path.is_file():
+        raise ApiError(404)
+    # no-store: photos are private; a shared or logged-out browser must not keep them. The page loads each photo once per view.
+    return FileResponse(path, media_type=row["content_type"], headers={"Cache-Control": "private, no-store"})

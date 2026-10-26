@@ -1,0 +1,292 @@
+"""Authorization matrix, tasks, queues, decisions, comments, browse, media, progress, admin views."""
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+from fastapi.routing import APIRoute
+
+from cv_experiments import review_build as RB
+from server_helpers import PW, ServerCase
+
+ROOT = Path(__file__).resolve().parent.parent
+NODE = shutil.which("node")
+
+# (method, path, json body or None, admin only)
+MATRIX = [
+    ("POST", "/api/logout", None, False),
+    ("GET", "/api/me", None, False),
+    ("POST", "/api/me/password", {"old": PW, "new": "zzz brand new passphrase"}, False),
+    ("GET", "/api/package", None, False),
+    ("GET", "/api/tasks/{task}/queue", None, False),
+    ("GET", "/api/tasks/{task}/items/{item_id}", None, False),
+    ("PUT", "/api/decisions/{task}/{item_id}", {"decision": "same"}, False),
+    ("DELETE", "/api/decisions/{task}/{item_id}", None, False),
+    ("GET", "/api/progress", None, False),
+    ("GET", "/api/comments", None, False),
+    ("PUT", "/api/comments/{image_id}", {"comment": "hi"}, False),
+    ("GET", "/api/browse/images", None, False),
+    ("GET", "/api/browse/images/{image_id}", None, False),
+    ("GET", "/media/{kind}/{key}", None, False),
+    ("GET", "/api/admin/users", None, True),
+    ("POST", "/api/admin/users", {"username": "newperson"}, True),
+    ("POST", "/api/admin/users/{user_id}/reset-password", {}, True),
+    ("POST", "/api/admin/users/{user_id}/disable", {}, True),
+    ("GET", "/api/admin/progress", None, True),
+    ("GET", "/api/admin/agreement", None, True),
+    ("GET", "/api/admin/export.csv", None, True),
+    ("POST", "/api/admin/package", None, True),
+]
+PUBLIC = {("GET", "/healthz"), ("POST", "/api/login")}
+STATIC_FALLBACK = {("GET", "/")}  # public login/fallback page, no data
+
+
+class TestAuthzMatrix(ServerCase):
+    def fill(self, path):
+        return path.format(task="pair", item_id="P001", image_id="img01", kind="thumb", key="img01", user_id=self.users["bob"])
+
+    def test_matrix_covers_every_route(self):
+        flat = []
+        for r in self.app.routes:  # included routers are wrapped in newer FastAPI versions
+            flat.extend(r.original_router.routes if hasattr(r, "original_router") else [r])
+        routes = {(m, r.path) for r in flat if isinstance(r, APIRoute) for m in r.methods if m not in ("HEAD", "OPTIONS")} - STATIC_FALLBACK
+        covered = {(m, p) for m, p, _, _ in MATRIX} | PUBLIC
+        self.assertEqual(routes - covered, set(), "routes missing from the authz matrix")
+        self.assertEqual(covered - routes, set())
+
+    def req(self, client, m, path, body, headers=None):
+        kw = {"headers": headers or {}}
+        if body is not None:
+            kw["json"] = body
+        return client.request(m, self.fill(path), **kw)
+
+    def test_anonymous_gets_401_everywhere(self):
+        c = self.new_client()
+        for m, p, body, _ in MATRIX:
+            r = self.req(c, m, p, body)
+            self.assertEqual(r.status_code, 401, (m, p, r.text))
+            self.assertEqual(r.json()["error"]["code"], "unauthenticated")
+        # also with a garbage cookie, and with a CSRF header but no cookie
+        c.cookies.set("__Host-session", "garbage")
+        for m, p, body, _ in MATRIX:
+            self.assertEqual(self.req(c, m, p, body, {"X-CSRF-Token": "x"}).status_code, 401, (m, p))
+
+    def test_reviewer_on_admin_routes_gets_403(self):
+        a = self.client_for("alice")
+        for m, p, body, admin in MATRIX:
+            if admin:
+                r = self.req(a, m, p, body, a.h)
+                self.assertEqual(r.status_code, 403, (m, p, r.text))
+
+    def test_admin_routes_work_for_admin(self):
+        adm = self.client_for("admin1")
+        for m, p, body, admin in MATRIX:
+            if admin and p != "/api/admin/package" and "disable" not in p and "reset" not in p and p != "/api/admin/users":
+                self.assertEqual(self.req(adm, m, p, body, adm.h).status_code, 200, (m, p))
+
+    def test_state_changing_routes_need_csrf(self):
+        a = self.client_for("alice")
+        adm = self.client_for("admin1")
+        for m, p, body, admin in MATRIX:
+            if m in ("POST", "PUT", "DELETE"):
+                c = adm if admin else a
+                r = self.req(c, m, p, body)
+                self.assertEqual(r.status_code, 403, (m, p))
+                self.assertEqual(r.json()["error"]["code"], "csrf_failed", (m, p))
+
+    def test_cross_user_isolation(self):
+        a, b = self.client_for("alice"), self.client_for("bob")
+        self.assertEqual(self.decide(a, "pair", "P001", "same", note="alice-private-note").status_code, 200)
+        q = b.get("/api/tasks/pair/queue").json()
+        self.assertEqual(q["decisions"], {})
+        self.assertNotIn("alice-private-note", json.dumps(q))
+        self.assertEqual(b.get("/api/progress").json()["tasks"]["pair"]["done"], 0)
+        self.assertEqual(b.delete("/api/decisions/pair/P001", headers=b.h).json()["removed"], False)
+        self.assertEqual(a.get("/api/tasks/pair/queue").json()["decisions"]["P001"]["note"], "alice-private-note")
+        a.put("/api/comments/img01", json={"comment": "alice comment"}, headers=a.h)
+        self.assertEqual(b.get("/api/comments").json()["comments"], {})
+
+
+class TestTasks(ServerCase):
+    def test_queue_matches_offline_order_and_is_deterministic(self):
+        a = self.client_for("alice")
+        ids = a.get("/api/tasks/pair/queue").json()["item_ids"]
+        self.assertEqual(sorted(ids), sorted(p["id"] for p in self.data["pairs"]))
+        exp = [x["id"] for x in RB.queue_order([dict(id=p["id"], dbl=p["dbl"]) for p in self.data["pairs"]], "alice")]
+        self.assertEqual(ids, exp)
+        self.assertEqual(a.get("/api/tasks/pair/queue").json()["item_ids"], ids)
+        b = self.client_for("bob")
+        bids = b.get("/api/tasks/pair/queue").json()["item_ids"]
+        self.assertNotEqual(ids, bids)
+        # doubly reviewed items appear in the same relative order for everybody
+        dbl = {p["id"] for p in self.data["pairs"] if p["dbl"]}
+        self.assertEqual([i for i in ids if i in dbl], [i for i in bids if i in dbl])
+        # plan names accepted as aliases
+        self.assertEqual(a.get("/api/tasks/same_person/queue").json()["item_ids"], ids)
+        self.assertEqual(a.get("/api/tasks/bogus/queue").status_code, 404)
+
+    @unittest.skipIf(NODE is None, "node not installed")
+    def test_queue_parity_with_reviewlogic_js(self):
+        users = ["alice", "bob", "admin1"]
+        for u in users:
+            self.client_for(u)
+        script = ("const R=require(%s);const items=JSON.parse(process.argv[1]);const names=JSON.parse(process.argv[2]);"
+                  "const out={};names.forEach(n=>out[n]=R.orderQueue(items,n).map(x=>x.id));console.log(JSON.stringify(out));"
+                  % json.dumps(str(ROOT / "cv_experiments" / "js" / "reviewlogic.js")))
+        for task, key in (("pair", "pairs"), ("label", "labels"), ("dup", "dups"), ("alias", "aliases")):
+            items = [dict(id=x["id"], dbl=x["dbl"]) for x in self.data[key]]
+            r = subprocess.run([NODE, "-e", script, json.dumps(items), json.dumps(users)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            js = json.loads(r.stdout)
+            for u in users:
+                c = self.client_for(u)
+                self.assertEqual(c.get("/api/tasks/%s/queue" % task).json()["item_ids"], js[u], (task, u))
+
+    @unittest.skipIf(NODE is None, "node not installed")
+    def test_decision_sets_match_reviewlogic_js(self):
+        from review_server import tasks
+        r = subprocess.run([NODE, "-e", "console.log(JSON.stringify(require(%s).DECISIONS))" % json.dumps(str(ROOT / "cv_experiments/js/reviewlogic.js"))],
+                           capture_output=True, text=True)
+        js = json.loads(r.stdout)
+        for t in tasks.TASKS:
+            self.assertEqual(set(js[t]), set(tasks.DECISIONS[t]), t)
+
+    def test_item_details_hidden_until_requested_and_logged(self):
+        a = self.client_for("alice")
+        it = a.get("/api/tasks/pair/items/P001").json()["item"]
+        for k in ("score", "prov", "rank", "bin", "sn", "dbl"):
+            self.assertNotIn(k, it)
+        self.assertEqual(a.get("/api/tasks/dup/items/D001").json()["item"].get("src"), None)
+        self.assertEqual(self.decide(a, "pair", "P001", "same").json()["details_used"], 0)
+        full = a.get("/api/tasks/pair/items/P001?details=1").json()["item"]
+        self.assertIn("score", full)
+        self.assertNotIn("dbl", full)
+        # an existing answer is flagged too, and so is a later one; another reviewer is unaffected
+        self.assertEqual(a.get("/api/tasks/pair/queue").json()["decisions"]["P001"]["details_used"], 1)
+        self.assertEqual(self.decide(a, "pair", "P001", "different").json()["details_used"], 1)
+        b = self.client_for("bob")
+        self.assertEqual(self.decide(b, "pair", "P001", "same").json()["details_used"], 0)
+        # a client claiming details_used is honoured; label tasks have no details so nothing is marked
+        self.assertEqual(self.decide(b, "pair", "P002", "same", details_used=True).json()["details_used"], 1)
+        b.get("/api/tasks/label/items/img01?details=1")
+        self.assertEqual(self.decide(b, "label", "img01", "correct", face_id="img01_0").json()["details_used"], 0)
+        self.assertEqual(a.get("/api/tasks/pair/items/NOPE").status_code, 404)
+
+    def test_decision_validation_per_task(self):
+        a = self.client_for("alice")
+        ok = {"pair": "same", "label": "correct", "dup": "same_sitting", "alias": "unsure"}
+        items = {"pair": "P001", "label": "img01", "dup": "D001", "alias": "A001"}
+        sets = {"pair": ["same", "different", "cant_tell", "skip"], "label": ["correct", "wrong", "unsure", "skip"],
+                "dup": ["same_exposure", "same_sitting", "different", "unsure", "skip"], "alias": ["same", "different", "unsure", "skip"]}
+        for t, item in items.items():
+            for d in sets[t]:
+                self.assertEqual(self.decide(a, t, item, d).status_code, 200, (t, d))
+            for d in ("", "SAME", "comment", "flag", "different_photo", "xx", "same ", "correct" if t == "pair" else "cant_tell" if t == "label" else "wrong"):
+                if d in sets[t]:
+                    continue
+                r = self.decide(a, t, item, d)
+                self.assertEqual(r.status_code, 422, (t, d))
+        self.assertEqual(self.decide(a, "pair", "NOPE", "same").status_code, 404)
+        self.assertEqual(self.decide(a, "comment", "img01", "comment").status_code, 404)
+        # bad shapes
+        for body in ({}, {"decision": None}, {"decision": ["same"]}, {"decision": "same", "extra": 1}, {"decision": "same", "details_used": "yes"},
+                     {"decision": "same", "note": 5}, {"decision": "same", "note": "a\x00b"}, {"decision": "same", "client_ts": "<script>"}):
+            self.assertEqual(a.put("/api/decisions/pair/P001", json=body, headers=a.h).status_code, 422, body)
+        # face / corrected_name rules
+        self.assertEqual(self.decide(a, "label", "img01", "wrong", face_id="img01_0", corrected_name="Someone Else").status_code, 200)
+        self.assertEqual(self.decide(a, "label", "img01", "wrong", face_id="other_9").status_code, 422)
+        self.assertEqual(self.decide(a, "label", "img01", "unsure", face_id="img01_0").status_code, 422)
+        self.assertEqual(self.decide(a, "label", "img01", "correct", corrected_name="x").status_code, 422)
+        self.assertEqual(self.decide(a, "pair", "P001", "same", face_id="img01_0").status_code, 422)
+        self.assertEqual(self.decide(a, "label", "img01", "wrong", corrected_name="x" * 201).status_code, 422)
+        self.assertEqual(self.decide(a, "pair", "P001", "same", note="x" * 2001).status_code, 422)
+
+    def test_upsert_log_append_and_undo(self):
+        a = self.client_for("alice")
+        r1 = self.decide(a, "pair", "P003", "same", note="n1", client_ts="2026-01-01T00:00:00.000Z").json()
+        self.clock.advance(5)
+        r2 = self.decide(a, "pair", "P003", "different", note="n2").json()
+        self.assertEqual(r2["decision"], "different")
+        self.assertGreater(r2["updated_at"], r1["updated_at"])
+        conn = self.conn()
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 1)
+        log = [tuple(r) for r in conn.execute("SELECT decision, action FROM decision_log ORDER BY id")]
+        self.assertEqual(log, [("same", "set"), ("different", "set")])
+        d = a.delete("/api/decisions/pair/P003", headers=a.h)
+        self.assertEqual(d.json(), {"ok": True, "removed": True})
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 0)
+        log = [tuple(r) for r in conn.execute("SELECT decision, action FROM decision_log ORDER BY id")]
+        self.assertEqual(log[-1], ("different", "undo"))
+        self.assertEqual(len(log), 3)
+        conn.close()
+        self.assertEqual(a.delete("/api/decisions/pair/P003", headers=a.h).json()["removed"], False)
+        self.assertEqual(a.get("/api/tasks/pair/queue").json()["decisions"], {})
+
+    def test_progress(self):
+        a = self.client_for("alice")
+        self.decide(a, "pair", "P001", "same")
+        self.decide(a, "pair", "P002", "skip")
+        self.decide(a, "dup", "D001", "unsure")
+        a.put("/api/comments/img01", json={"comment": "c", "flag": True}, headers=a.h)
+        p = a.get("/api/progress").json()
+        self.assertEqual(p["tasks"]["pair"], {"total": 12, "done": 1, "skipped": 1})
+        self.assertEqual(p["tasks"]["dup"]["done"], 1)
+        self.assertEqual((p["comments"], p["flags"]), (1, 1))
+        adm = self.client_for("admin1")
+        ap = adm.get("/api/admin/progress").json()
+        row = next(u for u in ap["users"] if u["username"] == "alice")
+        self.assertEqual(row["tasks"]["pair"]["done"], 1)
+        self.assertEqual(ap["totals"]["pair"], 12)
+
+    def test_comments_and_flags(self):
+        a = self.client_for("alice")
+        r = a.put("/api/comments/img02", json={"comment": "nice", "flag": True, "flag_note": "wrong box", "flag_extra": "bad_box"}, headers=a.h)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(a.get("/api/comments").json()["comments"]["img02"]["flag_extra"], "bad_box")
+        self.assertEqual(a.put("/api/comments/nope", json={"comment": "x"}, headers=a.h).status_code, 404)
+        self.assertEqual(a.put("/api/comments/img02", json={"comment": "x" * 2001}, headers=a.h).status_code, 422)
+        a.put("/api/comments/img02", json={}, headers=a.h)
+        self.assertEqual(a.get("/api/comments").json()["comments"], {})
+
+    def test_browse(self):
+        a = self.client_for("alice")
+        j = a.get("/api/browse/images").json()
+        self.assertEqual(j["total"], 12)
+        self.assertEqual(a.get("/api/browse/images?q=surname3").json()["total"], 1)
+        self.assertEqual(a.get("/api/browse/images?q=%25").json()["total"], 0)  # LIKE wildcards are escaped
+        self.assertEqual(a.get("/api/browse/images?q='%20OR%201=1--").json()["total"], 0)
+        self.assertEqual(len(a.get("/api/browse/images?limit=5&offset=10").json()["items"]), 2)
+        self.assertEqual(a.get("/api/browse/images?limit=1000").status_code, 422)
+        self.assertEqual(a.get("/api/browse/images/img03").json()["image"]["id"], "img03")
+        self.assertEqual(a.get("/api/browse/images/zzz").status_code, 404)
+
+    def test_media(self):
+        a = self.client_for("alice")
+        r = a.get("/media/thumb/img01")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], "image/jpeg")
+        self.assertEqual(r.content[:3], b"\xff\xd8\xff")
+        self.assertIn("no-store", r.headers["cache-control"])
+        self.assertEqual(a.get("/media/crop/img01_0").status_code, 200)
+        self.assertEqual(a.get("/media/crop/img01").status_code, 404)  # a crop key is not a thumb key
+        for url in ("/media/thumb/nope", "/media/other/img01", "/media/thumb/..%2f..%2freview.sqlite3", "/media/thumb/%2e%2e",
+                    "/media/thumb/img01.jpg", "/media/thumb/img01%00", "/media/thumb/../../review.sqlite3", "/media/..%2fthumb/img01",
+                    "/media/thumb/" + "a" * 200, "/media/thumb/%2Fetc%2Fpasswd"):
+            self.assertIn(a.get(url).status_code, (404, 405), url)
+
+    def test_no_package(self):
+        class NoPkg(ServerCase):
+            with_package = False
+        t = NoPkg("setUp")
+        t.setUp()
+        self.addCleanup(t._tmp.cleanup)
+        a = t.client_for("alice")
+        self.assertEqual(a.get("/api/package").json()["package_id"], None)
+        self.assertEqual(a.get("/api/tasks/pair/queue").status_code, 404)
+        self.assertEqual(a.get("/api/me").json()["package_id"], None)
+        self.assertEqual(a.get("/api/progress").status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
