@@ -34,3 +34,6 @@ desktop/dist/
 .env
 .env.*
 !.env.example
+
+# Checksums of the collection archive
+*.zip.sha256
