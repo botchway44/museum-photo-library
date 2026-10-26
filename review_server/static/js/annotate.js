@@ -18,7 +18,7 @@
   var DEBOUNCE_MS = 500;
 
   var me = null, SQ = null, ready = false, loadError = '';
-  var ENTRIES = [], BYID = {}, NAMES = [], POLICY = {};
+  var ENTRIES = [], BYID = {}, NAMES = [], POLICY = {}, SET = 'pilot', SETS = [], SUG = {}, sugFaceKey = null;
   var S = { blind: M.newState(), assisted: M.newState() };
   var H = { blind: M.newHistory(), assisted: M.newHistory() };
   var META = {}, LOADED = {}, LOADING = {}, BASES = {}, CONFLICTS = {}, DIRTY = {}, SHOW_BLIND = {};
@@ -76,6 +76,7 @@
     var e = BYID[id];
     LOADING[k] = api.annotate.image(id, mode).then(function (d) {
       META[k] = AC.metaFor(e, d, mode);
+      SUG[k] = mode === 'assisted' && d.image && d.image.suggestions ? d.image.suggestions : {};
       if (d.record) { S[mode].images[id] = AC.recordToImage(d.record); BASES[k] = d.record.updated_at; } else if (!BASES.hasOwnProperty(k)) BASES[k] = '';
       e.unlocked = !!d.unlocked;
       applyPending(k);
@@ -113,11 +114,11 @@
   function touch(delayMs) {
     var k = curKey();
     if (!k) return;
-    renderHeaderOnly();
-    if (delayMs) {
+    if (delayMs) {  // schedule first so that the header already says "Saving..."
       if (DIRTY[k]) clearTimeout(DIRTY[k]);
       DIRTY[k] = setTimeout(function () { enqueueNow(k); }, delayMs);
-    } else enqueueNow(k);
+      renderHeaderOnly();
+    } else { renderHeaderOnly(); enqueueNow(k); }
   }
   // the queue's sender: base_updated_at is read at SEND time (several edits of one image coalesce into one request)
   function sendSave(mode, id, body) {
@@ -245,7 +246,7 @@
   }
   function renderInfo() {
     var e = entry(), m = meta(), img = curImg(), mode = curMode();
-    $('#info').textContent = m.id + '  |  ' + (e.blind ? 'BLIND-SUBSET IMAGE  |  ' : '') + m.category + (m.album ? ' / Album folder: ' + m.album : '') + '  |  ' + m.w + 'x' + m.h +
+    $('#info').textContent = m.id + '  |  ' + (e.blind ? 'BLIND-SUBSET IMAGE  |  ' : '') + (SET === 'groups' ? 'GROUPS SET (chosen by rule, not random)  |  ' : '') + m.category + (m.album ? ' / Album folder: ' + m.album : '') + '  |  ' + m.w + 'x' + m.h +
       ' px original (display scale ' + m.scale.toFixed(3) + ')' + (mode === 'assisted' ? '  |  ' + m.faces.length + ' model box(es)' : '') +
       '  |  zoom ' + (vs && vsId === m.id ? vs.zoom.toFixed(2) : '1.00') + 'x';
     $('#decision').textContent = 'Image: ' + (img.decision || 'not finished') + (img.decision === 'skip' && img.skip_reason ? ' (' + img.skip_reason + ')' : '');
@@ -255,7 +256,7 @@
   }
   function renderProgress() {
     var p = AC.localProgress(ENTRIES, decisionOf);
-    $('#progress').textContent = AC.progressText(p);
+    $('#progress').textContent = AC.progressText(p, SET);
   }
   function renderList() {
     var img = curImg(), ul = $('#facelist');
@@ -273,7 +274,7 @@
   function renderPanel() {
     var img = curImg(), f = sel !== null ? img.faces[sel] : null;
     $('#panel').hidden = !f;
-    if (!f) return;
+    if (!f) { clearSuggest(); return; }
     var ro = blocked();
     $('#f-title').textContent = 'Face ' + (sel + 1) + ' (' + f.face_id + ')';
     $('#f-box').textContent = 'x ' + f.x + '  y ' + f.y + '  w ' + f.w + '  h ' + f.h + ' (original px)';
@@ -283,6 +284,60 @@
     ['f-name', 'f-cert', 'f-evid'].forEach(function (id) { $('#' + id).disabled = ro; });
     $('#f-del').hidden = ro || f.source !== 'manual';
     $('#f-reset').hidden = ro || !(f.source === 'model' && M.isEdited(f, meta()));
+    renderSuggest(f, ro);
+  }
+  // 'looks like' suggestions of the selected face: shown only in the assisted pass (the server sends none otherwise), as text and
+  // images created with textContent / setAttribute only. No score is ever shown.
+  function sugBtn(text, cls, handler, ro) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'b ' + cls; b.textContent = text; b.disabled = ro; b.addEventListener('click', handler); return b;
+  }
+  function clearSuggest() { $('#sug').hidden = true; C.clear($('#sug-list')); $('#sug-answer').textContent = ''; $('#sug-typed').value = ''; sugFaceKey = null; }
+  function renderSuggest(f, ro) {
+    var box = $('#sug'), entry = curMode() === 'assisted' ? AC.suggestEntry(SUG[curKey()], f) : null;
+    if (!AC.hasSuggestions(entry)) { clearSuggest(); return; }
+    box.hidden = false;
+    var fk = curKey() + '|' + f.face_id;
+    if (sugFaceKey !== fk) { sugFaceKey = fk; $('#sug-typed-row').hidden = true; $('#sug-typed').value = ''; }
+    var list = $('#sug-list'); C.clear(list);
+    var sg = f.sg || null;
+    entry.candidates.forEach(function (c) {
+      var row = document.createElement('div'); row.className = 'sugrow'; row.setAttribute('data-key', c.key);
+      var im = document.createElement('img'); im.className = 'sugcrop'; im.setAttribute('src', '/media/crop/' + encodeURIComponent(c.crop)); im.setAttribute('alt', 'Reference face for ' + c.name);
+      var nm = document.createElement('span'); nm.className = 'sugname';
+      var chosen = !!sg && sg.action === 'accepted' && sg.accepted_source === 'looks_like' && sg.accepted_key === c.key;
+      nm.appendChild(sugBtn('Yes, ' + c.name, 'ghost sug-yes' + (chosen ? ' chosen' : ''), function () { answer({ type: 'candidate', key: c.key }); }, ro));
+      row.appendChild(im); row.appendChild(nm); list.appendChild(row);
+    });
+    if (entry.filename) {
+      var r2 = document.createElement('div'); r2.className = 'sugrow';
+      var s2 = document.createElement('span'); s2.className = 'sugname';
+      var l2 = document.createElement('span'); l2.className = 'sugsrc'; l2.textContent = 'From filename: ' + entry.filename.name;
+      s2.appendChild(l2);
+      s2.appendChild(sugBtn('Yes, that\'s them', 'ghost sug-file' + (sg && sg.action === 'accepted' && sg.accepted_source === 'filename' ? ' chosen' : ''), function () { answer({ type: 'filename' }); }, ro));
+      r2.appendChild(s2); list.appendChild(r2);
+    }
+    if (entry.caption_name) {
+      var r3 = document.createElement('div'); r3.className = 'sugrow';
+      var s3 = document.createElement('span'); s3.className = 'sugname';
+      var l3 = document.createElement('span'); l3.className = 'sugsrc'; l3.textContent = 'From caption: ' + entry.caption_name;
+      s3.appendChild(l3);
+      s3.appendChild(sugBtn('Yes, that\'s them', 'ghost sug-caption' + (sg && sg.action === 'accepted' && sg.accepted_source === 'caption' ? ' chosen' : ''), function () { answer({ type: 'caption' }); }, ro));
+      r3.appendChild(s3); list.appendChild(r3);
+    }
+    ['sug-not', 'sug-else', 'sug-skip'].forEach(function (id) { $('#' + id).disabled = ro; });
+    $('#sug-not').classList.toggle('chosen', !!sg && sg.action === 'rejected_all');
+    $('#sug-skip').classList.toggle('chosen', !!sg && sg.action === 'skipped');
+    $('#sug-else').classList.toggle('chosen', !!sg && sg.action === 'typed');
+    $('#sug-answer').textContent = AC.describeAnswer(entry, sg);
+  }
+  function answer(act) {
+    if (sel === null || blocked() || curMode() !== 'assisted') return;
+    var f = curImg().faces[sel], entry = f ? AC.suggestEntry(SUG[curKey()], f) : null;
+    if (!entry) return;
+    if (!AC.answerSuggestion(JSON.parse(JSON.stringify(f)), entry, act)) { render(); return; }  // nothing would change
+    M.pushUndo(H[curMode()], S[curMode()], meta().id);
+    AC.answerSuggestion(f, entry, act);
+    touch(); render();
   }
   // unlock / pass-toggle controls for blind-subset images
   function renderSide() {
@@ -360,6 +415,7 @@
     if (sel === null || blocked()) return;
     var f = curImg().faces[sel], key = meta().id + '|' + f.face_id + '|' + which;
     if (fieldUndoKey !== key) { M.pushUndo(H[curMode()], S[curMode()], meta().id); fieldUndoKey = key; }
+    if (which === 'name') AC.nameFieldEdited(f, curMode() === 'assisted' ? AC.suggestEntry(SUG[curKey()], f) : null, $('#f-name').value);
     f.person_name = $('#f-name').value; f.certainty = $('#f-cert').value; f.evidence = $('#f-evid').value;
     touch(DEBOUNCE_MS); renderList();
   }
@@ -549,6 +605,12 @@
     $('#b-zin').addEventListener('click', function () { zoomBy(1.5); }); $('#b-zout').addEventListener('click', function () { zoomBy(1 / 1.5); }); $('#b-zreset').addEventListener('click', zoomReset);
     $('#f-del').addEventListener('click', deleteSel); $('#f-reset').addEventListener('click', resetSel);
     $('#b-save').addEventListener('click', saveNow);
+    $('#sug-not').addEventListener('click', function () { answer({ type: 'notthem' }); });
+    $('#sug-skip').addEventListener('click', function () { answer({ type: 'skip' }); });
+    $('#sug-else').addEventListener('click', function () { $('#sug-typed-row').hidden = false; $('#sug-typed').focus(); });
+    $('#sug-typed-ok').addEventListener('click', function () { var v = $('#sug-typed').value.trim(); if (v) { answer({ type: 'typed', name: v }); $('#sug-typed').value = ''; $('#sug-typed-row').hidden = true; } });
+    $('#sug-typed').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#sug-typed-ok').click(); } });
+    $('#set-switch').addEventListener('change', function (e) { flushDirty(); var v = e.target.value; setTimeout(function () { window.location.hash = '#set=' + v; window.location.reload(); }, 50); });
     $('#b-unlock').addEventListener('click', askUnlock);
     $('#b-unlock-yes').addEventListener('click', doUnlock);
     $('#b-unlock-no').addEventListener('click', function () { $('#unlock-confirm').hidden = true; });
@@ -599,8 +661,16 @@
       SQ = window.SaveQueue.createSaveQueue({ api: queueApi, userId: m.user.id, storeKey: PENDING_KEY, onChange: onSaveStatus });
       var restored = SQ.restore();
       onSaveStatus(SQ.status());
-      return api.annotate.images().then(function (j) {
+      var sm = /set=(pilot|groups)/.exec(window.location.hash || '');
+      if (sm) SET = sm[1];
+      return api.annotate.images(SET).then(function (j) {
         ENTRIES = j.images || []; ENTRIES.forEach(function (e) { BYID[e.id] = e; });
+        SETS = j.sets || [];
+        var ss = $('#set-switch');
+        if (SETS.length > 1) {
+          SETS.forEach(function (s) { var o = document.createElement('option'); o.value = s.name; o.textContent = (s.name === 'groups' ? 'Groups set' : 'Pilot set') + ' (' + s.total + ')'; ss.appendChild(o); });
+          ss.value = SET; ss.hidden = false;
+        }
         NAMES = j.names || []; POLICY = j.policy || {};
         var dl = $('#names'); NAMES.forEach(function (n) { var o = document.createElement('option'); o.value = n; dl.appendChild(o); });
         $('#policy-text').textContent = 'Policy: ' + (POLICY.line || '') + (POLICY.sha256 ? '  [policy ' + POLICY.sha256.slice(0, 8) + ']' : '');
@@ -627,6 +697,6 @@
     state: function (mode) { return S[mode || curMode()]; }, entries: function () { return ENTRIES; }, current: function () { return entry() ? entry().id : null; },
     mode: curMode, saveStatus: function () { return SQ ? SQ.status() : null; }, conflicts: function () { return CONFLICTS; }, bases: function () { return BASES; },
     history: function (mode) { return H[mode || curMode()]; }, view: function () { return { vs: vs, cw: cw, ch: ch, vp: meta() ? params() : null }; },
-    meta: meta, flush: flushDirty, count: function () { return ENTRIES.length; }, gotoId: gotoId
+    meta: meta, set: function () { return SET; }, suggestions: function () { return SUG[curKey()] || {}; }, select: function (i) { sel = i; render(); }, flush: flushDirty, count: function () { return ENTRIES.length; }, gotoId: gotoId
   };
 })();

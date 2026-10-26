@@ -27,6 +27,7 @@ from cv_experiments import annotate_pkg as AP  # noqa: E402
 from cv_experiments import linking as L  # noqa: E402
 from cv_experiments import people as P  # noqa: E402
 from cv_experiments import review_build as RB  # noqa: E402
+from cv_experiments import suggest_pkg as SP  # noqa: E402
 
 JS_DIR = ROOT / "cv_experiments" / "js"
 ZIP_BUDGET_MB = 200
@@ -228,12 +229,35 @@ def assemble(args):
         for f in (p["fa"], p["fb"]):
             im = f.rsplit("_", 1)[0]
             need_crops[im].append((f, box_of[f]))
-    info = dict(n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude))
+    info = dict(n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude),
+                ctx=dict(image_groups=groups, people_rows=people_rows, image_leads=image_leads, sug_rows=sug_rows, box_of=box_of))
     data = dict(format=RB.FORMAT, built=args.date, seed=args.seed, images=bd["images"], pairs=pairs, labels=labels,
                 dups=dups, aliases=alias_items,
                 params=dict(max_hops=args.max_hops, min_score=args.min_score, weak_below="%.2f" % args.weak_below,
                             bin_edges=RB.DEFAULTS["bin_edges"], dbl_frac=args.dbl_frac, control_frac=args.control_frac))
     return data, dict(need_crops), need_big, rowmap, info, [r for r in rows]
+
+
+def build_suggestions(args, ctx, pilot_ids, groups_ids, blind_ids, detections):
+    """'Looks like' section for every model face of the annotate images (cv_experiments/suggest_pkg.py). Returns (section, crop face ids,
+    {face_id: box in manifest pixels}). Reference crops never come from a blind-subset image."""
+    face_ids, face_images, emb = L.load_faces(args.embeddings, args.index)  # ALL faces: blind-subset faces are queries too
+    image_leads = ctx["image_leads"]
+    gallery, _ = L.build_gallery(face_ids, face_images, image_leads)
+    face_group = [ctx["image_groups"].get(im, im) for im in face_images]
+    ann_ids = list(pilot_ids) + list(groups_ids)
+    annotate_faces = {f["face_id"]: iid for iid in ann_ids for f in detections.get(iid, [])}
+    face_index = {fid: i for i, fid in enumerate(face_ids)}
+    queries = sorted(face_index[f] for f in annotate_faces if f in face_index)
+    blind = set(blind_ids)
+    pool = SP.weak_pool(emb, face_ids, face_images, face_group, gallery, queries, blind)
+    names = {r["person_key"]: r["display_name"] for r in ctx["people_rows"]}
+    lead_keys = {im: {ld.person_key} for im, ld in image_leads.items()}
+    single_lead = {im: ld.person_key for im, ld in image_leads.items() if ld.kind == "single"}
+    page_id = ANN.page_id(ann_ids)
+    section, crops = SP.build_suggest(annotate_faces, ctx["sug_rows"], names, lead_keys, single_lead, blind, pool, face_index, args.seed, page_id,
+                                      args.suggest_control_frac, SP.read_caption_names(args.caption_names))
+    return section, crops, {f: ctx["box_of"][f] for f in crops if f in ctx["box_of"]}
 
 
 def finalize(data, out, annotate_bytes=b""):
@@ -302,6 +326,11 @@ def main(argv=None):
     ap.add_argument("--pilot", default=str(d / "pilot_v1_frozen.csv"))
     ap.add_argument("--blind-file", default=str(d / "blind_subset.csv"))
     ap.add_argument("--annotate-images", default=str(ROOT / "var/outputs/annotate/images"), help="display copies from scripts/build_annotation_page.py")
+    ap.add_argument("--groups", default=str(d / "groups_set.csv"),
+                    help="CSV with image_id column: the second annotate set 'groups' (scripts/build_groups_set.py); used when the file exists")
+    ap.add_argument("--suggest", action=argparse.BooleanOptionalAction, default=True, help="embed the 'looks like' suggestions (only with the annotate section)")
+    ap.add_argument("--suggest-control-frac", type=float, default=0.15, help="fraction of faces whose top suggestion is replaced by a deliberately weak one")
+    ap.add_argument("--caption-names", default=str(d / "caption_names.csv"), help="optional OCR hook: image_id,face_id,caption_name (see cv_experiments/suggest_pkg.py)")
     ap.add_argument("--policy", default=str(ANN.POLICY_PATH))
     ap.add_argument("--leads", default=str(d / "people_leads.csv"))
     args = ap.parse_args(argv)
@@ -312,6 +341,29 @@ def main(argv=None):
         shutil.rmtree(out)
     (out / "thumbs").mkdir(parents=True)
     (out / "crops").mkdir()
+    # ---- the annotate section is decided BEFORE the images are processed: reference crops of the suggestions are made in the same pass
+    section = files = None
+    sug_stats = None
+    pilot_ids = AP.read_ids(args.pilot) if Path(args.pilot).is_file() else []
+    groups_ids = AP.read_ids(args.groups) if Path(args.groups).is_file() else []
+    inputs_ok = False
+    if pilot_ids and Path(args.annotate_images).is_dir():
+        have = {r["image_id"] for r in manifest_rows}
+        inputs_ok = all(i in have and (Path(args.annotate_images) / (i + ".jpg")).is_file() for i in pilot_ids + groups_ids)
+    if args.annotate is None and not inputs_ok:
+        print("NOTE: no annotate section (the pilot/groups images or their display copies are not all available); build with --annotate to make that an error", file=sys.stderr)
+    if args.annotate or (args.annotate is None and inputs_ok):
+        blind_ids = AP.read_ids(args.blind_file) if Path(args.blind_file).exists() else []
+        suggest = None
+        if args.suggest and Path(args.suggestions).is_file():
+            suggest, crop_ids, crop_boxes = build_suggestions(args, info["ctx"], pilot_ids, groups_ids, blind_ids, RB.load_detections(args.detections))
+            sug_stats = SP.section_stats(suggest)
+            for fid, box in crop_boxes.items():
+                lst = need_crops.setdefault(fid.rsplit("_", 1)[0], [])
+                if all(x[0] != fid for x in lst):
+                    lst.append((fid, box))
+        section, files = AP.build_section(pilot_ids, manifest_rows, args.detections, args.annotate_images, blind_ids, args.policy, args.leads,
+                                          groups_ids=groups_ids, suggest=suggest)
     jobs = []
     for iid, r in sorted(rowmap.items()):
         edge = args.thumb_max if iid in need_big else args.browse_thumb_max
@@ -331,23 +383,22 @@ def main(argv=None):
         data["pairs"] = [p for p in data["pairs"] if p["fa"] not in failed_faces and p["fb"] not in failed_faces]
     data["images"] = [im for im in data["images"] if im["id"] not in set(failed_images)] if failed_images else data["images"]
     annotate_bytes, ann_summary = b"", None
-    inputs_ok = False
-    if Path(args.pilot).is_file() and Path(args.annotate_images).is_dir():
-        have = {r["image_id"] for r in manifest_rows}
-        inputs_ok = all(i in have and (Path(args.annotate_images) / (i + ".jpg")).is_file() for i in AP.read_ids(args.pilot))
-    if args.annotate is None and not inputs_ok:
-        print("NOTE: no annotate section (the pilot images or their display copies are not all available); build with --annotate to make that an error", file=sys.stderr)
-    if args.annotate or (args.annotate is None and inputs_ok):
-        section, files = AP.build_section(AP.read_ids(args.pilot), manifest_rows, args.detections, args.annotate_images,
-                                          AP.read_ids(args.blind_file) if Path(args.blind_file).exists() else [], args.policy, args.leads)
+    if section is not None:
+        if section.get("suggest") and failed_faces:  # a candidate without its reference crop is dropped (never shown without the picture)
+            for fe in section["suggest"]["faces"].values():
+                fe["c"] = [c for c in fe["c"] if c["crop"] not in failed_faces]
+            section["suggest"]["faces"] = {k: v for k, v in section["suggest"]["faces"].items() if v["c"] or v["file"] or v["caption_name"]}
+            section["suggest"]["controls"] = [c for c in section["suggest"]["controls"] if c in section["suggest"]["faces"]]
         annotate_bytes = AP.section_bytes(section)
         (out / "annotate" / "images").mkdir(parents=True)
         for rel, src in files:
             shutil.copyfile(src, out / rel)
         (out / AP.SECTION_FILE).write_bytes(annotate_bytes)
-        ann_summary = dict(images=len(section["images"]), blind=sum(1 for i in section["images"] if i["blind"]),
+        sets = {s: sum(1 for i in section["images"] if i["set"] == s) for s in ("pilot", "groups")}
+        ann_summary = dict(images=len(section["images"]), sets=sets, blind=sum(1 for i in section["images"] if i["blind"]),
                            model_boxes=sum(len(i["faces"]) for i in section["images"]), policy_sha256=section["policy"]["sha256"],
-                           detections_fingerprint=section["detections_fingerprint"], names=len(section["names"]))
+                           detections_fingerprint=section["detections_fingerprint"], groups_fingerprint=section["groups_fingerprint"],
+                           names=len(section["names"]), suggestions=SP.section_stats(section["suggest"]) if section.get("suggest") else None)
     pkg_id = finalize(data, out, annotate_bytes)
 
     counts = dict(pairs=len(data["pairs"]), labels=len(data["labels"]), dups=len(data["dups"]), aliases=len(data["aliases"]))
@@ -366,7 +417,7 @@ def main(argv=None):
                    failed_images=len(failed_images), failed_faces=len(failed_faces), annotate=ann_summary,
                    excluded_blind_from_tasks=info["excluded_from_tasks"])
     cfg = dict(args={k: v for k, v in vars(args).items()}, summary=summary,
-               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads")
+               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads", "groups", "caption_names")
                        if Path(getattr(args, k)).exists()})
     Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
     (Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))

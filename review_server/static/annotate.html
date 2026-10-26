@@ -21,6 +21,7 @@
     <option value="done">Done</option>
     <option value="skip">Skipped</option>
   </select>
+  <select id="set-switch" aria-label="Image set" title="Image set" hidden></select>
   <strong id="progress"></strong>
   <span id="who" class="who"></span>
   <button id="b-new" type="button" class="b ghost">New box (n)</button>
@@ -57,6 +58,20 @@
     <div id="panel" hidden>
       <strong id="f-title"></strong>
       <div id="f-box" class="tag"></div>
+      <div id="sug" hidden>
+        <div class="sugtitle">Looks like (leads, not facts: answer from what you see)</div>
+        <div id="sug-list"></div>
+        <div class="sugactions">
+          <button id="sug-not" type="button" class="b ghost" title="None of the suggested names is this person">Not them</button>
+          <button id="sug-else" type="button" class="b ghost" title="Type a different name">Someone else</button>
+          <button id="sug-skip" type="button" class="b ghost" title="Do not answer for this face">Skip</button>
+        </div>
+        <div id="sug-typed-row" hidden>
+          <input id="sug-typed" type="text" list="names" autocomplete="off" maxlength="200" aria-label="Name of someone else (suggestions come from file-name leads)">
+          <button id="sug-typed-ok" type="button" class="b good">Use this name</button>
+        </div>
+        <div id="sug-answer" class="tag"></div>
+      </div>
       <label for="f-name">Person name (free text; suggestions come from file-name leads, which are NOT ground truth)</label>
       <input id="f-name" type="text" list="names" autocomplete="off" maxlength="200">
       <datalist id="names"></datalist>

@@ -19,7 +19,7 @@ Writes (all under the ignored `var/` folder):
 
 The build only reads the museum image folder. It is deterministic: the same inputs and seed give the same `data.json` and the same `package_id`. Do not rebuild with different data or seed between sending the package and merging, because item ids (`pair_id` etc.) change with the data; `package_id` is stored in every exported row and merge warns if it sees more than one.
 
-Current build (seed 0, 2140 photos, package 16198dfed2c9, built 2026-10-26): zip 99.7 MB, folder 108.3 MB (target < 200 MB); 2140 thumbnails, 643 face crops, plus the face-labelling section (80 display images, about 17 MB). Sizes are tuned with `--thumb-max`, `--browse-thumb-max`, `--thumb-quality`.
+Current build (seed 0, 2140 photos, package c5b7f70c4eaf, built 2026-10-26, policy v2): zip 112.6 MB, folder 121.2 MB (target < 200 MB); 2140 thumbnails, 663 face crops (20 more than before: reference faces of the suggestions), plus the face-labelling section (139 display images: 80 pilot + 59 groups, about 30 MB). The previous package 16198dfed2c9 embedded the old policy hash and is superseded; the 80-image pilot, its blind subset and its detections fingerprint are unchanged. Sizes are tuned with `--thumb-max`, `--browse-thumb-max`, `--thumb-quality`.
 
 Options added for the hosted server (task W5a): `--annotate/--no-annotate` (default: include `annotate/annotate.json` and `annotate/images/` when every image of `data/private/pilot_v1_frozen.csv` is in the manifest and has a display copy in `var/outputs/annotate/images/`, which `scripts/build_annotation_page.py` writes), `--pilot`, `--blind-file`, `--annotate-images`, `--policy`, `--leads`, `--exclude-images` (default `data/private/blind_subset.csv`). The annotate section holds model boxes of the blind subset, so it is NOT in `data.js`/`index.html`, but it is in the zip: the zip built with it is for the server; for the offline fallback build with `--no-annotate`. **The 20 blind-subset images are left out of the pair, name, same-photograph and same-name tasks** (they would show model crops/boxes before the blind pass); they remain in Browse, where the server hides their boxes until the reviewer finishes them blind.
 
@@ -35,7 +35,8 @@ Minutes assume one reviewer does every item at about 4 s each. Reviewers need no
 | Is the name right? | 365 (312 identified + 53 album leads) | 91 | 24 |
 | Same photograph? | 326 | 82 | 22 (these show two large photos; real time is probably longer) |
 | Same name? | 16 | 4 | 1 |
-| Face labelling (hosted app only) | 80 images (20 blind first), 243 model boxes | - | not on the 4 s scale: assumption of 1 to 2 minutes per image gives roughly 80 to 160 minutes for the whole pilot; time the first five images and adjust |
+| Face labelling, pilot set (hosted app only) | 80 images (20 blind first), 243 model boxes | - | not on the 4 s scale: assumption of 1 to 2 minutes per image gives roughly 80 to 160 minutes for the whole pilot; time the first five images and adjust |
+| Face labelling, groups set (hosted app only) | 59 images (all assisted, none blind), 201 model boxes | - | assumption: 1.5 to 3 minutes per image because each face is also named: about 90 to 180 minutes; answering the suggestions of a face is about 5 to 10 s, so the 444 faces of both sets with suggestions add about 40 to 75 minutes if every one is answered. Estimates, not measurements |
 | Browse and comment | optional | - | - |
 
 Whole review package for one reviewer (four tasks): about 80 minutes at 4 s per decision, so plan 2 to 3 sessions of 30 minutes; face labelling is in addition. With three reviewers who each do about 40% of the queue, every doubly-reviewed item still gets answered by everybody, which is what makes agreement measurable.
@@ -51,6 +52,18 @@ Task notes:
 - *Same photograph?* mixes duplicate candidates not yet decided in `dup_decisions.csv`, same-photograph pairs (collapsed from face pairs to image pairs) and a seeded sample of 100 adjacent-exposure pairs. Answers: same exposure, different exposure same sitting, different photo, unsure.
 - *Same name?* is the 13 rows of `person_alias_suggestions.csv`, with up to 4 photos per spelling.
 - *Browse and comment* is the existing link browser. It shows names and "looks like" lists, so reviewers are told to do it last.
+
+### Groups set, suggestions and controls (task A5)
+
+```
+.venv/bin/python scripts/build_groups_set.py                 # data/private/groups_set.csv + display copies of the groups images (59 now)
+.venv/bin/python scripts/build_annotation_page.py            # local pages (policy hash, pilot only)
+.venv/bin/python scripts/build_review_package.py --annotate  # package incl. groups set, suggestions, control list
+```
+
+`--groups` (default `data/private/groups_set.csv`; used when the file exists), `--suggest/--no-suggest`, `--suggest-control-frac` (0.15), `--caption-names` (optional OCR hook CSV `image_id,face_id,caption_name`, default `data/private/caption_names.csv`). Suggestions are built only for faces of the annotate images; candidates come from `data/private/face_suggestions.csv` (reference faces of blind-subset photographs are never used); the control list is seeded by `--seed`; reference crops are added to `crops/`. The summary printed by the build and `var/outputs/review_package.config.json` list the counts (faces with suggestions, controls, filename suggestions, reference crops). Details: `docs/SERVER_API_NOTES.md`, "Looks like suggestions".
+
+Evaluation after people have labelled (admin export of the suggestion log): `scripts/score_suggestions.py` (acceptance rate, acceptance on controls = rubber-stamp rate, acceptance by score band). The groups set is scored separately by `scripts/score_annotations.py` (see the admin guide) and is not part of the detection baseline.
 
 ## 2. Send it to the team
 

@@ -42,15 +42,25 @@ def lead_names(leads_path):
         return sorted({r["display_name"] for r in csv.DictReader(f) if r["kind"] in ("single", "uncertain")})
 
 
-def build_section(pilot_ids, manifest_rows, detections_dir, display_dir, blind_ids, policy_path, leads_path=None, max_display=annotate.MAX_DISPLAY):
-    """Returns (section dict, [(relative path in the package, source file)]). Raises ValueError on inconsistent inputs."""
+def build_section(pilot_ids, manifest_rows, detections_dir, display_dir, blind_ids, policy_path, leads_path=None, max_display=annotate.MAX_DISPLAY,
+                  groups_ids=(), suggest=None):
+    """Returns (section dict, [(relative path in the package, source file)]). Raises ValueError on inconsistent inputs.
+    groups_ids: the second annotate set ('groups': multi-face identified/album photos chosen by rule, NOT random; never blind);
+    its boxes have their own fingerprint, `detections_fingerprint` and `page_id` stay those of the frozen pilot so the local tools
+    and exports keep their meaning. suggest: the 'looks like' section from cv_experiments.suggest_pkg (optional)."""
     manifest = {r["image_id"]: r for r in manifest_rows}
     blind = set(blind_ids)
     unknown = sorted(blind - set(pilot_ids))
     if unknown:
         raise ValueError("blind subset contains %d image(s) that are not in the pilot (e.g. %s)" % (len(unknown), unknown[0]))
+    groups_ids = list(groups_ids)
+    overlap = sorted(set(groups_ids) & set(pilot_ids))
+    if overlap or len(set(groups_ids)) != len(groups_ids):
+        raise ValueError("groups set overlaps the pilot or repeats an image (e.g. %s)" % (overlap[0] if overlap else groups_ids[0]))
     metas, images, files = [], [], []
-    for iid in pilot_ids:
+    set_of = {i: "pilot" for i in pilot_ids}
+    set_of.update({i: "groups" for i in groups_ids})
+    for iid in list(pilot_ids) + groups_ids:
         row = manifest[iid]
         src = Path(display_dir) / (iid + ".jpg")
         if not src.is_file():
@@ -66,13 +76,17 @@ def build_section(pilot_ids, manifest_rows, detections_dir, display_dir, blind_i
         meta = annotate.image_meta(iid, row, det, (ow, oh, dw, dh), IMAGE_DIR + "/" + iid + ".jpg")
         metas.append(meta)
         images.append({"id": iid, "file": meta["src"], "category": row["category"], "album": row.get("album", "") or "",
-                       "w": ow, "h": oh, "dw": dw, "dh": dh, "scale": meta["scale"], "blind": iid in blind, "faces": meta["faces"]})
+                       "w": ow, "h": oh, "dw": dw, "dh": dh, "scale": meta["scale"], "blind": iid in blind, "set": set_of[iid], "faces": meta["faces"]})
         files.append((meta["src"], src))
+    pilot_set = set(pilot_ids)
     section = {"format": FORMAT, "page_id": annotate.page_id(pilot_ids), "images": images,
                "policy": policy_record(policy_path),
-               "detections_fingerprint": annotate.fingerprint_from_metas(metas),
+               "detections_fingerprint": annotate.fingerprint_from_metas([m for m in metas if m["id"] in pilot_set]),
+               "groups_fingerprint": annotate.fingerprint_from_metas([m for m in metas if m["id"] not in pilot_set]) if groups_ids else "",
                "blind_fingerprint": annotate.blind_fingerprint(sorted(blind)) if blind else "",
                "names": lead_names(leads_path)}
+    if suggest is not None:
+        section["suggest"] = suggest
     return section, files
 
 

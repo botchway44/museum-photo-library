@@ -25,7 +25,7 @@ except ImportError:
     HAVE = False
 import web_cdp as W
 if HAVE:
-    from annotate_helpers import POLICY, make_annotate_package
+    from annotate_helpers import POLICY, annotate_images, make_annotate_package
     import web_cdp_annotate as WA
     from cv_experiments import annotate
 
@@ -36,6 +36,13 @@ def free_port():
     p = s.getsockname()[1]
     s.close()
     return p
+
+
+def load_suggest_scorer():
+    spec = importlib.util.spec_from_file_location("score_suggestions", ROOT / "scripts" / "score_suggestions.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 def load_scorer():
@@ -54,9 +61,15 @@ class TestAnnotateEndToEnd(unittest.TestCase):
         cls.t = t
         cls.data = t / "data"
         cls.pkg = t / "pkg"
-        cls.package, cls.section = make_annotate_package(cls.pkg)
+        cls.hostile_name = "Sven <b>Thirdman</b><script>window.__xss=4</script>"
+        imgs = annotate_images(3, 3, None, 2)
+        cls.control_face = "ann03_0"   # first candidate of this face is the deliberately weak one
+        cls.package, cls.section = make_annotate_package(
+            cls.pkg, imgs, suggest={"controls": [cls.control_face], "file_faces": {"ann05_0": "fiona file"}, "caption": {"ann05_1": "Cora Caption"}},
+            section_mutator=lambda s: s["suggest"]["people"].__setitem__("sven third", cls.hostile_name))
         cls.blind = [i["id"] for i in cls.section["images"] if i["blind"]]
-        cls.plain = [i["id"] for i in cls.section["images"] if not i["blind"]]
+        cls.plain = [i["id"] for i in cls.section["images"] if not i["blind"] and i["set"] == "pilot"]
+        cls.groups = [i["id"] for i in cls.section["images"] if i["set"] == "groups"]
         cls.env = dict(os.environ, REVIEW_INSECURE_COOKIES="1", REVIEW_SECRET_KEY="k" * 40, REVIEW_DATA_DIR=str(cls.data), REVIEW_ENV="dev")
         cls.pw = dict(admin="Violet-tractor-lantern-9", r1="Initial-pass-1234", r2="Second-initial-1234")
 
@@ -102,6 +115,9 @@ class TestAnnotateEndToEnd(unittest.TestCase):
         try:
             W.csp_canary(c, self.base, check)
             summary = WA.run(c, self.base, cfg, check)
+            cfg.update(groups=self.groups, control_face=self.control_face, hostile_name=self.hostile_name)
+            summary2 = WA.run_suggest(c, self.base, cfg, check)
+            summary["csp_violations"] += summary2["csp_violations"]
             self.second_user(c, check)
             self.admin_and_scoring(c, check)
         except Exception as e:
@@ -133,7 +149,7 @@ class TestAnnotateEndToEnd(unittest.TestCase):
         c.goto(self.base + "/admin.html")
         c.wait("document.querySelector('#ann-progress tr[data-user=review1]')", 15, "admin annotate progress")
         row = c.ev("(function(){var r=document.querySelector('#ann-progress tr[data-user=review1]');return {blind:r.querySelector('.ann-blind').textContent,assisted:r.querySelector('.ann-assisted').textContent,unlocked:r.querySelector('.ann-unlocked').textContent,btn:r.querySelectorAll('button').length}})()")
-        check("admin: per-user annotation progress", row["blind"] == "1/3" and row["assisted"].startswith("2/4") and "(2 skipped)" in row["assisted"] and row["unlocked"] == "1" and row["btn"] == 4, str(row))  # blind / assisted, each as Excel-safe and raw
+        check("admin: per-user annotation progress", row["blind"] == "1/3" and row["assisted"].startswith("2/4") and "(2 skipped)" in row["assisted"] and row["unlocked"] == "1" and row["btn"] == 6, str(row))  # blind / assisted / groups, each as Excel-safe and raw
         row2 = c.ev("document.querySelector('#ann-progress tr[data-user=review2]').querySelector('.ann-blind').textContent")
         check("admin: other user has no progress", row2 == "0/3")
         check("admin: the Excel-safe download is the primary export button",
@@ -164,17 +180,23 @@ class TestAnnotateEndToEnd(unittest.TestCase):
             (d / "det" / (im["id"] + ".json")).write_text(json.dumps({"image_id": im["id"], "model": {"name": "m"}, "det_size": 640,
                                                                        "faces": [{"face_id": f["id"], "box": f["box"], "score": f["score"]} for f in im["faces"]]}))
         ids = [i["id"] for i in self.section["images"]]
+        pilot_ids = [i["id"] for i in self.section["images"] if i["set"] == "pilot"]
         (d / "manifest.csv").write_text("image_id,category\n" + "".join("%s,album\n" % i for i in ids))
-        (d / "pilot.csv").write_text("image_id,stratum,reason\n" + "".join("%s,s,r\n" % i for i in ids))
+        (d / "pilot.csv").write_text("image_id,stratum,reason\n" + "".join("%s,s,r\n" % i for i in pilot_ids))
+        (d / "groups.csv").write_text("image_id,category,lead_kind,n_faces\n" + "".join("%s,album,group,2\n" % i for i in self.groups))
         (d / "blind_subset.csv").write_text("image_id,seed,n\n" + "".join("%s,0,3\n" % i for i in self.blind))
         (d / "policy.md").write_text(POLICY, encoding="utf-8")
+        grp = W.page_get(c, "/api/admin/annotate/export.csv?safe=1&user=review1&mode=assisted&set=groups")
+        check("admin: groups export is its own file (set header, groups fingerprint, only groups images)", grp["status"] == 200 and "# set=groups" in grp["text"]
+              and {r["image_id"] for r in annotate.decode_csv(grp["text"])[1]} == {self.groups[0]}, grp["text"][:200])
+        (d / "groups_assisted.csv").write_bytes(grp["text"].encode("utf-8"))
         files = []
         for mode in ("assisted", "blind"):
             (d / (mode + ".csv")).write_bytes(texts[mode].encode("utf-8"))
             files.append(str(d / (mode + ".csv")))
         so, se = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
-            rc = load_scorer().main(files + ["--detections", str(d / "det"), "--manifest", str(d / "manifest.csv"), "--pilot", str(d / "pilot.csv"),
+            rc = load_scorer().main(files + [str(d / "groups_assisted.csv"), "--groups-file", str(d / "groups.csv"), "--detections", str(d / "det"), "--manifest", str(d / "manifest.csv"), "--pilot", str(d / "pilot.csv"),
                                              "--blind-file", str(d / "blind_subset.csv"), "--policy", str(d / "policy.md"), "--out", str(d / "r.md"), "--n-boot", "20", "--min-done", "1"])
         check("scoring: scorer ran on the exports unchanged", rc == 0, se.getvalue())
         text = (d / "r.md").read_text()
@@ -188,6 +210,21 @@ class TestAnnotateEndToEnd(unittest.TestCase):
         # skipped ann03 and ann04. Both detections per image: M0 (0.9) and M1 (0.8).
         #   assisted GT: ann00 {M0, extra} -> TP1 FP1 FN1 | ann05 {M0, M1} -> TP2          => 2 images, TP3 FP1 FN1
         #   blind GT of ann00 {drawn ~ M0}                 -> TP1 FP1 FN0
+        check("scoring: groups set reported separately (1 image, TP 2)", "## Groups set (reported separately" in text and row_of("groups set") == (1, 2, 0, 0), str(row_of("groups set")))
+        # ---- the suggestion log (controls, bands) as the admin gets it, evaluated by scripts/score_suggestions.py
+        sl = W.page_get(c, "/api/admin/annotate/suggestions.csv")
+        check("admin: suggestion log export", sl["status"] == 200 and "suggested_keys,filename_key" in sl["text"], sl["text"][:200])
+        SS = load_suggest_scorer()
+        (d / "sug.csv").write_text(sl["text"], encoding="utf-8")
+        rows = SS.read_log(d / "sug.csv")[1]
+        by = {r["face_id"]: r for r in rows}
+        check("admin: control face accepted = rubber-stamp row (control 1, weak shown first, band <0.20)",
+              by[self.control_face]["control"] == "1" and by[self.control_face]["action"] == "accepted" and by[self.control_face]["suggested_keys"].startswith("wanda weak|")
+              and by[self.control_face]["score_band"] == "<0.20", str(by.get(self.control_face)))
+        check("admin: every answer type is in the log", {r["action"] for r in rows} == {"accepted", "rejected_all", "typed"}
+              and {r["accepted_source"] for r in rows if r["action"] == "accepted"} == {"looks_like", "filename"}, str(sorted({(r["action"], r["accepted_source"]) for r in rows})))
+        s = SS.summarise(rows)
+        check("scoring: suggestion numbers (controls 1 of 1 accepted)", s["controls"] == {"n": 1, "accepted": 1, "skipped": 0} and s["sets"]["groups"]["n"] == 1, json.dumps(s)[:300])
         check("scoring: all assisted images (2, 3, 1, 1)", row_of("all assisted images") == (2, 3, 1, 1), str(row_of("all assisted images")))
         check("scoring: non-blind images (1, 2, 0, 0)", row_of("non-blind images only") == (1, 2, 0, 0), str(row_of("non-blind images only")))
         check("scoring: blind-subset, assisted GT (1, 1, 1, 1)", row_of("blind-subset images, assisted") == (1, 1, 1, 1), str(row_of("blind-subset images, assisted")))

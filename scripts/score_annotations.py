@@ -6,6 +6,10 @@ from the '# mode=' line of each CSV header. Reported separately: all images, non
 ground truth (annotate-first), the same images with assisted ground truth, faces found blind but missed by the model,
 faces found only with assist, and how many model boxes were accepted without edit.
 
+Groups set (task A5): a CSV whose header says `# set=groups` (server export `?set=groups`) holds the images of the SECOND annotate set,
+chosen by rule (multi-face identified/album photos), not sampled. Such files are scored separately in their own section and never
+enter the baseline numbers; any image listed in --groups-file that appears in a pilot CSV is dropped from the baseline with a warning.
+
 Refuses (exit 3, override with --force) when the detections on disk differ from the box fingerprint stored in the CSV header.
 Refuses to write the report if fewer than --min-done images are marked done (numbers are still printed).
 """
@@ -25,6 +29,26 @@ def read_ids(path):
         return [r["image_id"] for r in csv.DictReader(f)]
 
 
+GROUPS_HEAD = "| Group | Images | TP | False detections | Misses | Precision [95% CI] | Recall [95% CI] |\n|---|---|---|---|---|---|---|"
+
+
+def render_groups(gann, counts_for, summ, gfiles, listed, a):
+    """Markdown section for the groups set. Empty string when no groups CSV was given."""
+    if not gann:
+        return ""
+    g = gann["assisted"]
+    done = sorted(i for i, v in g.items() if v["decision"] == "done")
+    L = ["", "## Groups set (reported separately; NOT part of the baseline above)", "",
+         "These images were chosen by a rule (identified or album photos with 2 or more detected faces and a file-name lead), not sampled at "
+         "random, so the numbers below describe this set only and must not be read as detector performance on the collection.", "",
+         f"- Images finished: {len(done)} of {len(g)} touched" + (f" ({len(listed)} in the groups list)" if listed else "") + ".", "", GROUPS_HEAD]
+    s = summ(counts_for(g, g))
+    L.append(detscore._row("groups set (assisted ground truth)", s) if s else "| groups set (assisted ground truth) | 0 | - | - | - | n/a | n/a |")
+    ac = detscore.accept_summary(g[i] for i in done)
+    L += ["", f"- Accepted without edit: {ac['unedited']} of {ac['accepted']} accepted model boxes; {ac['rejected']} model boxes rejected."]
+    return "\n".join(L) + "\n"
+
+
 def main(argv=None):
     d = ROOT / "data" / "private"
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -34,6 +58,7 @@ def main(argv=None):
     ap.add_argument("--manifest", default=d / "manifest.csv")
     ap.add_argument("--pilot", default=None, help="pilot CSV (default: the frozen pilot, else pilot.csv)")
     ap.add_argument("--blind-file", default=d / "blind_subset.csv")
+    ap.add_argument("--groups-file", default=d / "groups_set.csv", help="image_id list of the groups set (excluded from the baseline numbers)")
     ap.add_argument("--policy", default=annotate.POLICY_PATH)
     ap.add_argument("--out", default=None, help="default: docs/results/detection_baseline.md for the baseline directory, "
                     "docs/results/detection_baseline_<dirname>.md for any other (never overwrites the baseline report)")
@@ -47,10 +72,19 @@ def main(argv=None):
 
     warnings = []
     # ---- load CSVs, split by mode ----
-    files = {}
+    files, gfiles = {}, {}
     for path in a.annotations:
         meta, rows = annotate.read_annotations_with_meta(path)
         mode = meta.get("mode")
+        if meta.get("set") == "groups":  # second annotate set: scored in its own section, never in the baseline
+            if mode != "assisted":
+                warnings.append(f"{Path(path).name}: a groups-set CSV in mode '{mode}' is ignored (the groups set has no blind pass)")
+            elif mode in gfiles:
+                print(f"ERROR: two groups-set {mode} CSVs given ({gfiles[mode]['path']}, {path}).", file=sys.stderr)
+                return 2
+            else:
+                gfiles[mode] = {"path": path, "meta": meta, "rows": rows}
+            continue
         if not mode:
             warnings.append(f"{Path(path).name}: no export header (legacy CSV): treated as assisted, fingerprint and policy cannot be verified")
             mode = "assisted"
@@ -58,7 +92,18 @@ def main(argv=None):
             print(f"ERROR: two {mode} CSVs given ({files[mode]['path']}, {path}); pass one per mode.", file=sys.stderr)
             return 2
         files[mode] = {"path": path, "meta": meta, "rows": rows}
+    if not files:
+        print("ERROR: give at least one pilot CSV (assisted and/or blind); groups-set CSVs are reported in addition.", file=sys.stderr)
+        return 2
+    groups_listed = set(read_ids(a.groups_file)) if Path(a.groups_file).exists() else set()
+    if groups_listed:  # a groups image in a pilot CSV would contaminate the baseline: remove it, say so
+        for m, f in files.items():
+            bad = sorted({r["image_id"] for r in f["rows"]} & groups_listed)
+            if bad:
+                warnings.append(f"{m} CSV contains {len(bad)} image(s) of the groups set (e.g. {bad[0]}); dropped from the baseline numbers")
+                f["rows"] = [r for r in f["rows"] if r["image_id"] not in groups_listed]
     ann = {m: detscore.load_image_annotations(f["rows"], warnings) for m, f in files.items()}
+    gann = {m: detscore.load_image_annotations(f["rows"], warnings) for m, f in gfiles.items()}
 
     # ---- stale-state checks ----
     pilot_path = Path(a.pilot) if a.pilot else (d / "pilot_v1_frozen.csv" if (d / "pilot_v1_frozen.csv").exists() else d / "pilot.csv")
@@ -78,6 +123,14 @@ def main(argv=None):
             problems.append(f"cannot verify the blind subset: {a.blind_file} not found")
         elif annotate.blind_fingerprint(bids) != files["blind"]["meta"]["box_set_sha256"]:
             problems.append("the blind CSV was made for a different blind subset than " + str(a.blind_file) + ".")
+    if "assisted" in gfiles and gfiles["assisted"]["meta"].get("box_set_sha256"):
+        if not groups_listed:
+            warnings.append(f"cannot verify the groups-set detection fingerprint: {a.groups_file} not found")
+        else:
+            msg = detscore.stale_detection_problem(a.detections, gfiles["assisted"]["meta"]["box_set_sha256"],
+                                                   lambda dd: annotate.fingerprint_from_detection_dir(dd, sorted(groups_listed)))
+            if msg:
+                problems.append("groups set: " + msg)
     if problems:
         for p in problems:
             print(("WARNING (--force): " if a.force else "REFUSING: ") + p, file=sys.stderr)
@@ -89,7 +142,7 @@ def main(argv=None):
     policy_now = annotate.file_sha256(a.policy)
     if policy_now is None:
         warnings.append(f"annotation policy file {a.policy} is missing: the annotation rules behind these numbers are undocumented")
-    for m, f in files.items():
+    for m, f in list(files.items()) + [("groups " + k, v) for k, v in gfiles.items()]:
         ph = f["meta"].get("policy_sha256")
         if f["meta"] and ph in (None, "", "missing"):
             warnings.append(f"{m} CSV was exported without a policy hash (policy file was missing when the page was built)")
@@ -181,7 +234,7 @@ def main(argv=None):
     meta = {"label": label, "detections_dir": str(a.detections), "source": detscore.describe_detections_dir(a.detections),
             "model": model, "det_size": det_size, "iou": a.iou, "n_annotated_images": len(prim),
             "n_boot": a.n_boot, "seed": a.seed}
-    text = detscore.render_markdown(res, meta) + detscore.render_extras(ex)
+    text = detscore.render_markdown(res, meta) + detscore.render_extras(ex) + render_groups(gann, counts_for, summ, gfiles, groups_listed, a)
     print(text)
     for w in warnings:
         print("WARNING:", w, file=sys.stderr)

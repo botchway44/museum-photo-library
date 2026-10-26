@@ -12,24 +12,51 @@ W, H = 400, 300
 DEFAULT_FACES = [[41.5, 42.25, 83.0, 81.0], [203.75, 61.5, 57.0, 59.0]]  # model boxes, original px (distinctive numbers: the blind tests grep for them)
 
 
-def annotate_images(n_blind=3, n_plain=3, faces=None):
-    ids = ["ann%02d" % i for i in range(n_blind + n_plain)]
+def annotate_images(n_blind=3, n_plain=3, faces=None, n_groups=0):
+    """n_blind blind pilot images, n_plain other pilot images (ids annNN), then n_groups images of the second set (grpNN, never blind)."""
+    ids = ["ann%02d" % i for i in range(n_blind + n_plain)] + ["grp%02d" % i for i in range(n_groups)]
     out = []
     for k, iid in enumerate(ids):
         fb = faces.get(iid, DEFAULT_FACES) if isinstance(faces, dict) else (faces or DEFAULT_FACES)
-        out.append({"id": iid, "blind": k < n_blind, "category": "album" if k % 2 else "identified", "album": "Test Album %d" % (k % 2) if k % 2 else "",
+        out.append({"id": iid, "blind": k < n_blind, "set": "groups" if iid.startswith("grp") else "pilot", "category": "album" if k % 2 else "identified", "album": "Test Album %d" % (k % 2) if k % 2 else "",
                     "w": W, "h": H, "dw": W // 2, "dh": H // 2, "scale": 0.5, "file": "annotate/images/%s.jpg" % iid,
                     "faces": [{"id": "%s_%d" % (iid, j), "box": b, "score": round(0.9 - j / 10, 4)} for j, b in enumerate(fb)]})
     return out
 
 
-def build_section(images, policy=POLICY, names=("Alma Test", "Bo Tester")):
+def build_section(images, policy=POLICY, names=("Alma Test", "Bo Tester"), suggest=None):
     blind = sorted(i["id"] for i in images if i["blind"])
     import hashlib
-    return {"format": "museum-annotate-v1", "page_id": "pg" + hashlib.sha1(",".join(i["id"] for i in images).encode()).hexdigest()[:10], "images": images,
-            "policy": {"text": policy, "sha256": hashlib.sha256(policy.encode("utf-8")).hexdigest(), "line": "Tight box; <b>profiles</b> count."},
-            "detections_fingerprint": annotate.fingerprint_from_metas([{"id": i["id"], "faces": i["faces"]} for i in images]),
-            "blind_fingerprint": annotate.blind_fingerprint(blind) if blind else "", "names": list(names)}
+    pilot = [i for i in images if i.get("set", "pilot") == "pilot"]
+    groups = [i for i in images if i.get("set") == "groups"]
+    fp = lambda ims: annotate.fingerprint_from_metas([{"id": i["id"], "faces": i["faces"]} for i in ims])  # noqa: E731
+    sec = {"format": "museum-annotate-v1", "page_id": "pg" + hashlib.sha1(",".join(i["id"] for i in pilot).encode()).hexdigest()[:10], "images": images,
+           "policy": {"text": policy, "sha256": hashlib.sha256(policy.encode("utf-8")).hexdigest(), "line": "Tight box; <b>profiles</b> count."},
+           "detections_fingerprint": fp(pilot), "groups_fingerprint": fp(groups) if groups else "",
+           "blind_fingerprint": annotate.blind_fingerprint(blind) if blind else "", "names": list(names)}
+    if suggest is not None:
+        sec["suggest"] = suggest
+    return sec
+
+
+PEOPLE = {"quentin sugg": "Quentin Suggested", "rosa cand": "Rosa Candidate", "sven third": "Sven Thirdman", "wanda weak": "Wanda Weakling",
+          "fiona file": "Fiona Filename"}
+WEAK_KEY, WEAK_SCORE = "wanda weak", -0.0517
+
+
+def build_suggest(images, controls=(), file_faces=None, caption=None, seed=0):
+    """'Looks like' section for every model face of `images`: candidates A, B, C (crops sup0_0..sup2_0, scores .61 .52 .43); a control face
+    has the weak candidate in first place (wanda weak, score -0.0517). file_faces: {face_id: person_key} filename suggestions; caption: {face_id: name}."""
+    faces = {}
+    for im in images:
+        for f in im["faces"]:
+            fid = f["id"]
+            c = [{"k": "quentin sugg", "crop": "sup0_0", "s": 0.61}, {"k": "rosa cand", "crop": "sup1_0", "s": 0.52}, {"k": "sven third", "crop": "sup2_0", "s": 0.43}]
+            if fid in controls:
+                c = [{"k": WEAK_KEY, "crop": "sup3_0", "s": WEAK_SCORE}] + c[1:]
+            faces[fid] = {"c": c, "file": (file_faces or {}).get(fid, ""), "caption_name": (caption or {}).get(fid, "")}
+    return {"format": "museum-suggest-v1", "seed": seed, "control_frac": 0.15, "score_bands": [0.2, 0.3, 0.4, 0.6], "people": dict(PEOPLE),
+            "faces": faces, "controls": sorted(controls)}
 
 
 def _hop(img, hop=1, via=None):
@@ -48,8 +75,9 @@ def add_chains(data):
     by["img00"]["faces"][0]["sug"] = [{"name": "Only Blind", "score": "0.55", "img": "ann02"}]
 
 
-def make_annotate_package(folder, images=None, section_mutator=None, package_id="abc123def456", chains=False, **kw):
-    """Package folder with annotate/. Returns (data, section). section_mutator(section) may break it on purpose."""
+def make_annotate_package(folder, images=None, section_mutator=None, package_id="abc123def456", chains=False, suggest=None, **kw):
+    """Package folder with annotate/. Returns (data, section). section_mutator(section) may break it on purpose.
+    suggest: dict of keyword arguments for build_suggest (controls=, file_faces=, caption=) to add the 'looks like' section, or None."""
     folder = Path(folder)
     data = make_package(folder, package_id=package_id)
     images = images or annotate_images(**kw)
@@ -61,7 +89,12 @@ def make_annotate_package(folder, images=None, section_mutator=None, package_id=
     if chains:
         add_chains(data)
     (folder / "data.json").write_text(json.dumps(data))
-    section = build_section(images)
+    sug = None
+    if suggest is not None:
+        sug = build_suggest(images, **suggest)
+        for k in range(4):  # reference crops (faces of non-blind photos)
+            (folder / "crops" / ("sup%d_0.jpg" % k)).write_bytes(jpeg_bytes(k + 300))
+    section = build_section(images, suggest=sug)
     if section_mutator:
         section_mutator(section)
     (folder / "annotate" / "images").mkdir(parents=True)
@@ -78,15 +111,18 @@ class AnnotateCase(ServerCase):
     n_plain = 3
     face_boxes = None  # model boxes for every annotate image (default: DEFAULT_FACES)
     chains = False     # True: browse payloads carry non-empty chains / suggestions that reference blind images (add_chains)
+    n_groups = 0       # images of the second annotate set (grp00..)
+    suggest = None     # kwargs of build_suggest to give the package 'looks like' suggestions (e.g. {"controls": ["ann04_0"]})
 
     def setUp(self):
         super().setUp()
         from review_server import packages
-        self.images = annotate_images(self.n_blind, self.n_plain, self.face_boxes)
-        self.data, self.section = make_annotate_package(self.tmp / "apkg", self.images, chains=self.chains)
+        self.images = annotate_images(self.n_blind, self.n_plain, self.face_boxes, self.n_groups)
+        self.data, self.section = make_annotate_package(self.tmp / "apkg", self.images, chains=self.chains, suggest=self.suggest)
         packages.import_package(self.settings, self.tmp / "apkg", "test")
         self.blind = [i["id"] for i in self.images if i["blind"]]
-        self.plain = [i["id"] for i in self.images if not i["blind"]]
+        self.plain = [i["id"] for i in self.images if not i["blind"] and i["set"] == "pilot"]
+        self.groups = [i["id"] for i in self.images if i["set"] == "groups"]
 
     @staticmethod
     def manual(iid, n, box, **kw):

@@ -210,6 +210,41 @@ MIGRATIONS = [
     CREATE TRIGGER annotation_log_no_update BEFORE UPDATE ON annotation_log BEGIN SELECT RAISE(ABORT, 'annotation_log is append-only'); END;
     CREATE TRIGGER annotation_log_no_delete BEFORE DELETE ON annotation_log BEGIN SELECT RAISE(ABORT, 'annotation_log is append-only'); END;
     """,
+    # v3: second annotate set ('groups'), 'looks like' suggestions and the per-face answers to them (task A5).
+    # annotate_suggest.control is the server-side control flag (a deliberately weak top suggestion): never sent to reviewers.
+    """
+    ALTER TABLE annotate_images ADD COLUMN set_name TEXT NOT NULL DEFAULT 'pilot';
+    ALTER TABLE annotate_meta ADD COLUMN groups_fingerprint TEXT NOT NULL DEFAULT '';
+    ALTER TABLE annotate_meta ADD COLUMN suggest_json TEXT NOT NULL DEFAULT '';
+    CREATE TABLE annotate_suggest(
+      package_id TEXT NOT NULL REFERENCES packages(package_id) ON DELETE CASCADE,
+      image_id TEXT NOT NULL,
+      face_id TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      control INTEGER NOT NULL DEFAULT 0,
+      top_score REAL,
+      PRIMARY KEY(package_id, face_id)
+    );
+    CREATE INDEX annotate_suggest_image ON annotate_suggest(package_id, image_id);
+    CREATE TABLE annotation_suggest(
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      package_id TEXT NOT NULL REFERENCES packages(package_id),
+      image_id TEXT NOT NULL,
+      face_id TEXT NOT NULL,
+      shown_json TEXT NOT NULL,
+      filename_key TEXT NOT NULL DEFAULT '',
+      caption_name TEXT NOT NULL DEFAULT '',
+      accepted_key TEXT NOT NULL DEFAULT '',
+      accepted_source TEXT NOT NULL DEFAULT '' CHECK(accepted_source IN ('','looks_like','filename','caption')),
+      typed_name TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL CHECK(action IN ('accepted','rejected_all','typed','skipped')),
+      control INTEGER NOT NULL,
+      top_score REAL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(user_id, package_id, face_id)
+    );
+    CREATE INDEX annotation_suggest_image ON annotation_suggest(user_id, package_id, image_id);
+    """,
 ]
 
 

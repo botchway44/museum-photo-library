@@ -102,21 +102,28 @@
     var box = $('#ann-progress'); C.clear(box);
     if (!j || !j.available) { box.append(el('p', { class: 'help' }, 'The active package has no face-labelling task.')); $('#btn-ann-combined').disabled = true; $('#btn-ann-combined-raw').disabled = true; return; }
     $('#btn-ann-combined').disabled = false; $('#btn-ann-combined-raw').disabled = false;
+    $('#btn-ann-sug').disabled = !j.suggestions; $('#btn-ann-sug-raw').disabled = !j.suggestions;
     var t = el('table'), head = el('tr'), th = el('thead');
-    ['Username', 'Blind images done', 'Assisted images done', 'Unlocked blind images', 'Last change', 'Download'].forEach(function (h) { head.append(el('th', { scope: 'col' }, h)); });
+    var hdr = ['Username', 'Blind images done', 'Assisted images done', 'Unlocked blind images', 'Last change', 'Download'];
+    if (j.n_groups) hdr.splice(3, 0, 'Groups set images done');
+    hdr.forEach(function (h) { head.append(el('th', { scope: 'col' }, h)); });
     th.append(head); t.append(th);
     var tb = el('tbody');
     (j.users || []).forEach(function (u) {
       var tr = el('tr', { 'data-user': u.username });
       tr.append(el('td', 0, u.username), el('td', { class: 'ann-blind' }, annCell(u.blind)), el('td', { class: 'ann-assisted' }, annCell(u.assisted)),
         el('td', { class: 'ann-unlocked' }, String(u.unlocked || 0)), el('td', 0, u.last_update || 'never'));
+      if (j.n_groups) tr.insertBefore(el('td', { class: 'ann-groups' }, annCell(u.groups)), tr.children[3]);
       var ac = el('td');
-      ['blind', 'assisted'].forEach(function (mode) {
+      var kinds = [['blind', 'blind', 'pilot'], ['assisted', 'assisted', 'pilot']];
+      if (j.n_groups) kinds.push(['groups', 'assisted', 'groups']);
+      kinds.forEach(function (kd) {
+        var label = kd[0], mode = kd[1], set = kd[2];
         [true, false].forEach(function (safe) {
-          var b = el('button', { type: 'button', class: 'b ghost ann-dl-' + (safe ? '' : 'raw-') + mode }, mode + (safe ? ' (Excel safe)' : ' raw'));
-          b.setAttribute('aria-label', 'Download ' + mode + ' annotations of ' + u.username + (safe ? ' for Excel (safe)' : ' as raw CSV for scripts'));
+          var b = el('button', { type: 'button', class: 'b ghost ann-dl-' + (safe ? '' : 'raw-') + label }, label + (safe ? ' (Excel safe)' : ' raw'));
+          b.setAttribute('aria-label', 'Download ' + label + ' annotations of ' + u.username + (safe ? ' for Excel (safe)' : ' as raw CSV for scripts'));
           b.addEventListener('click', function () {
-            api.admin.annotateExport(u.username, mode, safe).then(function (t2) { download('face_annotations_' + u.username + '_' + mode + (safe ? '_excel_safe' : '') + '.csv', t2); C.setMsg('Exported ' + mode + ' annotations of ' + u.username + '.'); },
+            api.admin.annotateExport(u.username, mode, safe, set).then(function (t2) { download('face_annotations_' + u.username + '_' + label + (safe ? '_excel_safe' : '') + '.csv', t2); C.setMsg('Exported ' + label + ' annotations of ' + u.username + '.'); },
               function (e) { C.setMsg('Export failed: ' + e.message, true); });
           });
           ac.append(b, document.createTextNode(' '));
@@ -178,6 +185,12 @@
     [[true, '#btn-ann-combined'], [false, '#btn-ann-combined-raw']].forEach(function (x) {
       $(x[1]).addEventListener('click', function () {
         api.admin.annotateExportCombined(x[0]).then(function (t) { download('face_annotations_combined_' + stamp() + (x[0] ? '_excel_safe' : '') + '.csv', t); C.setMsg('Exported.'); },
+          function (e) { C.setMsg('Export failed: ' + e.message, true); });
+      });
+    });
+    [[true, '#btn-ann-sug'], [false, '#btn-ann-sug-raw']].forEach(function (x) {
+      $(x[1]).addEventListener('click', function () {
+        api.admin.annotateSuggestions(x[0]).then(function (t) { download('suggestion_answers_' + stamp() + (x[0] ? '_excel_safe' : '') + '.csv', t); C.setMsg('Exported.'); },
           function (e) { C.setMsg('Export failed: ' + e.message, true); });
       });
     });

@@ -53,7 +53,7 @@ The section **Reviewer agreement** shows, for each pair of reviewers and task, h
 
 ### Face labelling: "Face labelling progress"
 
-For each user: **Blind images done** (for example `1/3`: finished 1 of the 3 blind-subset photographs), **Assisted images done** (finished images out of all the images the person may see boxes on, with skips in brackets), **Unlocked blind images** (blind-subset photographs for which the person has already looked at the computer's boxes) and **Last change**. A blind photograph only counts towards "Assisted" after it has been unlocked.
+For each user: **Blind images done** (for example `1/3`: finished 1 of the 3 blind-subset photographs), **Assisted images done** (finished images out of all the images the person may see boxes on, with skips in brackets), **Unlocked blind images** (blind-subset photographs for which the person has already looked at the computer's boxes) and **Last change**. A blind photograph only counts towards "Assisted" after it has been unlocked. When the package has the **groups set**, a column **Groups set images done** shows progress on that second list (it has no blind pass).
 
 ## Getting the results out
 
@@ -68,7 +68,7 @@ Send the file to the project team lead, who combines it with the other project d
 
 ### Face labelling
 
-In **Face labelling progress**, each user row has four download buttons: `blind (Excel safe)`, `blind raw`, `assisted (Excel safe)`, `assisted raw`, and below the table **Download combined for Excel (safe)** and **Download combined, raw** (all users and both passes in one file, for looking at; the scoring script uses the per-user files). The files carry the extra header lines the scoring script checks (mode, reviewer, policy hash, detections fingerprint). The scoring script needs the blind file and the assisted file of the same person. The safe/raw difference is the same as above.
+In **Face labelling progress**, each user row has four download buttons: `blind (Excel safe)`, `blind raw`, `assisted (Excel safe)`, `assisted raw` (and, when the package has a groups set, `groups (Excel safe)` and `groups raw`: the same file format for the groups images only, marked `# set=groups`), and below the table **Download combined for Excel (safe)** and **Download combined, raw** (all users and both passes in one file, for looking at; the scoring script uses the per-user files). The files carry the extra header lines the scoring script checks (mode, reviewer, policy hash, detections fingerprint). The scoring script needs the blind file and the assisted file of the same person. The safe/raw difference is the same as above.
 
 ## Importing a review package
 
@@ -95,6 +95,24 @@ What you, as administrator, should know about the blind rule:
 - One person's finished blind work never unlocks anything for someone else.
 - The rule cannot stop a person from choosing "Image done" without drawing anything in order to peek. That would show in the data as blind photographs "done" with no faces; check the blind column of the progress table and the exports for it.
 - If the policy text is edited after people started, a new package must be built and imported (new package id) instead of editing the old one; the old annotations stay with the old package.
+
+## "Looks like" suggestions, controls and the groups set
+
+**What reviewers see.** In the assisted pass (never in the blind pass, and for a blind-subset photograph only after the person has finished and unlocked it), selecting a face shows up to three suggested names, each as one button ("Yes, <name>") next to a small picture of the matching reference face, plus "From filename: <name>" when the photograph has one clean file-name lead and one face, and "From caption: <name>" when a caption reading has been added (empty for now). Below them: **Not them**, **Someone else** (type a name; the box suggests names from the file-name leads) and **Skip**. A suggestion is a lead, not a fact; no score is shown. Clicking a name fills the face's name field; the answer is saved with the image like any other change and can be undone.
+
+**Controls (rubber-stamp check).** For about 15% of the faces (chosen by a fixed seed, so a rebuild picks the same faces) the first suggestion is replaced by a deliberately unlikely person (similarity below that face's 20th percentile, and not the person the file name names). Reviewers are not told which faces these are, the page looks the same, and the server never sends the flag. If many controls are accepted, people are accepting the first suggestion without looking.
+
+**Suggestion log and evaluation.** On the Admin page, under the face labelling downloads: **Download suggestion log** (Excel-safe or raw; admins only: it contains the hidden control flag and score bands). Columns: `suggested_keys` (what was offered, in order), `accepted_key`, `action` (`accepted`, `rejected_all`, `typed`, `skipped`), `control` (1 = a control face), `score_band` (computed on the server from the stored scores) and more. To evaluate, from the project root:
+
+```
+.venv/bin/python scripts/score_suggestions.py suggestion_answers.csv --out docs/results/suggestion_acceptance.md
+```
+
+It prints the suggestion acceptance rate, the acceptance on controls (rubber-stamp rate), the rate by score band and by source (aggregate numbers only; the report has no names). Compare the rubber-stamp rate with the rate on ordinary faces before trusting accepted names; a face the reviewer left unanswered has no row.
+
+**Groups set.** A second list of photographs (identified or album photographs with two or more detected faces and a file-name lead, about 60 in the current package) with its own progress, chosen by rule and not at random. The page shows a set switch ("Pilot set" / "Groups set") when the package has both. Because these photographs are not a random sample, `scripts/score_annotations.py` reports them in a separate section and keeps them out of the detection baseline; give it the groups file (`face_annotations_<user>_groups.csv`) in addition to the pilot files. The frozen pilot is unchanged.
+
+**Policy v2 and rebuilds.** The annotation policy was revised (v2, 2026-10-26): faces on mounted prints, cabinet cards and photographs placed on an album page are normal faces to box and name; only faces that are depicted objects inside the scene (framed picture on a wall, painting, statue, newspaper halftone, poster) are unassessable. Nobody had initialled the first version and no annotations existed, so nothing was redone. Everything that embeds the policy hash (the local annotation pages, the review package, a server import) must be rebuilt after any edit to `docs/results/annotation_policy.md`: `scripts/build_annotation_page.py`, `scripts/build_groups_set.py`, `scripts/build_review_package.py --annotate`, then import the new package (a new package id).
 
 ## What each reviewer task means
 

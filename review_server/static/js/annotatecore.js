@@ -12,16 +12,21 @@
       faces: (rec.faces || []).map(function (f) {
         return { face_id: f.face_id, source: f.source, model_face_id: f.model_face_id || '', status: STATUSES.indexOf(f.status) >= 0 ? f.status : 'pending',
           x: f.x, y: f.y, w: f.w, h: f.h, person_name: f.person_name || '', certainty: f.certainty || '', evidence: f.evidence || '', reviewer: '' };
-      })
+      }).map(function (face, i) { var s = sgOf(rec.faces[i]); if (s) face.sg = s; return face; })
     };
   }
+  // face.sg = this reviewer's answer to the 'looks like' suggestions of the face {action, accepted_key, accepted_source, typed_name}; present only
+  // when an answer exists (so records without suggestions are byte-identical to before)
+  function sgOf(f) { return f.suggest && f.suggest.action ? { action: f.suggest.action, accepted_key: f.suggest.accepted_key || '', accepted_source: f.suggest.accepted_source || '', typed_name: f.suggest.typed_name || '' } : null; }
   // AnnMath image record -> PUT body (mode and base_updated_at are added when the request is sent)
   function imageToBody(img) {
     return {
       image_decision: img.decision || '', skip_reason: img.decision === 'skip' ? (img.skip_reason || '') : '',
       faces: img.faces.map(function (f) {
-        return { face_id: f.face_id, source: f.source, model_face_id: f.model_face_id || '', status: f.status || 'pending',
+        var o = { face_id: f.face_id, source: f.source, model_face_id: f.model_face_id || '', status: f.status || 'pending',
           x: f.x, y: f.y, w: f.w, h: f.h, person_name: f.person_name || '', certainty: f.certainty || '', evidence: f.evidence || '' };
+        if (f.sg && f.sg.action) o.suggest = { action: f.sg.action, accepted_key: f.sg.accepted_key || '', accepted_source: f.sg.accepted_source || '', typed_name: f.sg.typed_name || '' };
+        return o;
       })
     };
   }
@@ -61,10 +66,71 @@
     return sv;
   }
 
-  function progressText(p, pendingPerMode) {
+  function progressText(p, set) {
     var b = p.blind, a = p.assisted;
-    var t = 'Blind ' + b.done + '/' + b.total + (b.skipped ? ' (skipped ' + b.skipped + ')' : '') + ' | Assisted ' + a.done + '/' + a.total + (a.skipped ? ' (skipped ' + a.skipped + ')' : '');
-    return t;
+    var as = 'Assisted ' + a.done + '/' + a.total + (a.skipped ? ' (skipped ' + a.skipped + ')' : '');
+    if (set === 'groups' || !b.total) return (set === 'groups' ? 'Groups set: ' : '') + as;
+    return 'Blind ' + b.done + '/' + b.total + (b.skipped ? ' (skipped ' + b.skipped + ')' : '') + ' | ' + as;
+  }
+
+  // ---- 'looks like' suggestions (assisted pass only; the server sends them with the model boxes and never in blind mode)
+  // entry = {candidates:[{key,name,crop}], filename:{key,name}|null, caption_name:''}  (no scores, no control flag: the server keeps those)
+  function suggestEntry(sug, face) { return sug && face && face.source === 'model' && sug[face.model_face_id] ? sug[face.model_face_id] : null; }
+  function hasSuggestions(entry) { return !!entry && (entry.candidates.length > 0 || !!entry.filename || !!entry.caption_name); }
+  function nameOfAnswer(entry, sg) {
+    if (!sg || !entry) return '';
+    if (sg.action === 'typed') return sg.typed_name;
+    if (sg.action !== 'accepted') return '';
+    if (sg.accepted_source === 'filename') return entry.filename ? entry.filename.name : '';
+    if (sg.accepted_source === 'caption') return entry.caption_name;
+    var c = entry.candidates.filter(function (x) { return x.key === sg.accepted_key; })[0];
+    return c ? c.name : '';
+  }
+  // act: {type:'candidate', key} | {type:'filename'} | {type:'caption'} | {type:'notthem'} | {type:'typed', name} | {type:'skip'}.
+  // Updates face.sg and face.person_name (a name that came from a previous suggestion answer is replaced or cleared; a name the
+  // reviewer typed in the name field is never silently dropped by Not them / Skip). Returns true when the face changed.
+  function answerSuggestion(face, entry, act) {
+    if (!entry) return false;
+    var prev = face.sg || null, prevName = nameOfAnswer(entry, prev), setName = function (n) { face.person_name = n; };
+    var fromSuggestion = !!prev && prev.action === 'accepted' && face.person_name === prevName;
+    var sg = null;
+    if (act.type === 'candidate') {
+      var c = entry.candidates.filter(function (x) { return x.key === act.key; })[0];
+      if (!c) return false;
+      sg = { action: 'accepted', accepted_key: c.key, accepted_source: 'looks_like', typed_name: '' }; setName(c.name);
+    } else if (act.type === 'filename') {
+      if (!entry.filename) return false;
+      sg = { action: 'accepted', accepted_key: entry.filename.key, accepted_source: 'filename', typed_name: '' }; setName(entry.filename.name);
+    } else if (act.type === 'caption') {
+      if (!entry.caption_name) return false;
+      sg = { action: 'accepted', accepted_key: '', accepted_source: 'caption', typed_name: '' }; setName(entry.caption_name);
+    } else if (act.type === 'typed') {
+      var n = String(act.name || '').trim();
+      if (n) { sg = { action: 'typed', accepted_key: '', accepted_source: '', typed_name: n }; setName(n); }
+      else if (prev && prev.action === 'typed' && face.person_name === prev.typed_name) setName('');
+    } else if (act.type === 'notthem' || act.type === 'skip') {
+      sg = { action: act.type === 'notthem' ? 'rejected_all' : 'skipped', accepted_key: '', accepted_source: '', typed_name: '' };
+      if (fromSuggestion) setName('');
+    } else return false;
+    if (JSON.stringify(sg) === JSON.stringify(prev)) return false;
+    if (sg) face.sg = sg; else delete face.sg;
+    return true;
+  }
+  // the reviewer edited the name field of a face that has suggestions: that is a typed answer ("Someone else")
+  function nameFieldEdited(face, entry, value) {
+    if (!entry) return false;
+    if (!String(value || '').trim()) {  // cleared: a name answer is withdrawn (Not them / Skip answers stay)
+      if (face.sg && (face.sg.action === 'accepted' || face.sg.action === 'typed')) { delete face.sg; return true; }
+      return false;
+    }
+    return answerSuggestion(face, entry, { type: 'typed', name: value });
+  }
+  function describeAnswer(entry, sg) {
+    if (!sg) return '';
+    if (sg.action === 'accepted') return 'You said: that is ' + nameOfAnswer(entry, sg) + ' (' + (sg.accepted_source === 'looks_like' ? 'looks-like suggestion' : sg.accepted_source === 'filename' ? 'from the file name' : 'from the caption') + ')';
+    if (sg.action === 'typed') return 'You typed a different name: ' + sg.typed_name;
+    if (sg.action === 'rejected_all') return 'You said: none of these is them';
+    return 'You skipped the suggestions for this face';
   }
   // progress recomputed from the local view of the decisions (so the header updates before the server answers)
   function localProgress(entries, stateOf) {
@@ -90,7 +156,8 @@
     return true;
   }
 
-  var exp = { recordToImage: recordToImage, imageToBody: imageToBody, viewMode: viewMode, readOnly: readOnly, metaFor: metaFor, describe: describe,
+  var exp = { suggestEntry: suggestEntry, hasSuggestions: hasSuggestions, answerSuggestion: answerSuggestion, nameFieldEdited: nameFieldEdited, nameOfAnswer: nameOfAnswer,
+    describeAnswer: describeAnswer, recordToImage: recordToImage, imageToBody: imageToBody, viewMode: viewMode, readOnly: readOnly, metaFor: metaFor, describe: describe,
     describeLocal: describeLocal, saveText: saveText, progressText: progressText, localProgress: localProgress, matchesFilter: matchesFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = exp; else root.AnnotateCore = exp;
 })(typeof window !== 'undefined' ? window : this);

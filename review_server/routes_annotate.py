@@ -66,9 +66,13 @@ def _active_mode(conn, uid, pid, row):
 # ---------------------------------------------------------------- list
 
 @router.get("/images")
-def list_images(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+def list_images(set: str = Query("pilot", max_length=10), conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    """One set at a time (own list, own progress): `pilot` (default, the frozen pilot with its blind subset) or `groups`."""
     pid, meta = _pkg(conn)
-    rows = store.image_rows(conn, pid)
+    if set not in store.SETS:
+        raise ApiError(422, "invalid_set", "Set must be pilot or groups.")
+    counts = store.set_counts(conn, pid)
+    rows = store.image_rows(conn, pid, set)
     statuses = store.image_statuses(conn, auth.uid, pid)
     unlocked = store.unlocked_ids(conn, auth.uid, pid)
     images = []
@@ -78,7 +82,8 @@ def list_images(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
         images.append({"id": r["image_id"], "blind": bool(r["blind"]), "category": m["category"], "album": m["album"], "w": m["w"], "h": m["h"],
                        "unlocked": r["image_id"] in unlocked, "mode": "assisted" if (not r["blind"]) or r["image_id"] in unlocked else "blind",
                        "blind_status": st.get("blind"), "assisted_status": st.get("assisted")})
-    return {"package_id": pid, "page_id": meta["page_id"], "images": images, "names": json.loads(meta["names_json"]),
+    return {"package_id": pid, "page_id": meta["page_id"], "set": set, "images": images, "names": json.loads(meta["names_json"]),
+            "sets": [{"name": s, "total": counts.get(s, 0)} for s in store.SETS if counts.get(s, 0)],
             "policy": {"sha256": meta["policy_sha256"], "line": meta["policy_line"]},
             "progress": store.progress_counts(rows, statuses, unlocked)}
 
@@ -99,10 +104,19 @@ def get_image(image_id: str, mode: str | None = Query(None, max_length=10), conn
         raise ApiError(403, "blind_locked", "Finish this image in blind mode first.")  # no box data in this response
     img = store.public_meta(row)
     img["faces"] = store.model_boxes(row) if mode == "assisted" else []
+    img["suggestions"] = store.reviewer_suggestions(conn, auth.uid, pid, row, mode)  # {} unless assisted AND allowed (same rule as the boxes)
     img["display"] = "/media/display/" + row["image_id"]  # media route; the id is the key (no path is ever sent)
     return {"image": img, "mode": mode, "policy_sha256": meta["policy_sha256"], "unlocked": (not row["blind"]) or store.is_unlocked(conn, auth.uid, pid, row["image_id"]),
             "record": store.load_record(conn, auth.uid, pid, row["image_id"], mode),
             "blind_record": store.load_record(conn, auth.uid, pid, row["image_id"], "blind") if row["blind"] else None}
+
+
+class SuggestIn(Model):
+    """What the reviewer did with the 'looks like' suggestions of one face. What was shown and the control flag are the server's."""
+    action: Literal["accepted", "rejected_all", "typed", "skipped"]
+    accepted_key: str = Field("", max_length=200)
+    accepted_source: Literal["", "looks_like", "filename", "caption"] = ""
+    typed_name: str = Field("", max_length=200)
 
 
 class FaceIn(Model):
@@ -117,6 +131,7 @@ class FaceIn(Model):
     person_name: str = Field("", max_length=200)
     certainty: str = Field("", max_length=20)
     evidence: str = Field("", max_length=2000)
+    suggest: SuggestIn | None = None
 
 
 class SaveIn(Model):
@@ -178,28 +193,34 @@ def admin_progress(conn=Depends(get_conn), auth: Auth = Depends(admin)):
         return {"package_id": pkg["package_id"] if pkg else None, "available": False, "users": []}
     pid = pkg["package_id"]
     rows = store.image_rows(conn, pid)
+    prows, grows = store.image_rows(conn, pid, "pilot"), store.image_rows(conn, pid, "groups")
     users = []
     for u in conn.execute("SELECT id, username, display_name, role, disabled FROM users ORDER BY username"):
         st = store.image_statuses(conn, u["id"], pid)
         unl = store.unlocked_ids(conn, u["id"], pid)
         last = conn.execute("SELECT MAX(updated_at) AS t FROM annotations WHERE user_id=? AND package_id=?", (u["id"], pid)).fetchone()["t"]
         users.append({"id": u["id"], "username": u["username"], "display_name": u["display_name"], "role": u["role"], "disabled": bool(u["disabled"]),
-                      "unlocked": len(unl), "last_update": last, **store.progress_counts(rows, st, unl)})
-    return {"package_id": pid, "available": True, "n_images": len(rows), "n_blind": sum(1 for r in rows if r["blind"]), "users": users}
+                      "unlocked": len(unl), "last_update": last, **store.progress_counts(prows, st, unl),
+                      **({"groups": store.progress_counts(grows, st, unl)["assisted"]} if grows else {})})
+    return {"package_id": pid, "available": True, "n_images": len(rows), "n_blind": sum(1 for r in rows if r["blind"]), "n_groups": len(grows),
+            "suggestions": bool(store.score_bands(conn, pid)), "users": users}
 
 
 @admin_router.get("/export.csv")
 def admin_export(request: Request, user: str = Query(..., min_length=1, max_length=64), mode: str = Query(..., max_length=10),
-                 package_id: str | None = Query(None, max_length=40), safe: int = Query(0, ge=0, le=1), conn=Depends(get_conn), auth: Auth = Depends(admin)):
+                 package_id: str | None = Query(None, max_length=40), safe: int = Query(0, ge=0, le=1), set: str = Query("pilot", max_length=10),
+                 conn=Depends(get_conn), auth: Auth = Depends(admin)):
     pid, meta = _pkg_any(conn, package_id)
     if mode not in store.MODES:
         raise ApiError(422, "invalid_mode", "Mode must be blind or assisted.")
+    if set not in store.SETS:
+        raise ApiError(422, "invalid_set", "Set must be pilot or groups.")
     u = repo.get_user_by_name(conn, security.normalize_username(user))
     if u is None:
         raise ApiError(404)
-    text = store.export_csv(conn, auth.clock, pid, u, mode, safe=bool(safe))
-    repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": u["username"], "mode": mode, "package_id": pid, "safe": bool(safe)}, auth.ip)
-    return _download(text, "face_annotations_%s_%s%s.csv" % (u["username"], mode, "_excel_safe" if safe else ""))
+    text = store.export_csv(conn, auth.clock, pid, u, mode, safe=bool(safe), set_name=set)
+    repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": u["username"], "mode": mode, "package_id": pid, "safe": bool(safe), "set": set}, auth.ip)
+    return _download(text, "face_annotations_%s_%s%s%s.csv" % (u["username"], mode, "_groups" if set == "groups" else "", "_excel_safe" if safe else ""))
 
 
 @admin_router.get("/export-combined.csv")
@@ -209,3 +230,14 @@ def admin_export_combined(package_id: str | None = Query(None, max_length=40), s
     text = store.export_combined(conn, auth.clock, pid, safe=bool(safe))
     repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": "*", "mode": "*", "package_id": pid, "safe": bool(safe)}, auth.ip)
     return _download(text, "face_annotations_combined_%s%s.csv" % (pid, "_excel_safe" if safe else ""))
+
+
+@admin_router.get("/suggestions.csv")
+def admin_export_suggestions(package_id: str | None = Query(None, max_length=40), safe: int = Query(0, ge=0, le=1), conn=Depends(get_conn),
+                             auth: Auth = Depends(admin)):
+    """The 'looks like' answer log (columns suggested_keys, accepted_key, action, control, score_band, ...). Contains the hidden control
+    flag and the stored scores: admins only; read by scripts/score_suggestions.py."""
+    pid, meta = _pkg_any(conn, package_id)
+    text = store.export_suggestions(conn, auth.clock, pid, safe=bool(safe))
+    repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": "*", "kind": "suggestions", "package_id": pid, "safe": bool(safe)}, auth.ip)
+    return _download(text, "suggestion_answers_%s%s.csv" % (pid, "_excel_safe" if safe else ""))

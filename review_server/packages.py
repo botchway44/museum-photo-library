@@ -29,6 +29,8 @@ MEDIA_KIND = {"thumbs": "thumb", "crops": "crop", "annotate/images": "display"}
 MEDIA_DIR = {"thumb": "thumbs", "crop": "crops", "display": "display"}  # directory under media/<package_id>/
 ANNOTATE_FILE = "annotate/annotate.json"
 ANNOTATE_FORMAT = "museum-annotate-v1"
+SUGGEST_FORMAT = "museum-suggest-v1"
+ANNOTATE_SETS = ("pilot", "groups")
 ANNOTATE_FILE_RE = re.compile(r"^annotate/images/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg\Z")
 MAX_ANNOTATE_JSON = 8 * 1024 * 1024
 MAX_DATA_JSON = 32 * 1024 * 1024
@@ -358,6 +360,9 @@ def _validate_annotate(sec):
             raise PackageError("bad_package", "annotate: scale factors are inconsistent for an image.")
         if not isinstance(im.get("blind"), bool):
             raise PackageError("bad_package", "annotate: blind flag must be true or false.")
+        set_name = im.get("set", "pilot")
+        if set_name not in ANNOTATE_SETS or (set_name != "pilot" and im["blind"]):
+            raise PackageError("bad_package", "annotate: invalid set (only pilot images can be blind).")
         faces, fseen = [], set()
         fl = im.get("faces")
         if not isinstance(fl, list) or len(fl) > 500:
@@ -373,13 +378,20 @@ def _validate_annotate(sec):
             if w <= 0 or h <= 0 or x + w > dims["w"] + 1 or y + h > dims["h"] + 1:
                 raise PackageError("bad_package", "annotate: model box outside the image.")
             faces.append({"id": f["id"], "box": [x, y, w, h], "score": _number(f.get("score"), "model score", 0, 1)})
-        clean.append({"id": iid, "position": pos, "blind": im["blind"], "faces": faces,
+        clean.append({"id": iid, "position": pos, "blind": im["blind"], "set": set_name, "faces": faces,
                       "meta": {"id": iid, "category": _text(im.get("category", ""), "category", 40), "album": _text(im.get("album", ""), "album", 200),
                                "w": dims["w"], "h": dims["h"], "dw": dims["dw"], "dh": dims["dh"], "scale": scale}})
     blind_ids = sorted(c["id"] for c in clean if c["blind"])
     det_fp = _hex64(sec.get("detections_fingerprint"), "detections fingerprint")
-    if ANN.fingerprint_from_metas([{"id": c["id"], "faces": c["faces"]} for c in clean]) != det_fp:
+    if ANN.fingerprint_from_metas([{"id": c["id"], "faces": c["faces"]} for c in clean if c["set"] == "pilot"]) != det_fp:
         raise PackageError("bad_package", "annotate: detections fingerprint does not match the model boxes.")
+    groups = [{"id": c["id"], "faces": c["faces"]} for c in clean if c["set"] == "groups"]
+    gfp = sec.get("groups_fingerprint", "")
+    if groups:
+        if _hex64(gfp, "groups fingerprint") != ANN.fingerprint_from_metas(groups):
+            raise PackageError("bad_package", "annotate: groups fingerprint does not match the model boxes of the groups images.")
+    elif gfp != "":
+        raise PackageError("bad_package", "annotate: groups fingerprint given but no groups images.")
     bfp = sec.get("blind_fingerprint", "")
     if blind_ids:
         if _hex64(bfp, "blind fingerprint") != ANN.blind_fingerprint(blind_ids):
@@ -391,8 +403,62 @@ def _validate_annotate(sec):
         raise PackageError("bad_package", "annotate: invalid names list.")
     names = [_text(n, "name", 200) for n in names]
     out = {"page_id": page_id, "images": clean, "policy": {"text": text, "sha256": sha, "line": line},
-           "detections_fingerprint": det_fp, "blind_fingerprint": bfp, "names": names, "blind_ids": set(blind_ids)}
+           "detections_fingerprint": det_fp, "groups_fingerprint": gfp, "blind_fingerprint": bfp, "names": names, "blind_ids": set(blind_ids),
+           "suggest": _validate_suggest(sec.get("suggest"), clean, set(blind_ids))}
     return out, policy_page.render_page(text, sha)
+
+
+def _validate_suggest(sg, clean, blind_ids):
+    """Strict validation of annotate.json's optional 'suggest' section (cv_experiments/suggest_pkg.py). Returns None or
+    {meta: {...}, faces: {face_id: {image_id, c: [{k, n, crop}], scores: [..], file: {k, n}|None, caption_name}}, controls: set, crops: set}.
+    Scores and the control list are kept for the server only (annotate_store never sends them to a reviewer)."""
+    if sg is None:
+        return None
+    if not isinstance(sg, dict) or sg.get("format") != SUGGEST_FORMAT:
+        raise PackageError("bad_package", "annotate: invalid suggest section.")
+    bands = sg.get("score_bands")
+    if (not isinstance(bands, list) or not (1 <= len(bands) <= 12) or any(isinstance(b, bool) or not isinstance(b, (int, float)) or b != b for b in bands)
+            or bands != sorted(bands)):
+        raise PackageError("bad_package", "annotate: invalid suggest score bands.")
+    frac = _number(sg.get("control_frac"), "control fraction", 0, 1)
+    people = sg.get("people")
+    if not isinstance(people, dict) or len(people) > 5000:
+        raise PackageError("bad_package", "annotate: invalid suggest people.")
+    names = {_text(k, "person key", 200): _text(v, "person name", 200) for k, v in people.items()}
+    model_faces = {}
+    for c in clean:
+        for f in c["faces"]:
+            model_faces[f["id"]] = c["id"]
+    fl = sg.get("faces")
+    if not isinstance(fl, dict) or len(fl) > 50000:
+        raise PackageError("bad_package", "annotate: invalid suggest faces.")
+    faces, crops = {}, set()
+    for fid, e in fl.items():
+        if fid not in model_faces or not isinstance(e, dict):
+            raise PackageError("bad_package", "annotate: suggestion for an unknown face.")
+        cl = e.get("c")
+        if not isinstance(cl, list) or len(cl) > 3:
+            raise PackageError("bad_package", "annotate: at most 3 candidates per face.")
+        cands, scores, seen = [], [], set()
+        for c in cl:
+            if not isinstance(c, dict) or c.get("k") not in names or c["k"] in seen or not isinstance(c.get("crop"), str) or not ID_RE.match(c["crop"]):
+                raise PackageError("bad_package", "annotate: invalid candidate.")
+            if c["crop"].rsplit("_", 1)[0] in blind_ids:
+                raise PackageError("bad_package", "annotate: a reference crop comes from a blind-subset image.")
+            seen.add(c["k"])
+            cands.append({"k": c["k"], "n": names[c["k"]], "crop": c["crop"]})
+            scores.append(_number(c.get("s"), "suggestion score", -1, 1))
+            crops.add(c["crop"])
+        fk = e.get("file", "")
+        if fk != "" and fk not in names:
+            raise PackageError("bad_package", "annotate: invalid filename suggestion.")
+        cap = _text(e.get("caption_name", ""), "caption name", 200)
+        faces[fid] = {"image_id": model_faces[fid], "c": cands, "scores": scores, "file": {"k": fk, "n": names[fk]} if fk else None, "caption_name": cap}
+    ctl = sg.get("controls")
+    if not isinstance(ctl, list) or len(set(ctl)) != len(ctl) or any(c not in faces or not faces[c]["c"] for c in ctl):
+        raise PackageError("bad_package", "annotate: invalid control list.")
+    return {"meta": {"score_bands": [float(b) for b in bands], "control_frac": frac, "seed": sg.get("seed") if isinstance(sg.get("seed"), int) else None},
+            "faces": faces, "controls": set(ctl), "crops": crops}
 
 
 def _load_json(arc, rel, limit, budget, what):
@@ -453,6 +519,11 @@ def _import(settings, source, imported_by, force):
             if displays != ids:
                 raise PackageError("bad_package", "annotate: display images do not match the image list (%d files for %d images)." % (len(displays), len(ids)))
             _check_blind_not_in_tasks(items, ann["blind_ids"])
+            if ann["suggest"] is not None:
+                missing = sorted(ann["suggest"]["crops"] - crops_present)
+                if missing:
+                    raise PackageError("bad_package", "annotate: %d suggestion reference crop(s) are missing from the package (e.g. %s)." % (len(missing), missing[0]))
+                ref_crops = set(ref_crops) | ann["suggest"]["crops"]
         elif displays:
             raise PackageError("bad_package", "annotate display images without annotate.json.")
         wanted = sorted({("thumb", k) for k in ref_thumbs} | {("crop", k) for k in ref_crops} | {("display", k) for k in displays})
@@ -492,9 +563,12 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
                 counts = {t: len(v) for t, v in items.items()}
                 if ann is not None:
                     counts["annotate"] = len(ann["images"])
+                    if any(c["set"] == "groups" for c in ann["images"]):
+                        counts["annotate_groups"] = sum(1 for c in ann["images"] if c["set"] == "groups")
                 if existing is not None:
                     conn.execute("DELETE FROM items WHERE package_id=?", (pid,))
                     conn.execute("DELETE FROM media WHERE package_id=?", (pid,))
+                    conn.execute("DELETE FROM annotate_suggest WHERE package_id=?", (pid,))
                     conn.execute("DELETE FROM annotate_images WHERE package_id=?", (pid,))
                     conn.execute("DELETE FROM annotate_meta WHERE package_id=?", (pid,))
                 removed_old = None
@@ -523,13 +597,20 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
                                  [(pid, kind, key, "media/%s/%s/%s.jpg" % (pid, MEDIA_DIR[kind], key)) for (kind, key) in wanted])
                 if ann is not None:
                     pol = ann["policy"]
+                    sug = ann["suggest"]
                     conn.execute("""INSERT INTO annotate_meta(package_id, page_id, policy_text, policy_sha256, policy_line, policy_html,
-                                    detections_fingerprint, blind_fingerprint, names_json) VALUES (?,?,?,?,?,?,?,?,?)""",
+                                    detections_fingerprint, blind_fingerprint, names_json, groups_fingerprint, suggest_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                                  (pid, ann["page_id"], pol["text"], pol["sha256"], pol["line"], policy_html, ann["detections_fingerprint"],
-                                  ann["blind_fingerprint"], json.dumps(ann["names"])))
-                    conn.executemany("INSERT INTO annotate_images(package_id, image_id, position, blind, meta_json, model_json) VALUES (?,?,?,?,?,?)",
-                                     [(pid, c["id"], c["position"], int(c["blind"]), json.dumps(c["meta"], sort_keys=True), json.dumps(c["faces"], sort_keys=True))
+                                  ann["blind_fingerprint"], json.dumps(ann["names"]), ann["groups_fingerprint"],
+                                  json.dumps(sug["meta"], sort_keys=True) if sug else ""))
+                    conn.executemany("INSERT INTO annotate_images(package_id, image_id, position, blind, meta_json, model_json, set_name) VALUES (?,?,?,?,?,?,?)",
+                                     [(pid, c["id"], c["position"], int(c["blind"]), json.dumps(c["meta"], sort_keys=True), json.dumps(c["faces"], sort_keys=True), c["set"])
                                       for c in ann["images"]])
+                    if sug:
+                        conn.executemany("INSERT INTO annotate_suggest(package_id, image_id, face_id, payload_json, control, top_score) VALUES (?,?,?,?,?,?)",
+                                         [(pid, e["image_id"], fid, json.dumps({"c": e["c"], "file": e["file"], "caption_name": e["caption_name"]}, sort_keys=True),
+                                           int(fid in sug["controls"]), e["scores"][0] if e["scores"] else None) for fid, e in sorted(sug["faces"].items())])
+                        counts["suggestions"] = len(sug["faces"])
                 repo.audit(conn, settings.clock, imported_by, "package_import", {"package_id": pid, "counts": counts, "force": bool(force),
                                                                                    "replaced_active": removed_old or (active["package_id"] if active else None)})
                 if final.exists():

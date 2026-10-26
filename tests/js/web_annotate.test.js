@@ -126,3 +126,71 @@ test('save queue keeps the face-labelling pending list under its own key (never 
   const q3 = createSaveQueue({ api, storage, userId: 7, setTimeout: () => 0, clearTimeout: () => {} });   // the review page's queue sees nothing
   assert.equal(q3.restore(), 0);
 });
+
+// ---------------------------------------------------------------- 'looks like' suggestions (task A5)
+const SUGG = { candidates: [{ key: 'ka', name: 'Kay Alpha', crop: 'c1_0' }, { key: 'kb', name: 'Kay Beta', crop: 'c2_0' }], filename: { key: 'kf', name: 'Fay File' }, caption_name: 'Cap Name' };
+const mkFace = () => ({ face_id: 'img1_0', source: 'model', model_face_id: 'img1_0', status: 'pending', x: 10, y: 10, w: 100, h: 100, person_name: '', certainty: '', evidence: '' });
+
+test('suggestion entries: lookup by model face, nothing for manual boxes or missing entries', () => {
+  const sug = { img1_0: SUGG };
+  assert.equal(AC.suggestEntry(sug, mkFace()), SUGG);
+  assert.equal(AC.suggestEntry(sug, Object.assign(mkFace(), { source: 'manual' })), null);
+  assert.equal(AC.suggestEntry({}, mkFace()), null);
+  assert.equal(AC.suggestEntry(null, mkFace()), null);
+  assert.equal(AC.hasSuggestions(SUGG), true);
+  assert.equal(AC.hasSuggestions({ candidates: [], filename: null, caption_name: '' }), false);
+});
+
+test('answering suggestions sets name and answer, one click each', () => {
+  const f = mkFace();
+  assert.equal(AC.answerSuggestion(f, SUGG, { type: 'candidate', key: 'kb' }), true);
+  assert.deepEqual(f.sg, { action: 'accepted', accepted_key: 'kb', accepted_source: 'looks_like', typed_name: '' });
+  assert.equal(f.person_name, 'Kay Beta');
+  assert.equal(AC.answerSuggestion(f, SUGG, { type: 'candidate', key: 'kb' }), false);   // same answer: nothing changes (no extra save)
+  assert.equal(AC.answerSuggestion(f, SUGG, { type: 'candidate', key: 'nobody' }), false);  // not offered
+  AC.answerSuggestion(f, SUGG, { type: 'filename' });
+  assert.deepEqual([f.sg.accepted_source, f.sg.accepted_key, f.person_name], ['filename', 'kf', 'Fay File']);
+  AC.answerSuggestion(f, SUGG, { type: 'caption' });
+  assert.deepEqual([f.sg.accepted_source, f.sg.accepted_key, f.person_name], ['caption', '', 'Cap Name']);
+  AC.answerSuggestion(f, SUGG, { type: 'notthem' });
+  assert.deepEqual([f.sg.action, f.person_name], ['rejected_all', '']);                    // the name that came from a suggestion is withdrawn
+  AC.answerSuggestion(f, SUGG, { type: 'typed', name: '  Someone Else ' });
+  assert.deepEqual([f.sg.action, f.sg.typed_name, f.person_name], ['typed', 'Someone Else', 'Someone Else']);
+  AC.answerSuggestion(f, SUGG, { type: 'skip' });
+  assert.deepEqual([f.sg.action, f.person_name], ['skipped', 'Someone Else']);              // a typed name is never silently dropped by Skip
+  assert.equal(AC.answerSuggestion(mkFace(), null, { type: 'skip' }), false);
+});
+
+test('editing the name field of a face with suggestions is a typed answer; clearing withdraws it', () => {
+  const f = mkFace();
+  AC.answerSuggestion(f, SUGG, { type: 'candidate', key: 'ka' });
+  assert.equal(AC.nameFieldEdited(f, SUGG, 'Kay Alpha Jr'), true);
+  assert.deepEqual([f.sg.action, f.sg.typed_name], ['typed', 'Kay Alpha Jr']);
+  assert.equal(AC.nameFieldEdited(f, SUGG, ''), true);
+  assert.equal(f.sg, undefined);
+  assert.equal(AC.nameFieldEdited(f, null, 'x'), false);                                   // no suggestions for this face: plain field
+});
+
+test('answers survive the record <-> body round trip; faces without answers are unchanged', () => {
+  const rec = { image_decision: 'done', skip_reason: '', updated_at: 't', faces: [
+    { face_id: 'img1_0', source: 'model', model_face_id: 'img1_0', status: 'accepted', x: 1, y: 2, w: 30, h: 40, person_name: 'Kay Beta', certainty: '', evidence: '', edited: 0,
+      suggest: { action: 'accepted', accepted_key: 'kb', accepted_source: 'looks_like', typed_name: '' } },
+    { face_id: 'img1_1', source: 'model', model_face_id: 'img1_1', status: 'rejected', x: 5, y: 6, w: 30, h: 40, person_name: '', certainty: '', evidence: '', edited: 0, suggest: null }] };
+  const img = AC.recordToImage(rec);
+  assert.equal(img.faces[0].sg.accepted_key, 'kb');
+  assert.equal('sg' in img.faces[1], false);
+  const body = AC.imageToBody(img);
+  assert.deepEqual(body.faces[0].suggest, { action: 'accepted', accepted_key: 'kb', accepted_source: 'looks_like', typed_name: '' });
+  assert.equal('suggest' in body.faces[1], false);                    // byte-identical request for faces that have no answer
+  assert.equal(JSON.stringify(JSON.parse(JSON.stringify(img))), JSON.stringify(img));   // undo snapshots (JSON) keep the answer
+});
+
+test('describeAnswer and progress text per set', () => {
+  assert.match(AC.describeAnswer(SUGG, { action: 'accepted', accepted_key: 'ka', accepted_source: 'looks_like', typed_name: '' }), /that is Kay Alpha \(looks-like/);
+  assert.match(AC.describeAnswer(SUGG, { action: 'accepted', accepted_key: 'kf', accepted_source: 'filename', typed_name: '' }), /Fay File.*file name/);
+  assert.match(AC.describeAnswer(SUGG, { action: 'rejected_all' }), /none of these/);
+  assert.equal(AC.describeAnswer(SUGG, null), '');
+  const p = { blind: { total: 0, done: 0, skipped: 0 }, assisted: { total: 59, done: 3, skipped: 0 } };
+  assert.equal(AC.progressText(p, 'groups'), 'Groups set: Assisted 3/59');
+  assert.equal(AC.progressText({ blind: { total: 3, done: 1, skipped: 0 }, assisted: { total: 4, done: 2, skipped: 0 } }, 'pilot'), 'Blind 1/3 | Assisted 2/4');
+});

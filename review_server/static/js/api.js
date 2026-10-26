@@ -164,14 +164,15 @@
       browse: function (params) { return request('GET', '/api/browse/images' + q(params)); },
       browseImage: function (id) { return request('GET', '/api/browse/images/' + enc(id)).then(function (j) { return j && j.image ? j.image : j; }); },
       annotate: {
-        images: function () { return request('GET', '/api/annotate/images'); },
+        images: function (set) { return request('GET', '/api/annotate/images' + (set ? '?set=' + enc(set) : '')); },
         image: function (id, mode) { return request('GET', '/api/annotate/images/' + enc(id) + (mode ? '?mode=' + enc(mode) : '')); },
         save: function (id, body) { return request('PUT', '/api/annotate/images/' + enc(id), { body: body }); },
         unlock: function (id) { return request('POST', '/api/annotate/images/' + enc(id) + '/unlock', { body: {} }); }
       },
       admin: {
         annotateProgress: function () { return request('GET', '/api/admin/annotate/progress'); },
-        annotateExport: function (user, mode, safe) { return request('GET', '/api/admin/annotate/export.csv' + q({ user: user, mode: mode, safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
+        annotateExport: function (user, mode, safe, set) { return request('GET', '/api/admin/annotate/export.csv' + q({ user: user, mode: mode, safe: safe ? 1 : '', set: set || '' }), { raw: true }).then(function (r) { return r.text(); }); },
+        annotateSuggestions: function (safe) { return request('GET', '/api/admin/annotate/suggestions.csv' + q({ safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
         annotateExportCombined: function (safe) { return request('GET', '/api/admin/annotate/export-combined.csv' + q({ safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
         users: function () { return request('GET', '/api/admin/users'); },
         createUser: function (body) { return request('POST', '/api/admin/users', { body: body }); },

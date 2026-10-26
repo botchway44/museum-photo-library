@@ -101,7 +101,8 @@ class TestBuilder(unittest.TestCase):
         for i in cls.pilot:
             Image.new("RGB", (120, 90), (10, 20, 30)).save(t / "disp" / (i + ".jpg"), "JPEG")
         cls.extra = ["--pilot", str(t / "pilot.csv"), "--blind-file", str(t / "blind.csv"), "--exclude-images", str(t / "blind.csv"),
-                     "--annotate-images", str(t / "disp"), "--policy", str(t / "policy.md"), "--leads", str(t / "leads.csv")]
+                     "--annotate-images", str(t / "disp"), "--policy", str(t / "policy.md"), "--leads", str(t / "leads.csv"),
+                     "--groups", str(t / "no_groups.csv"), "--caption-names", str(t / "no_captions.csv")]  # never the real data/private files
 
     @classmethod
     def tearDownClass(cls):

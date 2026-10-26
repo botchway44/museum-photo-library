@@ -211,3 +211,135 @@ def run(c, base, cfg, check):
     check("no CSP violations on the annotate page", diag == [], str(diag))
     c.ev("sessionStorage.removeItem('__diag')")
     return {"csp_violations": len(diag)}
+
+
+def sug_state(c):
+    """What the suggestion panel of the selected face shows: list of rows {text, img_ok}, and visibility."""
+    c.wait("[].every.call(document.querySelectorAll('#sug-list img'), function(im){return im.complete})", 10, "reference crops loaded")
+    return c.ev("""(function(){var rows=[].map.call(document.querySelectorAll('#sug-list .sugrow'),function(r){var im=r.querySelector('img');
+        return {text:r.textContent,img:im?(im.complete&&im.naturalWidth>0):null,chosen:!!r.querySelector('button.chosen')}});
+        return {hidden:document.getElementById('sug').hidden,rows:rows,answer:document.getElementById('sug-answer').textContent,text:document.getElementById('sug').textContent}})()""")
+
+
+def select_face(c, i):
+    c.click("#facelist li:nth-child(%d)" % (i + 1))
+    c.wait("document.getElementById('panel').hidden===false", 5)
+
+
+def run_suggest(c, base, cfg, check):
+    """'Looks like' suggestions and the groups set, as the already signed-in first reviewer (call after run()). cfg: blind, plain, groups (ids),
+    control_face (a face id whose first candidate is the deliberately weak one), hostile_name (the 3rd candidate of every face)."""
+    blind, plain, groups = cfg["blind"], cfg["plain"], cfg["groups"]
+    b1, p0, p1, p2 = blind[1], plain[0], plain[1], plain[2]
+    g0, g1 = groups[0], groups[1]
+    c.ev("window.__xss=undefined")
+
+    # ---------------------------------------------------------------- locked blind image: no suggestions anywhere
+    goto(c, b1)
+    check("suggest: blind pass shows no suggestion panel and holds no names",
+          c.ev("document.getElementById('sug').hidden") and c.ev("Object.keys(__annotate.suggestions()).length") == 0
+          and "Quentin" not in c.ev("document.documentElement.innerHTML + JSON.stringify(__annotate.meta()) + JSON.stringify(__annotate.state())"))
+    r = W.page_get(c, "/api/annotate/images/%s?mode=assisted" % b1)
+    check("suggest: server refuses the assisted view of the locked blind image and sends no names", r["status"] == 403 and "Quentin" not in r["text"] and "uggest" not in r["text"], r["text"][:200])
+    r = W.page_get(c, "/api/annotate/images/%s?mode=blind" % b1)
+    check("suggest: blind mode response carries an empty suggestion map", r["status"] == 200 and r["json"]["image"]["suggestions"] == {})
+
+    # ---------------------------------------------------------------- a control face: the panel looks like any other
+    goto(c, p0)
+    select_face(c, 0)
+    st = sug_state(c)
+    check("suggest: panel shown with three candidates, each with a loaded reference crop", not st["hidden"] and len(st["rows"]) == 3 and all(r["img"] for r in st["rows"]), json.dumps(st)[:300])
+    check("suggest: first candidate of the control face is the weak one, shown like any other",
+          st["rows"][0]["text"] == "Yes, Wanda Weakling" and "control" not in st["text"].lower() and "deliberate" not in st["text"].lower(), st["rows"][0]["text"])
+    check("suggest: no digit-bearing score text (0.xx) in the panel", "0." not in st["text"] and "-0" not in st["text"])
+    check("suggest: hostile candidate name is text (no markup, no script)", cfg["hostile_name"] in st["text"] and c.ev("document.querySelectorAll('#sug-list b, #sug-list script, #sug-list .sugname img').length") == 0 and c.ev("window.__xss") is None)
+    page_json = c.ev("JSON.stringify(__annotate.suggestions())")
+    check("suggest: browser holds neither control flag nor scores", "control" not in page_json and "score" not in page_json and '"s"' not in page_json and "-0.05" not in page_json, page_json[:200])
+    c.click("#sug-list .sugrow:nth-child(1) button")
+    check("suggest: one click on a candidate sets the name and the answer",
+          c.ev("__annotate.state().images[%s].faces[0].person_name" % js(p0)) == "Wanda Weakling"
+          and c.ev("__annotate.state().images[%s].faces[0].sg.accepted_key" % js(p0)) == "wanda weak"
+          and c.ev("document.getElementById('f-name').value") == "Wanda Weakling")
+    check("suggest: chosen button is marked and the answer is described", sug_state(c)["rows"][0]["chosen"] and "that is Wanda Weakling" in sug_state(c)["answer"])
+    saved(c)
+    rec = record(c, p0, "assisted")
+    s0 = rec["faces"][0]["suggest"]
+    check("suggest: answer stored on the server", s0 == {"action": "accepted", "accepted_key": "wanda weak", "accepted_source": "looks_like", "typed_name": ""} and rec["faces"][0]["person_name"] == "Wanda Weakling", json.dumps(rec)[:300])
+    select_face(c, 1)
+    c.click("#sug-not")
+    saved(c)
+    rec = record(c, p0, "assisted")
+    check("suggest: Not them is stored as rejected_all", rec["faces"][1]["suggest"]["action"] == "rejected_all" and rec["faces"][1]["person_name"] == "")
+    r = W.page_get(c, "/api/annotate/images/%s?mode=assisted" % p0)
+    check("suggest: reviewer responses never contain control flag, score or band",
+          not any(w in r["text"] for w in ("control", "top_score", "score_band", "-0.0517", '"s":')), r["text"][:200])
+
+    # ---------------------------------------------------------------- filename / caption rows, typed answer, autocomplete
+    goto(c, p2)
+    select_face(c, 0)
+    st = sug_state(c)
+    check("suggest: 'From filename' row for a single clean lead", any("From filename: Fiona Filename" in r["text"] for r in st["rows"]), json.dumps(st["rows"])[:300])
+    c.click("#sug-list .sug-file")
+    check("suggest: filename suggestion confirmed with one click", c.ev("__annotate.state().images[%s].faces[0].sg.accepted_source" % js(p2)) == "filename"
+          and c.ev("__annotate.state().images[%s].faces[0].person_name" % js(p2)) == "Fiona Filename")
+    select_face(c, 1)
+    st = sug_state(c)
+    check("suggest: 'From caption' hook row shows the caption name", any("From caption: Cora Caption" in r["text"] for r in st["rows"]), json.dumps(st["rows"])[:300])
+    c.click("#sug-else")
+    check("suggest: Someone else opens a name box with autocomplete from the leads", c.ev("!document.getElementById('sug-typed-row').hidden") and c.ev("document.getElementById('sug-typed').getAttribute('list')") == "names"
+          and c.ev("document.querySelectorAll('#names option').length") > 0)
+    c.type_into("#sug-typed", "Zed Typed")
+    c.click("#sug-typed-ok")
+    check("suggest: typed name becomes the answer and the face's name", c.ev("__annotate.state().images[%s].faces[1].sg.action" % js(p2)) == "typed"
+          and c.ev("__annotate.state().images[%s].faces[1].person_name" % js(p2)) == "Zed Typed")
+    saved(c)
+    rec = record(c, p2, "assisted")
+    check("suggest: filename answer and typed answer stored", [f["suggest"]["accepted_source"] for f in rec["faces"]] == ["filename", ""] and rec["faces"][1]["suggest"]["typed_name"] == "Zed Typed", json.dumps(rec)[:300])
+
+    # ---------------------------------------------------------------- reload and undo
+    open_annotate(c, base, "#img=" + p0)
+    select_face(c, 0)
+    st = sug_state(c)
+    check("suggest: reload restores the answer and the chosen button", st["rows"][0]["chosen"] and "that is Wanda Weakling" in st["answer"], json.dumps(st)[:200])
+    c.click("#sug-skip")
+    check("suggest: Skip withdraws a name that came from a suggestion", c.ev("__annotate.state().images[%s].faces[0].sg.action" % js(p0)) == "skipped"
+          and c.ev("__annotate.state().images[%s].faces[0].person_name" % js(p0)) == "")
+    c.click("#b-undo")
+    check("suggest: undo restores the previous answer and name", c.ev("__annotate.state().images[%s].faces[0].sg.action" % js(p0)) == "accepted"
+          and c.ev("__annotate.state().images[%s].faces[0].person_name" % js(p0)) == "Wanda Weakling")
+    saved(c)
+    check("suggest: restored answer saved", record(c, p0, "assisted")["faces"][0]["suggest"]["action"] == "accepted")
+    select_face(c, 0)    # undo cleared the selection
+    c.ev("document.getElementById('f-name').focus()")
+    c.type_into("#f-name", "Wanda W Edited")
+    saved(c)
+    check("suggest: editing the name field turns the answer into a typed one", record(c, p0, "assisted")["faces"][0]["suggest"] == {"action": "typed", "accepted_key": "", "accepted_source": "", "typed_name": "Wanda W Edited"})
+    c.type_into("#f-name", "")
+    saved(c)
+    check("suggest: clearing the name withdraws the answer", record(c, p0, "assisted")["faces"][0]["suggest"] is None)
+    c.click("#sug-list .sugrow:nth-child(1) button")   # leave the rubber-stamp answer in place for the admin checks
+    saved(c)
+
+    # ---------------------------------------------------------------- groups set: own list, own progress, same suggestions
+    check("groups: the set switch offers both sets", c.ev("!document.getElementById('set-switch').hidden") and c.ev("document.getElementById('set-switch').options.length") == 2)
+    set_select(c, "#set-switch", "groups")
+    c.wait("window.__annotate && window.__annotate.ready() && __annotate.set()==='groups'", 15, "groups set")
+    check("groups: list holds only the groups images, none is blind", c.ev("__annotate.entries().map(function(e){return e.id})") == groups and c.ev("__annotate.entries().every(function(e){return !e.blind})"))
+    check("groups: own progress text and marker", c.ev("document.getElementById('progress').textContent").startswith("Groups set: Assisted 0/2")
+          and "GROUPS SET" in c.ev("document.getElementById('info').textContent") and c.ev("__annotate.mode()") == "assisted")
+    select_face(c, 0)
+    st = sug_state(c)
+    check("groups: suggestions shown for a groups image", not st["hidden"] and len(st["rows"]) == 3)
+    c.click("#sug-list .sugrow:nth-child(2) button")
+    c.ev("document.activeElement.blur()")
+    c.key("1"); c.key("a"); c.key("2"); c.key("a"); c.key("d")
+    saved(c)
+    rec = record(c, g0, "assisted")
+    check("groups: image done with an accepted suggestion", rec["image_decision"] == "done" and rec["faces"][0]["suggest"]["accepted_key"] == "rosa cand", json.dumps(rec)[:300])
+    check("groups: progress counts the groups image", c.ev("document.getElementById('progress').textContent").startswith("Groups set: Assisted 1/2"))
+    open_annotate(c, base, "#set=pilot")
+    check("groups: pilot progress untouched by the groups image", c.ev("__annotate.set()") == "pilot" and "Assisted 2/4" in c.ev("document.getElementById('progress').textContent"), c.ev("document.getElementById('progress').textContent"))
+    diag = [x for x in c.diag() if x.startswith("csp")]
+    check("suggest: no CSP violations", diag == [], str(diag))
+    check("suggest: no script from any name ran", c.ev("window.__xss") is None)
+    return {"csp_violations": len(diag)}
