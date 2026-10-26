@@ -6,9 +6,10 @@ from typing import Optional
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from fastapi.routing import APIRoute
 from starlette.staticfiles import StaticFiles
 
-from review_server import db, errors, routes_admin, routes_auth, routes_data, security
+from review_server import db, errors, routes_admin, routes_annotate, routes_auth, routes_data, security
 from review_server.config import Settings
 from review_server.middleware import Guard
 
@@ -18,6 +19,16 @@ FALLBACK_HTML = """<!doctype html>
 <body><p><strong>Private museum collection - do not share outside the team.</strong></p>
 <h1>Museum photo review</h1><p>The server is running, but the web interface is not installed.</p></body></html>
 """
+
+
+def _add_head(routes):
+    """HEAD for every GET route (monitors, curl -I): same handler and auth; the server drops the body.
+    Included routers are wrapped in newer FastAPI versions, so recurse into original_router."""
+    for r in routes:
+        if hasattr(r, "original_router"):
+            _add_head(r.original_router.routes)
+        elif isinstance(r, APIRoute) and "GET" in r.methods:
+            r.methods.add("HEAD")
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
@@ -36,6 +47,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(routes_auth.router)
     app.include_router(routes_data.router)
     app.include_router(routes_admin.router)
+    app.include_router(routes_annotate.router)
+    app.include_router(routes_annotate.admin_router)
     errors.install(app)
 
     static = settings.static_dir
@@ -45,6 +58,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         @app.get("/", include_in_schema=False)
         def fallback():
             return HTMLResponse(FALLBACK_HTML)
+    _add_head(app.routes)
     app.add_middleware(Guard, settings=settings)
     return app
 

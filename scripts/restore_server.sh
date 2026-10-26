@@ -23,7 +23,9 @@ PY="${PYTHON:-python3}"
 command -v "$PY" >/dev/null 2>&1 || PY=python
 
 umask 077
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/review-restore.XXXXXX")"
+# Stage inside the data directory (same volume as the destination, so the final step is a rename), never in $TMPDIR:
+# in the compose stack /tmp is a 64 MB tmpfs. Needs free space on the data volume of about the size of the archive contents.
+STAGE="$(mktemp -d "$DATA_DIR/.restore-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 # Reject archives with absolute paths or parent-directory components.
 if tar -tzf "$ARCHIVE" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
@@ -63,11 +65,11 @@ ASIDE="$DATA_DIR/pre-restore-$TS"
 mkdir -p "$ASIDE"
 shopt -s nullglob dotglob
 for f in "$DATA_DIR"/*; do
-  case "$f" in "$DATA_DIR"/pre-restore-*) continue ;; esac
+  case "$f" in "$DATA_DIR"/pre-restore-*|"$STAGE") continue ;; esac
   mv -- "$f" "$ASIDE/"
 done
-cp -p "$STAGE/db/$DBNAME" "$DATA_DIR/$DBNAME"
-mkdir -p "$DATA_DIR/media"
-cp -pR "$STAGE/media/." "$DATA_DIR/media/"
+mv -- "$STAGE/db/$DBNAME" "$DATA_DIR/$DBNAME"
+mkdir -p "$STAGE/media"   # an archive of a server with no media has an empty (or missing) media directory
+mv -- "$STAGE/media" "$DATA_DIR/media"
 echo "restored. Previous data kept in $ASIDE (delete it once you are satisfied)."
 echo "Start the app again: docker compose start app"

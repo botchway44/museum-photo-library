@@ -59,7 +59,7 @@ class TestWebEndToEnd(unittest.TestCase):
         cls.zip = t / "pkg2.zip"
         zip_dir(pkg2, cls.zip)
         cls.env = dict(os.environ, REVIEW_INSECURE_COOKIES="1", REVIEW_SECRET_KEY="k" * 40, REVIEW_DATA_DIR=str(cls.data), REVIEW_ENV="dev")
-        cls.pw = dict(admin="Admin-password-123", r1="Initial-pass-1234", r2="Second-initial-1234")
+        cls.pw = dict(admin="Violet-tractor-lantern-9", r1="Initial-pass-1234", r2="Second-initial-1234")
 
         def cli(*args, **env):
             r = subprocess.run([sys.executable, "-m", "review_server", "--data-dir", str(cls.data)] + list(args), cwd=ROOT,

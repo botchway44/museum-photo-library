@@ -19,7 +19,11 @@ Writes (all under the ignored `var/` folder):
 
 The build only reads the museum image folder. It is deterministic: the same inputs and seed give the same `data.json` and the same `package_id`. Do not rebuild with different data or seed between sending the package and merging, because item ids (`pair_id` etc.) change with the data; `package_id` is stored in every exported row and merge warns if it sees more than one.
 
-Current build (seed 0, 2140 photos): zip 82 MB, folder 91 MB (target < 200 MB). Sizes are tuned with `--thumb-max`, `--browse-thumb-max`, `--thumb-quality`.
+Current build (seed 0, 2140 photos, package 16198dfed2c9, built 2026-10-26): zip 99.7 MB, folder 108.3 MB (target < 200 MB); 2140 thumbnails, 643 face crops, plus the face-labelling section (80 display images, about 17 MB). Sizes are tuned with `--thumb-max`, `--browse-thumb-max`, `--thumb-quality`.
+
+Options added for the hosted server (task W5a): `--annotate/--no-annotate` (default: include `annotate/annotate.json` and `annotate/images/` when every image of `data/private/pilot_v1_frozen.csv` is in the manifest and has a display copy in `var/outputs/annotate/images/`, which `scripts/build_annotation_page.py` writes), `--pilot`, `--blind-file`, `--annotate-images`, `--policy`, `--leads`, `--exclude-images` (default `data/private/blind_subset.csv`). The annotate section holds model boxes of the blind subset, so it is NOT in `data.js`/`index.html`, but it is in the zip: the zip built with it is for the server; for the offline fallback build with `--no-annotate`. **The 20 blind-subset images are left out of the pair, name, same-photograph and same-name tasks** (they would show model crops/boxes before the blind pass); they remain in Browse, where the server hides their boxes until the reviewer finishes them blind.
+
+Name leads: the label task now also covers photos in albums whose file names give a lead (album captions with four or more name tokens become 'group' captions, as in `people.py`), and every task shows "Album folder: <name>" next to a face/photo that comes from an album. Pair, name and alias items are built from the regenerated `people_leads.csv` / `face_suggestions.csv` / `person_alias_suggestions.csv` (album leads included).
 
 ### What is in each task (current build) and reviewer workload
 
@@ -28,12 +32,13 @@ Minutes assume one reviewer does every item at about 4 s each. Reviewers need no
 | tab | items | doubly reviewed (shown to all) | minutes at 4 s |
 |---|---|---|---|
 | Same person? (pairs) | 500 | 125 | 33 |
-| Is the name right? | 321 | 80 | 21 |
-| Same photograph? | 337 | 84 | 22 (these show two large photos; real time is probably longer) |
-| Same name? | 13 | 3 | 1 |
+| Is the name right? | 365 (312 identified + 53 album leads) | 91 | 24 |
+| Same photograph? | 326 | 82 | 22 (these show two large photos; real time is probably longer) |
+| Same name? | 16 | 4 | 1 |
+| Face labelling (hosted app only) | 80 images (20 blind first), 243 model boxes | - | not on the 4 s scale: assumption of 1 to 2 minutes per image gives roughly 80 to 160 minutes for the whole pilot; time the first five images and adjust |
 | Browse and comment | optional | - | - |
 
-Whole package for one reviewer: about 77 minutes at 4 s per decision, so plan 2 to 3 sessions of 30 minutes. With three reviewers who each do about 40% of the queue, every doubly-reviewed item still gets answered by everybody, which is what makes agreement measurable.
+Whole review package for one reviewer (four tasks): about 80 minutes at 4 s per decision, so plan 2 to 3 sessions of 30 minutes; face labelling is in addition. With three reviewers who each do about 40% of the queue, every doubly-reviewed item still gets answered by everybody, which is what makes agreement measurable.
 
 Pair mix (500 pairs): 300 suggestions for unidentified photos (240 top suggestions, 60 at ranks 2-3), 100 suggestions for identified photos (70 top, 30 at ranks 2-3), and 100 control pairs (20%): 50 random pairs with cosine <= 0.10 and 50 pairs of faces whose file names give different people. Suggestions are sampled evenly over score bands (<0.20, 0.20-0.25, 0.25-0.30, 0.30-0.40, >=0.40) so each band has a usable count. Faces narrower than 40 px are never shown. No pair is ever two faces of the same photo or of the same exclusion group (near-duplicates, same-photograph pairs, shared file-name stem).
 

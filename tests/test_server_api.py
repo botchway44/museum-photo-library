@@ -29,6 +29,14 @@ MATRIX = [
     ("GET", "/api/browse/images", None, False),
     ("GET", "/api/browse/images/{image_id}", None, False),
     ("GET", "/media/{kind}/{key}", None, False),
+    ("GET", "/api/annotate/images", None, False),
+    ("GET", "/api/annotate/images/{image_id}", None, False),
+    ("PUT", "/api/annotate/images/{image_id}", {"mode": "assisted", "faces": []}, False),
+    ("POST", "/api/annotate/images/{image_id}/unlock", {}, False),
+    ("GET", "/api/annotate/policy", None, False),
+    ("GET", "/api/admin/annotate/progress", None, True),
+    ("GET", "/api/admin/annotate/export.csv", None, True),
+    ("GET", "/api/admin/annotate/export-combined.csv", None, True),
     ("GET", "/api/admin/users", None, True),
     ("POST", "/api/admin/users", {"username": "newperson"}, True),
     ("POST", "/api/admin/users/{user_id}/reset-password", {}, True),
@@ -82,7 +90,8 @@ class TestAuthzMatrix(ServerCase):
     def test_admin_routes_work_for_admin(self):
         adm = self.client_for("admin1")
         for m, p, body, admin in MATRIX:
-            if admin and p != "/api/admin/package" and "disable" not in p and "reset" not in p and p != "/api/admin/users":
+            # (the annotate exports need a package with an annotate section and query parameters: covered in test_server_annotate.py)
+            if admin and p != "/api/admin/package" and "disable" not in p and "reset" not in p and p != "/api/admin/users" and "annotate/export" not in p:
                 self.assertEqual(self.req(adm, m, p, body, adm.h).status_code, 200, (m, p))
 
     def test_state_changing_routes_need_csrf(self):

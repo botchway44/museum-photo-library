@@ -213,6 +213,8 @@
       var fig = el('figure');
       var img = el('img', { src: 'crops/' + f + '.jpg', alt: 'face ' + (k + 1) });
       fig.append(img, el('figcaption', 0, k === 0 ? 'Face 1' : 'Face 2'));
+      var alb = k === 0 ? it.aa : it.ab;
+      if (alb) fig.append(el('div', { class: 'tag album' }, 'Album folder: ' + alb));
       pr.append(fig);
     });
     root.append(pr);
@@ -248,6 +250,7 @@
     if (it.unc) nm.append(el('span', { class: 'tag' }, '  (the file name itself was marked uncertain)'));
     if (it.kind !== 'single') nm.append(el('span', { class: 'tag' }, '  (looks like a caption for several people or a surname only)'));
     root.append(nm);
+    if (it.album) root.append(el('div', { class: 'tag album' }, 'Album folder: ' + it.album));
     var cn = el('input', { id: 'corrected', type: 'text', placeholder: 'If wrong: type the right name here (optional)' });
     cn.value = rec ? rec.corrected_name : '';
     root.append(el('label', { class: 'lbl' }, 'Corrected name (only if the name is wrong)'), cn);
@@ -284,9 +287,10 @@
     ], function () { return { ref_a: it.a, ref_b: it.b, extra: it.src }; }));
     root.append(noteBox('dup', it), currentTag('dup', it));
     var ph = el('div', { class: 'photos big' });
-    [it.a, it.b].forEach(function (id) {
-      var c = el('div', { class: 'ph' });
+    [[it.a, it.aa], [it.b, it.ab]].forEach(function (p2) {
+      var id = p2[0], c = el('div', { class: 'ph' });
       c.append(photo(id, null, { all: true }));
+      if (p2[1]) c.append(el('div', { class: 'tag album' }, 'Album folder: ' + p2[1]));
       var im = IMG[id]; c.append(el('div', { class: 'tag' }, im ? im.w + ' x ' + im.h + ' px' : ''));
       ph.append(c);
     });
@@ -307,11 +311,11 @@
     ], function () { return { ref_a: it.a, ref_b: it.b }; }));
     root.append(noteBox('alias', it), currentTag('alias', it));
     var cols = el('div', { class: 'cols' });
-    [[it.na, it.ia], [it.nb, it.ib]].forEach(function (c) {
+    [[it.na, it.ia, it.aa || []], [it.nb, it.ib, it.ab || []]].forEach(function (c) {
       var col = el('div', { class: 'col' });
       col.append(el('h3', 0, c[0]));
       if (!c[1].length) col.append(el('div', { class: 'tag' }, 'No photos found.'));
-      c[1].forEach(function (id) { var p = el('div', { class: 'ph' }); p.append(photo(id, null, { all: true })); col.append(p); });
+      c[1].forEach(function (id, n) { var p = el('div', { class: 'ph' }); p.append(photo(id, null, { all: true })); if (c[2][n]) p.append(el('div', { class: 'tag album' }, 'Album folder: ' + c[2][n])); col.append(p); });
       cols.append(col);
     });
     root.append(cols, navRow('alias'));
@@ -337,7 +341,7 @@
     var im = IMG[browseId];
     root.append(btn('< back to all photos', 'btn-browseback', 'ghost', function () { browseId = null; renderTab(); }));
     if (!im) { root.append(el('p', 0, 'Photo not found.')); return; }
-    root.append(el('h3', 0, im.file), el('div', { class: 'tag' }, 'category: ' + im.cat + (im.lead ? ' | file name says (provisional): ' + im.lead : '')));
+    root.append(el('h3', 0, im.file), el('div', { class: 'tag' }, 'category: ' + im.cat + (im.album ? ' | album folder: ' + im.album : '') + (im.lead ? ' | file name says (provisional): ' + im.lead : '')));
     var box = el('div', { class: 'single' });
     box.append(photo(im.id, null, { all: true }));
     root.append(box);

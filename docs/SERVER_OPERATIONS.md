@@ -4,7 +4,7 @@ All commands run on the server in `museum/deploy/` unless noted. Replace `docker
 
 ## Backups
 
-`scripts/backup_server.sh` makes one `review-backup-<UTC timestamp>.tar.gz` per run: an SQLite online backup of the database (taken with SQLite's backup API through python, so it is consistent while the app is running; the live file is never copied), a copy of the media folder, and a SHA-256 manifest. It checks the backup copy with `PRAGMA integrity_check`, writes files with mode 600 and keeps the newest N archives (default 14, `--keep N` or `BACKUP_KEEP`). The script is inside the app image and writes to the `review_backups` volume (`/backups`).
+`scripts/backup_server.sh` makes one `review-backup-<UTC timestamp>.tar.gz` per run: an SQLite online backup of the database (taken with SQLite's backup API through python, so it is consistent while the app is running; the live file is never copied), a copy of the media folder, and a SHA-256 manifest. It checks the backup copy with `PRAGMA integrity_check`, writes files with mode 600 and keeps the newest N archives (default 14, `--keep N` or `BACKUP_KEEP`). It stages in a hidden directory on the backup volume (needs free space of about the media size plus the archive), not in `/tmp`, which is a 64 MB tmpfs in the container. The script is inside the app image and writes to the `review_backups` volume (`/backups`).
 
 Run once:
 ```
@@ -87,6 +87,20 @@ Disabling a user (web admin page: Disable) revokes their sessions at once and ke
 ```
 See `docs/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names and typed corrections: store them under `data/private/` or `var/` only. Exporting is recorded in the audit log.
 
+## Retention, purging and removing a person
+
+What is stored about people: username, display name, password hash, sign-in times, sessions, sign-in attempts (address of failures; successes keep only a keyed hash of the address), the audit log (actor names, addresses), and their decisions and comments. Typed usernames that do not match an account are never stored as typed (people paste passwords there): the log keeps a hash prefix and the length.
+
+Purge operational data regularly (daily or weekly cron; safe to run any time, it never touches decisions or comments):
+```
+docker compose exec app python -m review_server purge --audit-days 365 --sessions     # add --dry-run to preview
+```
+This deletes expired and idle sessions, failed sign-in attempts older than a day, remembered successful sign-in addresses older than `REVIEW_TRUSTED_IP_DAYS` (30), and audit rows older than `--audit-days` (default `REVIEW_AUDIT_RETENTION_DAYS`, 365).
+
+Leaving team members: choose between
+- Disable (web admin page): sessions end, sign-in is refused, the name stays in exports and the audit log. Use while the person's work is still being analysed.
+- Remove: `docker compose exec -it app python -m review_server delete-user <name>` (or `--yes`). The account is anonymised, not erased: decisions and comments are kept (so agreement statistics stay valid) but the username becomes `deleted-<id>` everywhere, including exports and audit actor fields; the display name, sessions, sign-in attempts and the audit addresses of that person are removed, the password is made unusable, and an audit entry `user_deleted` (id and label only) is recorded. The command refuses to remove the last active admin. Backups taken earlier still contain the old name until they are rotated out; delete them if the person asks for full removal. If decisions themselves must also go, that is a manual database operation and should be agreed with the museum first.
+
 ## Monitoring
 
 - Uptime: a free external monitor (UptimeRobot, Healthchecks.io, or your provider's) hitting `https://<DOMAIN>/healthz` every 5 minutes with email alerts. `/healthz` returns only `{"ok":true}`.
@@ -96,7 +110,7 @@ See `docs/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names a
 
 ## Log retention
 
-Container logs rotate at 5 x 10 MB per service (set in `docker-compose.yml`); older lines are discarded automatically. Caddy access logs contain IP addresses, paths and status codes but no cookies or request bodies. The audit log in the database (logins, failures, admin actions, exports) is kept for the life of the project and deleted with it. Change retention by editing `max-size`/`max-file`, then `docker compose up -d`.
+Container logs rotate at 5 x 10 MB per service (set in `docker-compose.yml`); older lines are discarded automatically. Caddy access logs contain IP addresses, paths and status codes but no cookies or request bodies. The audit log in the database (logins, failures, admin actions, exports) is kept for `REVIEW_AUDIT_RETENTION_DAYS` (365) when you run `purge`, otherwise for the life of the project, and is deleted with it. Repeated lockouts and anonymous failures are throttled so one address cannot fill it (one `login_locked` row per account per 5 minutes; at most 30 `login_failed` rows per address per 10 minutes). Change retention by editing `max-size`/`max-file`, then `docker compose up -d`.
 
 ## Updates
 

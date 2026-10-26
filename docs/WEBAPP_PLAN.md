@@ -7,11 +7,11 @@ This supersedes the offline-zip workflow for the museum team; the offline packag
 ## Architecture
 
 - `review_server/` — FastAPI app, SQLite (WAL) via stdlib `sqlite3` and a thin repository layer, argon2 password hashing (`argon2-cffi`), opaque server-side sessions. One process, one volume. Install extra: `pip install -e ".[web]"`.
-- Frontend — the existing review UI (`cv_experiments/js/reviewlogic.js`, `review_app.js`, `review_template.html`) reused, with the storage layer replaced by an API client, plus a login page and an admin page. Static files served by the same FastAPI app. No build step, no CDN, no third-party scripts.
+- Frontend — the existing review UI (`cv_experiments/js/reviewlogic.js`, `review_app.js`, `review_template.html`) reused, with the storage layer replaced by an API client, plus a login page and an admin page, and the face-labelling page `annotate.html` (the local annotation tool's box maths `cv_experiments/js/annmath.js` copied verbatim to `static/js/annmath.js`, drift-tested). Static files served by the same FastAPI app. No build step, no CDN, no third-party scripts.
 - Electron shell (`desktop/`) — a locked-down window that loads the hosted app URL. It adds no features of its own in v1.
 - Deploy — Docker + Caddy (automatic HTTPS) on one VPS; documented, **not performed by us** (needs the user's cloud account, cost approval and domain).
 
-What is uploaded: review thumbnails (<= 800 px) and 160 px face crops from the review package, plus the item data. **Original scans are never uploaded.** Media is served only to authenticated users, never at guessable public URLs, with `Cache-Control: private, no-store`-class headers.
+What is uploaded: review thumbnails (<= 800 px) and 160 px face crops from the review package, plus the item data, and (task W5a, face labelling) the <= 1600 px display copies of the 80 pilot images with their model boxes. **Original scans are never uploaded.** Media is served only to authenticated users, never at guessable public URLs, with `Cache-Control: private, no-store`-class headers.
 
 ## Security requirements (reviewed by Opus before release)
 
@@ -32,10 +32,15 @@ What is uploaded: review thumbnails (<= 800 px) and 160 px face crops from the r
 `login_attempts(id, username, ip, at, ok)`
 `packages(id, package_id, imported_at, imported_by, item_counts_json)` — one active package; items are immutable per package.
 `items(package_id, task, item_id, payload_json)` — payload is the existing item objects from `data.json` (pairs, labels, dups, aliases; images metadata).
-`media(id, package_id, kind, key, path, content_type)` — kind thumb|crop; `key` is the image id/crop id used by the payload.
+`media(id, package_id, kind, key, path, content_type)` — kind thumb|crop|display; `key` is the image id/crop id used by the payload (display = the <= 1600 px face-labelling copy).
 `decisions(user_id, package_id, task, item_id, decision, note, details_used, face_id, corrected_name, client_ts, updated_at)` primary key (user, package, task, item) — latest record.
 `decision_log(id, user_id, package_id, task, item_id, decision, note, details_used, face_id, corrected_name, client_ts, at, action)` append-only history including undo.
 `audit_log(id, at, actor, action, detail_json, ip)`.
+
+Face labelling (migration v2; details in `docs/SERVER_API_NOTES.md`):
+`annotate_meta(package_id, page_id, policy_text, policy_sha256, policy_line, policy_html, detections_fingerprint, blind_fingerprint, names_json)`; `annotate_images(package_id, image_id, position, blind, meta_json, model_json)` — `model_json` (model boxes in ORIGINAL EXIF-oriented pixels) is read only through `annotate_store`'s blind rule;
+`annotations(user_id, package_id, image_id, mode blind|assisted, image_decision, skip_reason, updated_at)` + `annotation_faces(…, idx, face_id, source, model_face_id, status, x, y, w, h, person_name, certainty, evidence, edited)` — the per-user, per-mode state, latest version;
+`annotate_unlocks(user_id, package_id, image_id, at)` — the user may see model boxes of a blind image and the blind pass is frozen; `annotation_log(…, action save|unlock, state_json, at)` — append-only (triggers refuse UPDATE/DELETE).
 
 ## HTTP API v1 (JSON; all under `/api`; all except login/health require a session)
 
@@ -55,7 +60,14 @@ What is uploaded: review thumbnails (<= 800 px) and 160 px face crops from the r
 | GET | `/api/comments` / PUT `/api/comments/{image_id}` | free-text comment and flag per photo (the Browse tab) |
 | GET | `/media/{kind}/{key}` | thumb or crop bytes; session required; 404 for unknown keys |
 | GET | `/api/browse/images` | list/search of photos for the Browse tab (names/filenames as in the package) |
-| Admin | `GET/POST /api/admin/users`, `POST /api/admin/users/{id}/reset-password`, `POST /api/admin/users/{id}/disable`, `GET /api/admin/progress`, `GET /api/admin/agreement`, `GET /api/admin/export.csv`, `POST /api/admin/package` | role admin only; export columns identical to the offline page's export CSV so `scripts/merge_reviews.py` consumes it unchanged; the package import accepts the zip/folder from `build_review_package.py` and refuses to replace a package that already has decisions unless `?force=1`. |
+| GET | `/api/annotate/images` | face labelling: this user's image list, blind-subset images first, with per-mode status, `unlocked`, progress, name suggestions, policy line + sha256. Never contains boxes |
+| GET | `/api/annotate/images/{id}?mode=blind\|assisted` | one image: display info + scale factors, this user's saved record for that mode (and the frozen blind record). `faces` (model boxes, original px) only for `mode=assisted` AND (image not blind OR this user unlocked it); otherwise 403 `blind_locked` with no box data |
+| PUT | `/api/annotate/images/{id}` | save the image's FULL state `{mode, base_updated_at, image_decision, skip_reason, faces[]}`; CSRF; strict validation; server recomputes `edited`/reviewer and stamps a strictly increasing `updated_at`; **409** `{error:{code:'conflict'}, current:<newer record or null>}` when `base_updated_at` is stale (identical content is accepted as a retry); 409 `blind_frozen`; 403 `blind_locked` |
+| POST | `/api/annotate/images/{id}/unlock` | CSRF; allowed only when this user's BLIND record is `done` (skip does not count); creates the unlock row, freezes the blind pass. Undo is client-side (50 steps), the restored state is saved like any edit |
+| GET | `/api/annotate/policy` | the policy page rendered at import from the package's policy text (escaped HTML, no script), signed-in users only |
+| GET | `/media/display/{image_id}` | display copy (<= 1600 px) of a pilot image, signed-in users only, same private cache rules as thumbs |
+| Admin | `GET /api/admin/annotate/progress`, `GET /api/admin/annotate/export.csv?user=&mode=blind\|assisted`, `GET /api/admin/annotate/export-combined.csv` | per-user progress; the exact CSV the local annotation tool exports (header lines `# annotation_csv_version/mode/page_id/box_set_sha256/policy_sha256/reviewer/exported_at`, same 17 columns) so `scripts/score_annotations.py` runs on it unchanged; combined file = all users and both modes (`# kind=combined`, extra last column `mode`; not for the scorer) |
+| Admin | `GET/POST /api/admin/users`, `POST /api/admin/users/{id}/reset-password`, `POST /api/admin/users/{id}/disable`, `GET /api/admin/progress`, `GET /api/admin/agreement`, `GET /api/admin/export.csv`, `POST /api/admin/package` | role admin only; export columns identical to the offline page's export CSV so `scripts/merge_reviews.py` consumes it unchanged; the package import accepts the zip/folder from `build_review_package.py` (including its `annotate/annotate.json` + `annotate/images/*.jpg`, strictly validated, see `docs/SERVER_API_NOTES.md`) and refuses to replace a package that already has decisions unless `?force=1`. |
 
 Errors: JSON `{error:{code,message}}`; never stack traces or filesystem paths. Decision values per task: same_person: same|different|cant_tell|skip; label: correct|wrong|unsure (+corrected_name, face_id); dups: same_exposure|different_exposure_same_sitting|different_photo|unsure; aliases: same|different|unsure — take the exact sets from `cv_experiments/js/reviewlogic.js`.
 
@@ -69,7 +81,8 @@ Errors: JSON `{error:{code,message}}`; never stack traces or filesystem paths. D
 | W4 | Electron shell `desktop/` (contextIsolation, sandbox, navigation lock, server-URL setting, electron-builder config for macOS and Windows), tests, packaging verified on this Mac | Sonnet builder |
 | W5 | Security and correctness review: auth, CSRF, authz matrix, headers, path/SQL injection, session handling, rate limiting, media access, export parity with merge_reviews.py | Opus reviewer |
 | W6 | Fix findings; re-review; user deploys | Sonnet + Opus |
+| W5a | Face labelling (annotation) as a fifth task: server tables/endpoints, blind-mode enforcement, package annotate section, `annotate.html`, admin progress and exports, tests (incl. real-server headless Chrome and the unchanged scorer on the exports) | Sonnet builder |
 
 ## Not in scope now
 
-SSO, password self-service by email, per-museum branding, real-time collaboration, uploading original scans, mobile app. Annotation of faces (the face-box tool) stays a separate local tool until the review app is deployed and tested.
+SSO, password self-service by email, per-museum branding, real-time collaboration, uploading original scans, mobile app. Face labelling is now part of the web app (W5a); the local annotation tool (`scripts/build_annotation_page.py`) stays as the offline fallback and as the reference for the CSV format and the box maths.

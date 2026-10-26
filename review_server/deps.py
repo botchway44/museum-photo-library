@@ -98,7 +98,7 @@ def body(model, ctx=reviewer):
         try:
             data = json.loads(raw.decode("utf-8")) if raw else {}
             return model.model_validate(data)
-        except (ValueError, UnicodeDecodeError) as e:
+        except (ValueError, UnicodeDecodeError, RecursionError) as e:  # RecursionError: deeply nested JSON
             if isinstance(e, ValidationError):
                 fields = [{"loc": [str(x) for x in err.get("loc", ())][-3:], "type": str(err.get("type", ""))} for err in e.errors()][:10]
                 raise ApiError(422, fields=fields)

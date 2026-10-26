@@ -40,7 +40,10 @@ MEDIA="${REVIEW_MEDIA_DIR:-$DATA_DIR/media}"
 umask 077
 mkdir -p "$OUT_DIR"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/review-backup.XXXXXX")"
+# Stage on the backup volume, never in $TMPDIR: in the compose stack /tmp is a 64 MB tmpfs and the media is larger than that.
+# (Needs free space on the backup volume of about the media size plus the archive.)
+find "$OUT_DIR" -maxdepth 1 -name '.review-backup.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null || true  # stale from a killed run
+STAGE="$(mktemp -d "$OUT_DIR/.review-backup.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/db" "$STAGE/media"
 

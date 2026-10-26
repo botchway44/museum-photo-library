@@ -11,7 +11,9 @@ services:
     env_file: .env
     environment:
       REVIEW_DATA_DIR: /data
-      REVIEW_FORWARDED_ALLOW_IPS: "*"   # safe: only Caddy can reach the app (internal network)
+      # Trust X-Forwarded-For only from Caddy's fixed address on the internal network (see `networks:` below). Not "*":
+      # a wildcard would let any other container on that network (or a future change) spoof client addresses.
+      REVIEW_FORWARDED_ALLOW_IPS: "10.77.88.10"
     expose:
       - "8000"            # internal network only: no `ports:` on purpose
     volumes:
@@ -53,7 +55,10 @@ services:
     cap_add: [NET_BIND_SERVICE]
     security_opt:
       - no-new-privileges:true
-    networks: [internal, public]
+    networks:
+      internal:
+        ipv4_address: 10.77.88.10   # must equal REVIEW_FORWARDED_ALLOW_IPS on the app
+      public: {}
     mem_limit: 256m
     cpus: 0.5
     logging:
@@ -63,6 +68,9 @@ services:
 networks:
   internal:
     internal: true        # app cannot reach the internet and is not reachable from it
+    ipam:
+      config:
+        - subnet: 10.77.88.0/24   # change both this and the two addresses above together if it collides with your network
   public: {}
 
 volumes:

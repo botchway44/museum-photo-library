@@ -7,6 +7,10 @@ REVIEW_INSECURE_COOKIES=1  dev only: drop the Secure cookie flag (plain http://l
 REVIEW_ALLOWED_ORIGINS comma list of extra allowed Origin values (same-origin is always allowed)
 REVIEW_MAX_PACKAGE_MB  upload limit for the package import route (default 600)
 REVIEW_MEDIA_MAX_AGE_S browser cache lifetime for photos, seconds (default 3600; 0 = no-store)
+REVIEW_ARGON2_TIME_COST / REVIEW_ARGON2_MEMORY_KIB / REVIEW_ARGON2_PARALLELISM   argon2id cost (default 3 / 47104 / 1)
+REVIEW_ARGON2_CONCURRENCY  argon2 runs allowed at once in the whole process (default 2; memory = this x memory_kib)
+REVIEW_TRUSTED_IP_DAYS     an address that logged in as a user within this many days is not locked out by other people's guesses (30)
+REVIEW_AUDIT_RETENTION_DAYS  `purge` deletes audit rows older than this (default 365)
 """
 from __future__ import annotations
 
@@ -45,10 +49,21 @@ class Settings:
     lockout_base_s: int = 30
     max_lockout_s: int = 15 * 60
     min_password_len: int = 12
-    # argon2id cost (defaults are argon2-cffi's RFC 9106 low-memory profile); tests lower them
+    # argon2id cost. Default: m=46 MiB (47104 KiB), t=3, p=1. OWASP's minimum equivalents are (m=46 MiB, t=1, p=1) or
+    # (m=19 MiB, t=2, p=1); this is above both. p=1 because the target is a 1 vCPU VPS (extra lanes only add contention).
+    # Memory per hash is m, and `argon2_concurrency` hashes may run at once, so peak argon2 memory is about 2 x 46 MiB.
+    # Tests lower them.
     argon2_time_cost: int = 3
-    argon2_memory_kib: int = 65536
-    argon2_parallelism: int = 4
+    argon2_memory_kib: int = 47104
+    argon2_parallelism: int = 1
+    argon2_concurrency: int = 2
+    argon2_queue_timeout_s: float = 2.0      # wait for an argon2 slot at most this long, then 503 + Retry-After
+    login_ip_concurrency: int = 3            # simultaneous login evaluations per client address, then 429
+    trusted_ip_days: int = 30
+    audit_retention_days: int = 365
+    audit_throttle_s: int = 300              # one login_locked audit row per account per this many seconds
+    audit_fail_per_ip: int = 30              # login_failed audit rows one address can cause per audit_fail_window_s
+    audit_fail_window_s: int = 600
     clock: Callable[[], float] = field(default=time.time, repr=False)
 
     @property
@@ -66,6 +81,10 @@ class Settings:
             raise ConfigError("insecure cookies are not allowed in prod")
         if self.prod and len(self.secret_key) < 32:
             raise ConfigError("REVIEW_SECRET_KEY (>= 32 characters) is required in prod")
+        if self.prod and (self.argon2_memory_kib < 19456 or self.argon2_time_cost < 2 or self.argon2_parallelism < 1):
+            raise ConfigError("argon2 settings are below the OWASP minimum (m>=19 MiB, t>=2, p>=1)")
+        if self.argon2_concurrency < 1 or self.login_ip_concurrency < 1:
+            raise ConfigError("argon2_concurrency and login_ip_concurrency must be >= 1")
         if not self.secret_key:
             self.secret_key = secrets.token_urlsafe(48)  # dev: ephemeral, sessions die with the process
         self.data_dir = Path(self.data_dir)
@@ -85,6 +104,11 @@ class Settings:
             s.max_package_bytes = int(float(e["REVIEW_MAX_PACKAGE_MB"]) * 1024 * 1024)
         if e.get("REVIEW_MEDIA_MAX_AGE_S"):
             s.media_max_age_s = max(0, int(e["REVIEW_MEDIA_MAX_AGE_S"]))
+        for env_name, attr, cast in (("REVIEW_ARGON2_TIME_COST", "argon2_time_cost", int), ("REVIEW_ARGON2_MEMORY_KIB", "argon2_memory_kib", int),
+                                     ("REVIEW_ARGON2_PARALLELISM", "argon2_parallelism", int), ("REVIEW_ARGON2_CONCURRENCY", "argon2_concurrency", int),
+                                     ("REVIEW_TRUSTED_IP_DAYS", "trusted_ip_days", int), ("REVIEW_AUDIT_RETENTION_DAYS", "audit_retention_days", int)):
+            if e.get(env_name):
+                setattr(s, attr, cast(e[env_name]))
         for k, v in overrides.items():
             if v is not None:
                 setattr(s, k, v)

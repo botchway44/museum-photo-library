@@ -163,7 +163,16 @@
       putComment: function (imageId, body) { return request('PUT', '/api/comments/' + enc(imageId), { body: body }); },
       browse: function (params) { return request('GET', '/api/browse/images' + q(params)); },
       browseImage: function (id) { return request('GET', '/api/browse/images/' + enc(id)).then(function (j) { return j && j.image ? j.image : j; }); },
+      annotate: {
+        images: function () { return request('GET', '/api/annotate/images'); },
+        image: function (id, mode) { return request('GET', '/api/annotate/images/' + enc(id) + (mode ? '?mode=' + enc(mode) : '')); },
+        save: function (id, body) { return request('PUT', '/api/annotate/images/' + enc(id), { body: body }); },
+        unlock: function (id) { return request('POST', '/api/annotate/images/' + enc(id) + '/unlock', { body: {} }); }
+      },
       admin: {
+        annotateProgress: function () { return request('GET', '/api/admin/annotate/progress'); },
+        annotateExport: function (user, mode) { return request('GET', '/api/admin/annotate/export.csv' + q({ user: user, mode: mode }), { raw: true }).then(function (r) { return r.text(); }); },
+        annotateExportCombined: function () { return request('GET', '/api/admin/annotate/export-combined.csv', { raw: true }).then(function (r) { return r.text(); }); },
         users: function () { return request('GET', '/api/admin/users'); },
         createUser: function (body) { return request('POST', '/api/admin/users', { body: body }); },
         resetPassword: function (id, body) { return request('POST', '/api/admin/users/' + enc(id) + '/reset-password', { body: body || {} }); },

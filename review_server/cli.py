@@ -5,9 +5,10 @@ import argparse
 import getpass
 import os
 import sys
+import time
 from pathlib import Path
 
-from review_server import db, export, packages, repo, security
+from review_server import db, export, packages, repo, retention, security
 from review_server.config import ConfigError, Settings
 from review_server.errors import ApiError
 from review_server.routes_admin import create_user_checked
@@ -64,6 +65,15 @@ def main(argv=None):
     p = sub.add_parser("reset-password", help="generates a new password (printed once) unless --prompt or REVIEW_USER_PASSWORD")
     p.add_argument("username")
     p.add_argument("--prompt", action="store_true")
+    p = sub.add_parser("purge", help="delete expired sessions and old login attempts / audit rows (never decisions)")
+    p.add_argument("--audit-days", type=int, help="keep audit rows this many days (default: REVIEW_AUDIT_RETENTION_DAYS, 365)")
+    p.add_argument("--sessions", action="store_true", help="also delete expired / idle sessions")
+    p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("delete-user", help="anonymise a user: decisions are kept, the name becomes deleted-<id>, sessions are removed")
+    p.add_argument("username")
+    p.add_argument("--yes", action="store_true")
+    p = sub.add_parser("argon2-bench", help="time one password verification with the configured argon2 settings (run on the real server)")
+    p.add_argument("--runs", type=int, default=10)
     p = sub.add_parser("import-package")
     p.add_argument("source", help="package folder or zip from scripts/build_review_package.py")
     p.add_argument("--force", action="store_true")
@@ -104,6 +114,38 @@ def main(argv=None):
         print("password reset for '%s'; all sessions revoked; change required at next login" % u["username"])
         if generated:
             print("new password (shown once): " + pw)
+    elif args.cmd == "argon2-bench":
+        import statistics
+        h = security.Hasher(settings)
+        stored = h.hash("benchmark-password-1")
+        times = []
+        for _ in range(max(1, args.runs)):
+            t0 = time.perf_counter()
+            h.verify(stored, "benchmark-password-2")
+            times.append((time.perf_counter() - t0) * 1000)
+        print("argon2id t=%d m=%d KiB p=%d: median %.0f ms, max %.0f ms over %d runs (target 100-300 ms on the production machine)"
+              % (settings.argon2_time_cost, settings.argon2_memory_kib, settings.argon2_parallelism, statistics.median(times), max(times), len(times)))
+    elif args.cmd == "purge":
+        conn = _open(settings)
+        try:
+            counts = retention.purge(conn, settings, settings.clock(), args.audit_days, args.sessions, args.dry_run)
+        except ValueError as e:
+            raise SystemExit("error: %s" % e)
+        finally:
+            conn.close()
+        print("%s: %s" % ("would delete" if args.dry_run else "deleted", ", ".join("%s=%d" % kv for kv in sorted(counts.items()))))
+    elif args.cmd == "delete-user":
+        if not args.yes:
+            if not sys.stdin.isatty() or input("Type DELETE to anonymise '%s' (decisions are kept): " % args.username) != "DELETE":
+                raise SystemExit("aborted (use --yes to skip the prompt)")
+        conn = _open(settings)
+        try:
+            label = retention.anonymise_user(conn, settings, args.username)
+        except ValueError as e:
+            raise SystemExit("error: %s" % e)
+        finally:
+            conn.close()
+        print("user anonymised as '%s'; sessions removed; decisions kept" % label)
     elif args.cmd == "import-package":
         db.init_db(settings.data_dir)
         try:

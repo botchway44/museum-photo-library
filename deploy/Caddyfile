@@ -1,9 +1,8 @@
 {
 	email {$ACME_EMAIL}
-	servers {
-		# Keep client IPs: Caddy is the only thing that talks to the app.
-		trusted_proxies static private_ranges
-	}
+	# No `servers { trusted_proxies ... }` on purpose: Caddy then treats every client as untrusted, discards any
+	# X-Forwarded-For the client sent and sets it to the real peer address. The app trusts that header only from
+	# Caddy's fixed internal address (REVIEW_FORWARDED_ALLOW_IPS in docker-compose.yml).
 }
 
 {$SITE_ADDRESS} {
@@ -32,7 +31,9 @@
 		request_body {
 			max_size 1GB
 		}
-		reverse_proxy app:8000
+		reverse_proxy app:8000 {
+			header_down -Server
+		}
 	}
 
 	handle {

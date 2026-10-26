@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import Field, StrictBool
 
-from review_server import repo, tasks
+from review_server import annotate_store, repo, tasks
 from review_server.db import tx
 from review_server.deps import Auth, Model, body, get_conn, reviewer
 from review_server.errors import ApiError
@@ -45,8 +45,11 @@ def package_info(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
     if pkg is None:
         return {"package_id": None, "counts": {}, "params": {}}
     counts = repo.package_counts(conn, pkg["package_id"])
-    return {"package_id": pkg["package_id"], "built": pkg["built"], "seed": pkg["seed"],
-            "counts": {t: counts.get(t, 0) for t in tasks.TASKS + ("image",)}, "params": json.loads(pkg["params_json"])}
+    out = {t: counts.get(t, 0) for t in tasks.TASKS + ("image",)}
+    n_ann = conn.execute("SELECT COUNT(*) AS n FROM annotate_images WHERE package_id=?", (pkg["package_id"],)).fetchone()["n"]
+    if n_ann:
+        out["annotate"] = n_ann
+    return {"package_id": pkg["package_id"], "built": pkg["built"], "seed": pkg["seed"], "counts": out, "params": json.loads(pkg["params_json"])}
 
 
 @router.get("/api/tasks/{task}/queue")
@@ -232,10 +235,12 @@ def browse_images(q: str = Query("", max_length=100), cat: str = Query("", max_l
     rows = conn.execute("SELECT item_id, payload_json FROM items WHERE " + w +
                         " ORDER BY json_extract(payload_json,'$.file'), item_id LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
     items = []
+    hidden = annotate_store.locked_blind_ids(conn, auth.uid, pkg["package_id"])
     for r in rows:
         p = json.loads(r["payload_json"])
-        items.append({"id": r["item_id"], "file": p.get("file", ""), "cat": p.get("cat", ""), "lead": p.get("lead", ""),
-                      "w": p.get("w"), "h": p.get("h"), "n_faces": len(p.get("faces", []))})
+        locked = r["item_id"] in hidden  # blind subset: no model output (not even the number of boxes) before the user's blind pass
+        items.append({"id": r["item_id"], "file": p.get("file", ""), "cat": p.get("cat", ""), "lead": p.get("lead", ""), "album": p.get("album", ""),
+                      "w": p.get("w"), "h": p.get("h"), "n_faces": None if locked else len(p.get("faces", [])), "blind_locked": locked})
     return {"total": total, "offset": offset, "items": items}
 
 
@@ -245,14 +250,18 @@ def browse_image(image_id: str, conn=Depends(get_conn), auth: Auth = Depends(rev
     row = repo.get_item(conn, pkg["package_id"], "image", image_id[:100])
     if row is None:
         raise ApiError(404)
-    return {"image": json.loads(row["payload_json"])}
+    img = json.loads(row["payload_json"])
+    if row["item_id"] in annotate_store.locked_blind_ids(conn, auth.uid, pkg["package_id"]):
+        img["faces"] = []  # boxes, detector scores and per-face suggestions are model output
+        img["blind_locked"] = True
+    return {"image": img}
 
 
 # ---------------------------------------------------------------- media (id lookup only)
 
 @router.get("/media/{kind}/{key}")
 def media(request: Request, kind: str, key: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
-    if kind not in ("thumb", "crop") or not KEY_RE.match(key):
+    if kind not in ("thumb", "crop", "display") or not KEY_RE.match(key):
         raise ApiError(404)
     pkg = repo.active_package(conn)
     row = conn.execute("SELECT path, content_type FROM media WHERE package_id=? AND kind=? AND key=?",

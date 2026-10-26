@@ -22,6 +22,10 @@
   <div id="admin-content" class="hidden">
     <section aria-labelledby="h-users"><h2 id="h-users">Users and progress</h2>
       <div id="users" class="tablewrap"></div></section>
+    <section aria-labelledby="h-ann"><h2 id="h-ann">Face labelling progress</h2>
+      <div id="ann-progress" class="tablewrap"></div>
+      <p class="help">Each download is the same CSV the local annotation tool writes (header lines for mode, reviewer, policy hash and detections fingerprint), so scripts/score_annotations.py reads the assisted file together with the blind file unchanged.</p>
+      <button id="btn-ann-combined" type="button" class="b ghost">Download combined CSV (all users, both passes)</button></section>
     <section aria-labelledby="h-new"><h2 id="h-new">Create a user</h2>
       <form id="new-user" class="card-box" novalidate>
         <div class="field"><label for="nu-username">Username (3 to 32: letters, digits, dot, dash, underscore)</label><input id="nu-username" type="text" autocomplete="off" autocapitalize="none" required></div>

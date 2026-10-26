@@ -267,20 +267,59 @@ def build_pair_pool(face_ids, face_images, face_group, emb, face_width, face_cat
 
 # ---------------------------------------------------------------- other tasks
 
-def build_label_items(manifest_rows, faces_by_image, dbl_frac=0.25, seed=0):
-    """One item per identified photo with a filename name."""
+def build_label_items(manifest_rows, faces_by_image, dbl_frac=0.25, seed=0, exclude=()):
+    """One item per photo with a filename name: identified photos and album photos whose file name gave a lead.
+    Album leads are normalised like build_people_leads does (long first-name lists become 'group' captions) and carry the
+    album folder name (`album`) so the reviewer sees where the face comes from. `src` is the manifest category.
+    Images in `exclude` (e.g. the blind annotation subset) are left out."""
     items = []
+    skip = set(exclude)
     for r in manifest_rows:
-        if r.get("category") != "identified" or not r.get("name_lead"):
+        if r.get("category") not in ("identified", "album") or not r.get("name_lead") or r["image_id"] in skip:
             continue
-        lead = P.normalize_lead(r["name_lead"], int(r.get("name_lead_uncertain") or 0))
-        items.append(dict(id=r["image_id"], name=r["name_lead"], key=lead.person_key, kind=lead.kind,
-                          unc=int(r.get("name_lead_uncertain") or 0), nf=len(faces_by_image.get(r["image_id"], []))))
+        unc = int(r.get("name_lead_uncertain") or 0)
+        lead = P.normalize_lead(r["name_lead"], unc)
+        album = ""
+        if r["category"] == "album":
+            if lead.kind == "none":
+                continue
+            lead = P._album_adjust(lead, unc, r.get("album", ""))
+            album = r.get("album", "") or ""
+        it = dict(id=r["image_id"], name=r["name_lead"], key=lead.person_key, kind=lead.kind, unc=unc,
+                  nf=len(faces_by_image.get(r["image_id"], [])), src=r["category"])
+        if album:
+            it["album"] = album
+        items.append(it)
     items.sort(key=lambda x: x["id"])
     dbl = assign_dbl([x["id"] for x in items], dbl_frac, seed, "label")
     for x in items:
         x["dbl"] = int(x["id"] in dbl)
     return items
+
+
+def add_album_context(pairs, dups, aliases, album_of):
+    """Adds the album folder name next to faces/photos that come from an album. album_of(image_id) -> folder name or ''.
+    Keys are only added when at least one side has an album: pairs/dups get aa/ab (album of side a/b), aliases get
+    aa/ab as lists parallel to ia/ib. Mutates and returns the lists."""
+    for p in pairs:
+        a, b = album_of(p["ia"]), album_of(p["ib"])
+        if a:
+            p["aa"] = a
+        if b:
+            p["ab"] = b
+    for d in dups:
+        a, b = album_of(d["a"]), album_of(d["b"])
+        if a:
+            d["aa"] = a
+        if b:
+            d["ab"] = b
+    for al in aliases:
+        la, lb = [album_of(i) for i in al["ia"]], [album_of(i) for i in al["ib"]]
+        if any(la):
+            al["aa"] = la
+        if any(lb):
+            al["ab"] = lb
+    return pairs, dups, aliases
 
 
 def dup_id(a, b):
@@ -338,14 +377,15 @@ def alias_id(alias_key, canonical_key):
     return stable_id("A", alias_key, canonical_key)
 
 
-def build_alias_items(alias_rows, people_rows, max_photos=4, dbl_frac=0.25, seed=0):
+def build_alias_items(alias_rows, people_rows, max_photos=4, dbl_frac=0.25, seed=0, exclude=()):
     people = {r["person_key"]: r for r in people_rows}
+    skip = set(exclude)
 
     def info(k):
         r = people.get(k)
         if not r:
             return k, []
-        return r["display_name"], sorted(json.loads(r["image_ids"]))[:max_photos]
+        return r["display_name"], [i for i in sorted(json.loads(r["image_ids"])) if i not in skip][:max_photos]
     items = []
     for r in alias_rows:
         a, c = (r["alias_key"] or "").strip().lower(), (r["canonical_key"] or "").strip().lower()

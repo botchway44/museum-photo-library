@@ -10,6 +10,7 @@
   var DEFAULT_BACKOFF = [1000, 2000, 4000, 8000, 15000, 30000];
 
   function createSaveQueue(opts) {
+    var STORE = opts.storeKey || STORE_KEY;  // the face-labelling page keeps its own pending list
     var api = opts.api, storage = opts.storage === undefined ? (typeof sessionStorage !== 'undefined' ? sessionStorage : null) : opts.storage;
     var setT = opts.setTimeout || setTimeout, clearT = opts.clearTimeout || clearTimeout, now = opts.now || Date.now;
     var backoff = opts.backoff || DEFAULT_BACKOFF, userId = String(opts.userId || '');
@@ -20,8 +21,8 @@
     function persist() {
       if (!storage) return;
       try {
-        if (!order.length) { storage.removeItem(STORE_KEY); return; }
-        storage.setItem(STORE_KEY, JSON.stringify({ user: userId, items: order.map(function (k) { var e = items[k]; return { key: e.key, op: e.op, task: e.task, id: e.id, body: e.body }; }) }));
+        if (!order.length) { storage.removeItem(STORE); return; }
+        storage.setItem(STORE, JSON.stringify({ user: userId, items: order.map(function (k) { var e = items[k]; return { key: e.key, op: e.op, task: e.task, id: e.id, body: e.body }; }) }));
       } catch (e) { /* storage unavailable: memory only */ }
     }
     function status() {
@@ -50,7 +51,7 @@
       if (!storage) return 0;
       var n = 0;
       try {
-        var raw = storage.getItem(STORE_KEY);
+        var raw = storage.getItem(STORE);
         if (!raw) return 0;
         var j = JSON.parse(raw);
         if (!j || String(j.user) !== userId || !Array.isArray(j.items)) return 0;
@@ -92,7 +93,7 @@
         var st = err && err.status;
         if (st === 404 && entry.op === 'delete') { done(key, ver); persist(); notify(); pump(); return; }
         if (st === 401) { paused = 'auth'; lastError = 'Session ended'; persist(); notify(); return; }
-        if (st === 400 || st === 403 || st === 404 || st === 409 || st === 422) {
+        if (st === 400 || st === 403 || st === 404 || st === 409 || st === 413 || st === 422) {
           // the server refused this answer; retrying cannot help. Keep it visible, move on.
           var cur = items[key];
           if (cur && cur.version === ver) { delete items[key]; order.splice(order.indexOf(key), 1); }

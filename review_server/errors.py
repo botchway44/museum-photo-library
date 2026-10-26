@@ -8,14 +8,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from review_server.security import HasherBusy
+
 log = logging.getLogger("review_server")
 
 STATUS_CODES = {400: "bad_request", 401: "unauthenticated", 403: "forbidden", 404: "not_found", 405: "method_not_allowed",
                 409: "conflict", 413: "payload_too_large", 415: "unsupported_media_type", 422: "invalid_input",
-                429: "too_many_requests", 500: "server_error"}
+                429: "too_many_requests", 500: "server_error", 503: "unavailable"}
 STATUS_MESSAGES = {400: "Bad request.", 401: "Authentication required.", 403: "Forbidden.", 404: "Not found.",
                    405: "Method not allowed.", 409: "Conflict.", 413: "Request too large.", 415: "Unsupported media type.",
-                   422: "Invalid input.", 429: "Too many attempts. Try again later.", 500: "Internal server error."}
+                   422: "Invalid input.", 429: "Too many attempts. Try again later.", 500: "Internal server error.",
+                   503: "Server busy. Try again shortly."}
 
 
 class ApiError(Exception):
@@ -53,6 +56,16 @@ def install(app: FastAPI):
     async def _val(request: Request, exc: RequestValidationError):
         fields = [{"loc": [str(x) for x in e.get("loc", ())][-3:], "type": str(e.get("type", ""))} for e in exc.errors()][:10]
         return error_response(422, "invalid_input", "Invalid input.", fields=fields)
+
+    @app.exception_handler(RecursionError)
+    async def _deep(request: Request, exc: RecursionError):
+        # deeply nested JSON from a client: a 422, not a server error, and no traceback in the log
+        return error_response(422, "invalid_input", "Malformed JSON.")
+
+    @app.exception_handler(HasherBusy)
+    async def _busy(request: Request, exc: HasherBusy):
+        return error_response(exc.status, STATUS_CODES.get(exc.status, "error"), "Server busy. Try again shortly." if exc.status == 503 else STATUS_MESSAGES[429],
+                              {"Retry-After": str(exc.retry_after)})
 
     @app.exception_handler(Exception)
     async def _any(request: Request, exc: Exception):

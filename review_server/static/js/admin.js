@@ -86,7 +86,35 @@
     api.admin.setDisabled(u.id, !u.disabled).then(function () { C.setMsg((u.disabled ? 'Enabled ' : 'Disabled ') + u.username + '.'); return refresh(); },
       function (e) { b.disabled = false; C.setMsg('Could not change: ' + e.message, true); });
   }
+  function annCell(p) { return p ? (p.done || 0) + '/' + (p.total || 0) + (p.skipped ? ' (' + p.skipped + ' skipped)' : '') : '0/0'; }
+  function renderAnnotate(j) {
+    var box = $('#ann-progress'); C.clear(box);
+    if (!j || !j.available) { box.append(el('p', { class: 'help' }, 'The active package has no face-labelling task.')); $('#btn-ann-combined').disabled = true; return; }
+    $('#btn-ann-combined').disabled = false;
+    var t = el('table'), head = el('tr'), th = el('thead');
+    ['Username', 'Blind images done', 'Assisted images done', 'Unlocked blind images', 'Last change', 'Download'].forEach(function (h) { head.append(el('th', { scope: 'col' }, h)); });
+    th.append(head); t.append(th);
+    var tb = el('tbody');
+    (j.users || []).forEach(function (u) {
+      var tr = el('tr', { 'data-user': u.username });
+      tr.append(el('td', 0, u.username), el('td', { class: 'ann-blind' }, annCell(u.blind)), el('td', { class: 'ann-assisted' }, annCell(u.assisted)),
+        el('td', { class: 'ann-unlocked' }, String(u.unlocked || 0)), el('td', 0, u.last_update || 'never'));
+      var ac = el('td');
+      ['blind', 'assisted'].forEach(function (mode) {
+        var b = el('button', { type: 'button', class: 'b ghost ann-dl-' + mode }, mode + ' CSV');
+        b.setAttribute('aria-label', 'Download ' + mode + ' annotations of ' + u.username);
+        b.addEventListener('click', function () {
+          api.admin.annotateExport(u.username, mode).then(function (t2) { download('face_annotations_' + u.username + '_' + mode + '.csv', t2); C.setMsg('Exported ' + mode + ' annotations of ' + u.username + '.'); },
+            function (e) { C.setMsg('Export failed: ' + e.message, true); });
+        });
+        ac.append(b, document.createTextNode(' '));
+      });
+      tr.append(ac); tb.append(tr);
+    });
+    t.append(tb); box.append(t);
+  }
   function refresh() {
+    api.admin.annotateProgress().then(renderAnnotate, function () { var b = $('#ann-progress'); C.clear(b); b.append(el('p', { class: 'err' }, 'Face labelling progress could not be loaded.')); });
     return Promise.all([api.admin.users(), api.admin.progress().catch(function () { return null; }), api.admin.agreement().catch(function () { return null; })]).then(function (r) {
       users = findRows(r[0]); progress = r[1] ? findRows(r[1]) : []; renderUsers();
       var ag = $('#agreement'); C.clear(ag);
@@ -132,6 +160,9 @@
       var t = $('#secret-value').textContent;
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { C.setMsg('Copied.'); }, function () { C.setMsg('Select the password and copy it by hand.', true); });
       else C.setMsg('Select the password and copy it by hand.', true);
+    });
+    $('#btn-ann-combined').addEventListener('click', function () {
+      api.admin.annotateExportCombined().then(function (t) { download('face_annotations_combined_' + stamp() + '.csv', t); C.setMsg('Exported.'); }, function (e) { C.setMsg('Export failed: ' + e.message, true); });
     });
     $('#btn-export').addEventListener('click', function () {
       api.admin.exportCsv().then(function (t) { download('review_decisions_' + stamp() + '.csv', t); C.setMsg('Exported.'); }, function (e) { C.setMsg('Export failed: ' + e.message, true); });

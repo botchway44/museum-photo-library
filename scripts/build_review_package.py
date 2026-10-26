@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import shutil
 import sys
 import zipfile
 from collections import defaultdict
@@ -21,6 +22,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from cv_experiments import annotate as ANN  # noqa: E402
+from cv_experiments import annotate_pkg as AP  # noqa: E402
 from cv_experiments import linking as L  # noqa: E402
 from cv_experiments import people as P  # noqa: E402
 from cv_experiments import review_build as RB  # noqa: E402
@@ -154,9 +157,13 @@ def assemble(args):
         rows = rows[:args.limit]
     valid = {r["image_id"] for r in rows}
     rowmap = {r["image_id"]: r for r in rows}
+    # images kept out of every review task: the blind annotation subset must not be seen with model output (crops, boxes) in
+    # the pair/label/same-photograph/alias tasks before it is annotated blind. They stay in Browse; the server hides their boxes.
+    exclude = set(AP.read_ids(args.exclude_images)) & valid if args.exclude_images and Path(args.exclude_images).exists() else set()
+    valid_tasks = valid - exclude
     det = RB.load_detections(args.detections)
     face_ids, face_images, emb = L.load_faces(args.embeddings, args.index)
-    keep = [i for i, im in enumerate(face_images) if im in valid]
+    keep = [i for i, im in enumerate(face_images) if im in valid_tasks]
     if len(keep) != len(face_ids):
         face_ids = [face_ids[i] for i in keep]
         face_images = [face_images[i] for i in keep]
@@ -183,11 +190,12 @@ def assemble(args):
                min_face_px=args.min_face_px, n_adjacent=args.n_adjacent)
     pairs = RB.build_pair_pool(face_ids, face_images, face_group, emb, face_width, face_cat, face_key, sug_rows, alias_pairs, cfg)
     faces_by_image = {im: faces for im, faces in det.items()}
-    labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed)
+    labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed, exclude)
     dup_cands = L.read_rows(args.dup_candidates) if Path(args.dup_candidates).exists() else []
     dup_dec = L.read_rows(args.dup_decisions) if Path(args.dup_decisions).exists() else []
-    dups = RB.build_dup_items(dup_cands, dup_dec, sp_rows, valid, args.n_adjacent, args.dbl_frac, args.seed)
-    alias_items = RB.build_alias_items(alias_rows, people_rows, 4, args.dbl_frac, args.seed)
+    dups = RB.build_dup_items(dup_cands, dup_dec, sp_rows, valid_tasks, args.n_adjacent, args.dbl_frac, args.seed)
+    alias_items = RB.build_alias_items(alias_rows, people_rows, 4, args.dbl_frac, args.seed, exclude)
+    RB.add_album_context(pairs, dups, alias_items, lambda i: (rowmap[i].get("album") or "") if i in rowmap else "")
 
     # browse data (existing link viewer logic)
     names = {r["person_key"]: r["display_name"] for r in people_rows}
@@ -203,6 +211,8 @@ def assemble(args):
     for im in bd["images"]:
         r = rowmap[im["id"]]
         im["w"], im["h"] = int(float(r["width"])), int(float(r["height"]))
+        if r.get("album"):
+            im["album"] = r["album"]
 
     # which images / faces need files
     need_big = set()
@@ -218,18 +228,19 @@ def assemble(args):
         for f in (p["fa"], p["fb"]):
             im = f.rsplit("_", 1)[0]
             need_crops[im].append((f, box_of[f]))
-    info = dict(n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)))
+    info = dict(n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude))
     data = dict(format=RB.FORMAT, built=args.date, seed=args.seed, images=bd["images"], pairs=pairs, labels=labels,
                 dups=dups, aliases=alias_items,
                 params=dict(max_hops=args.max_hops, min_score=args.min_score, weak_below="%.2f" % args.weak_below,
                             bin_edges=RB.DEFAULTS["bin_edges"], dbl_frac=args.dbl_frac, control_frac=args.control_frac))
-    return data, dict(need_crops), need_big, rowmap, info
+    return data, dict(need_crops), need_big, rowmap, info, [r for r in rows]
 
 
-def finalize(data, out):
-    """Write data.json / data.js / index.html / README into out. package_id = hash of the data."""
+def finalize(data, out, annotate_bytes=b""):
+    """Write data.json / data.js / index.html / README into out. package_id = hash of the data (and of the annotate section,
+    which lives in annotate/annotate.json and is deliberately NOT part of data.js: the offline page never carries it)."""
     body = json.dumps(data, sort_keys=True, separators=(",", ":"))
-    data["package_id"] = hashlib.sha1(body.encode()).hexdigest()[:12]
+    data["package_id"] = hashlib.sha1(body.encode() + annotate_bytes).hexdigest()[:12]
     body = json.dumps(data, sort_keys=True, separators=(",", ":")).replace("</", "<\\/")
     (out / "data.json").write_text(json.dumps(data, sort_keys=True, indent=0))
     (out / "data.js").write_text("window.REVIEW_DATA=" + body + ";\n")
@@ -283,12 +294,21 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--limit", type=int, default=0, help="debug: only first N manifest rows")
     ap.add_argument("--no-zip", action="store_true")
+    ap.add_argument("--exclude-images", default=str(d / "blind_subset.csv"),
+                    help="CSV with image_id column: these images are left out of the pair/label/same-photograph/alias tasks (default: the blind annotation subset)")
+    ap.add_argument("--annotate", action=argparse.BooleanOptionalAction, default=None,
+                    help="add the face-labelling section (annotate/) for the hosted server (default: when every pilot image is in the manifest and has "
+                         "a display copy; --annotate makes missing inputs an error). The zip then must not go to offline reviewers")
+    ap.add_argument("--pilot", default=str(d / "pilot_v1_frozen.csv"))
+    ap.add_argument("--blind-file", default=str(d / "blind_subset.csv"))
+    ap.add_argument("--annotate-images", default=str(ROOT / "var/outputs/annotate/images"), help="display copies from scripts/build_annotation_page.py")
+    ap.add_argument("--policy", default=str(ANN.POLICY_PATH))
+    ap.add_argument("--leads", default=str(d / "people_leads.csv"))
     args = ap.parse_args(argv)
 
-    data, need_crops, need_big, rowmap, info = assemble(args)
+    data, need_crops, need_big, rowmap, info, manifest_rows = assemble(args)
     out = Path(args.out)
     if out.exists():
-        import shutil
         shutil.rmtree(out)
     (out / "thumbs").mkdir(parents=True)
     (out / "crops").mkdir()
@@ -310,7 +330,25 @@ def main(argv=None):
     if failed_faces:  # drop pairs whose crops could not be made
         data["pairs"] = [p for p in data["pairs"] if p["fa"] not in failed_faces and p["fb"] not in failed_faces]
     data["images"] = [im for im in data["images"] if im["id"] not in set(failed_images)] if failed_images else data["images"]
-    pkg_id = finalize(data, out)
+    annotate_bytes, ann_summary = b"", None
+    inputs_ok = False
+    if Path(args.pilot).is_file() and Path(args.annotate_images).is_dir():
+        have = {r["image_id"] for r in manifest_rows}
+        inputs_ok = all(i in have and (Path(args.annotate_images) / (i + ".jpg")).is_file() for i in AP.read_ids(args.pilot))
+    if args.annotate is None and not inputs_ok:
+        print("NOTE: no annotate section (the pilot images or their display copies are not all available); build with --annotate to make that an error", file=sys.stderr)
+    if args.annotate or (args.annotate is None and inputs_ok):
+        section, files = AP.build_section(AP.read_ids(args.pilot), manifest_rows, args.detections, args.annotate_images,
+                                          AP.read_ids(args.blind_file) if Path(args.blind_file).exists() else [], args.policy, args.leads)
+        annotate_bytes = AP.section_bytes(section)
+        (out / "annotate" / "images").mkdir(parents=True)
+        for rel, src in files:
+            shutil.copyfile(src, out / rel)
+        (out / AP.SECTION_FILE).write_bytes(annotate_bytes)
+        ann_summary = dict(images=len(section["images"]), blind=sum(1 for i in section["images"] if i["blind"]),
+                           model_boxes=sum(len(i["faces"]) for i in section["images"]), policy_sha256=section["policy"]["sha256"],
+                           detections_fingerprint=section["detections_fingerprint"], names=len(section["names"]))
+    pkg_id = finalize(data, out, annotate_bytes)
 
     counts = dict(pairs=len(data["pairs"]), labels=len(data["labels"]), dups=len(data["dups"]), aliases=len(data["aliases"]))
     prov = {k: sum(1 for p in data["pairs"] if p["prov"] == k) for k in RB.PAIR_KINDS}
@@ -325,9 +363,10 @@ def main(argv=None):
                    zip_mb=round(zip_path.stat().st_size / 1e6, 1) if zip_path else None, items=counts, pair_kinds=prov,
                    doubly_reviewed=dbl, minutes_if_all_items_at_4s=RB.workload_estimate(counts, 4.0),
                    thumbs=len(list((out / "thumbs").glob("*.jpg"))), crops=len(list((out / "crops").glob("*.jpg"))),
-                   failed_images=len(failed_images), failed_faces=len(failed_faces))
+                   failed_images=len(failed_images), failed_faces=len(failed_faces), annotate=ann_summary,
+                   excluded_blind_from_tasks=info["excluded_from_tasks"])
     cfg = dict(args={k: v for k, v in vars(args).items()}, summary=summary,
-               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions")
+               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads")
                        if Path(getattr(args, k)).exists()})
     Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
     (Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))

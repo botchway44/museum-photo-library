@@ -127,6 +127,89 @@ MIGRATIONS = [
       ip TEXT
     );
     """,
+    # v2: face labelling (annotation) task. media.kind gains 'display' (table rebuilt: SQLite cannot alter a CHECK).
+    """
+    CREATE TABLE media_v2(
+      id INTEGER PRIMARY KEY,
+      package_id TEXT NOT NULL REFERENCES packages(package_id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('thumb','crop','display')),
+      key TEXT NOT NULL,
+      path TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      UNIQUE(package_id, kind, key)
+    );
+    INSERT INTO media_v2(id, package_id, kind, key, path, content_type) SELECT id, package_id, kind, key, path, content_type FROM media;
+    DROP TABLE media;
+    ALTER TABLE media_v2 RENAME TO media;
+    CREATE TABLE annotate_meta(
+      package_id TEXT PRIMARY KEY REFERENCES packages(package_id) ON DELETE CASCADE,
+      page_id TEXT NOT NULL,
+      policy_text TEXT NOT NULL,
+      policy_sha256 TEXT NOT NULL,
+      policy_line TEXT NOT NULL,
+      policy_html TEXT NOT NULL,
+      detections_fingerprint TEXT NOT NULL,
+      blind_fingerprint TEXT NOT NULL,
+      names_json TEXT NOT NULL
+    );
+    CREATE TABLE annotate_images(
+      package_id TEXT NOT NULL REFERENCES packages(package_id) ON DELETE CASCADE,
+      image_id TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      blind INTEGER NOT NULL,
+      meta_json TEXT NOT NULL,
+      model_json TEXT NOT NULL,
+      PRIMARY KEY(package_id, image_id)
+    );
+    CREATE TABLE annotations(
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      package_id TEXT NOT NULL REFERENCES packages(package_id),
+      image_id TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK(mode IN ('blind','assisted')),
+      image_decision TEXT NOT NULL DEFAULT '' CHECK(image_decision IN ('','done','skip')),
+      skip_reason TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(user_id, package_id, image_id, mode)
+    );
+    CREATE TABLE annotation_faces(
+      user_id INTEGER NOT NULL,
+      package_id TEXT NOT NULL,
+      image_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      idx INTEGER NOT NULL,
+      face_id TEXT NOT NULL,
+      source TEXT NOT NULL CHECK(source IN ('model','manual')),
+      model_face_id TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected','unassessable')),
+      x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
+      person_name TEXT NOT NULL DEFAULT '',
+      certainty TEXT NOT NULL DEFAULT '',
+      evidence TEXT NOT NULL DEFAULT '',
+      edited INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(user_id, package_id, image_id, mode, idx),
+      FOREIGN KEY(user_id, package_id, image_id, mode) REFERENCES annotations(user_id, package_id, image_id, mode) ON DELETE CASCADE
+    );
+    CREATE TABLE annotate_unlocks(
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      package_id TEXT NOT NULL REFERENCES packages(package_id),
+      image_id TEXT NOT NULL,
+      at TEXT NOT NULL,
+      PRIMARY KEY(user_id, package_id, image_id)
+    );
+    CREATE TABLE annotation_log(
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      package_id TEXT NOT NULL,
+      image_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      action TEXT NOT NULL CHECK(action IN ('save','unlock')),
+      state_json TEXT NOT NULL,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX annotation_log_user ON annotation_log(user_id, package_id, image_id, mode);
+    CREATE TRIGGER annotation_log_no_update BEFORE UPDATE ON annotation_log BEGIN SELECT RAISE(ABORT, 'annotation_log is append-only'); END;
+    CREATE TRIGGER annotation_log_no_delete BEFORE DELETE ON annotation_log BEGIN SELECT RAISE(ABORT, 'annotation_log is append-only'); END;
+    """,
 ]
 
 

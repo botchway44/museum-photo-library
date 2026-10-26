@@ -42,35 +42,57 @@ def _user_payload(u):
     return {"id": u["id"], "username": u["username"], "display_name": u["display_name"], "role": u["role"]}
 
 
+def _busy(e: security.HasherBusy):
+    return ApiError(e.status, headers={"Retry-After": str(e.retry_after)})
+
+
+def _audit_locked(request, conn, s, key, ip, wait):
+    lim = security.audit_limiter(request.app.state)
+    if lim.allow(("locked", key), s.clock(), 1, s.audit_throttle_s):  # one row per account per window, not one per request
+        repo.audit(conn, s.clock, key[:64], "login_locked", {"retry_after": wait}, ip)
+
+
 @router.post("/api/login")
 def login(request: Request, conn=Depends(get_conn), data: LoginIn = Depends(body(LoginIn, ctx=anonymous))):
     st = request.app.state
     s = st.settings
     now = s.clock()
     ip = client_ip(request)
-    username = security.normalize_username(data.username)
-    wait = security.lockout_remaining(conn, s, username, ip, now)
+    typed = security.normalize_username(data.username)
+    row = repo.get_user_by_name(conn, typed)
+    # An unknown username is never stored as typed (people type passwords there): hash prefix + length instead.
+    key = typed if row is not None else security.unknown_key(s.secret_key, typed)
+    wait = security.lockout_remaining(conn, s, key, ip, now)  # cheap read: refuse without queueing for an argon2 slot
     if wait:
-        repo.audit(conn, s.clock, username[:64], "login_locked", {"retry_after": wait}, ip)
+        _audit_locked(request, conn, s, key, ip, wait)
         raise ApiError(429, headers={"Retry-After": str(wait)})
-    row = repo.get_user_by_name(conn, username)
-    if row is not None:
-        ok = st.hasher.verify(row["password_hash"], data.password) and not row["disabled"]
-    else:
-        st.hasher.verify_dummy(data.password)
-        ok = False
-    security.record_attempt(conn, username, ip, ok, now)
+    try:
+        with st.hasher.ip_slot(ip), st.hasher.slot():
+            try:  # authoritative check + record the guess before it is evaluated, in one transaction
+                attempt = security.begin_attempt(conn, s, key, ip, now)
+            except security.Locked as e:
+                _audit_locked(request, conn, s, key, ip, e.wait)
+                raise ApiError(429, headers={"Retry-After": str(e.wait)})
+            if row is not None:
+                ok = st.hasher.verify(row["password_hash"], data.password) and not row["disabled"]
+            else:
+                st.hasher.verify_dummy(data.password)
+                ok = False
+            security.finish_attempt(conn, s, attempt, ip, ok)
+            if ok and st.hasher.needs_rehash(row["password_hash"]):
+                repo.set_password(conn, row["id"], st.hasher.hash(data.password), row["must_change"])
+    except security.HasherBusy as e:
+        raise _busy(e)
     if not ok:
-        repo.audit(conn, s.clock, username[:64], "login_failed", {}, ip)
+        if security.audit_limiter(st).allow(("fail", ip), s.clock(), s.audit_fail_per_ip, s.audit_fail_window_s):
+            repo.audit(conn, s.clock, key[:64], "login_failed", {}, ip)
         raise ApiError(401, "invalid_credentials", "Invalid username or password.")
-    if st.hasher.needs_rehash(row["password_hash"]):
-        repo.set_password(conn, row["id"], st.hasher.hash(data.password), row["must_change"])
     old = request.cookies.get(cookie_name(s))
     if old and len(old) <= 200:  # rotate: the presented session (if any) is replaced
         conn.execute("DELETE FROM sessions WHERE token_hash=?", (security.token_hash(s.secret_key, old),))
     token, csrf = _new_session(request, conn, row["id"])
     conn.execute("UPDATE users SET last_login_at=? WHERE id=?", (repo.iso(now), row["id"]))
-    repo.audit(conn, s.clock, username, "login", {}, ip)
+    repo.audit(conn, s.clock, typed, "login", {}, ip)
     return _with_cookie(request, {"user": _user_payload(row), "csrf": csrf, "must_change": bool(row["must_change"])}, token)
 
 
@@ -98,14 +120,20 @@ def change_password(request: Request, conn=Depends(get_conn), auth: Auth = Depen
     st = request.app.state
     s = st.settings
     now = s.clock()
-    wait = security.lockout_remaining(conn, s, auth.username, auth.ip, now)
-    if wait:
-        raise ApiError(429, headers={"Retry-After": str(wait)})
-    if not st.hasher.verify(auth.user["password_hash"], data.old):
-        security.record_attempt(conn, auth.username, auth.ip, False, now)
+    try:
+        with st.hasher.ip_slot(auth.ip), st.hasher.slot():
+            try:
+                attempt = security.begin_attempt(conn, s, auth.username, auth.ip, now)
+            except security.Locked as e:
+                raise ApiError(429, headers={"Retry-After": str(e.wait)})
+            good = st.hasher.verify(auth.user["password_hash"], data.old)
+            security.finish_attempt(conn, s, attempt, auth.ip, good)
+    except security.HasherBusy as e:
+        raise _busy(e)
+    if not good:
         repo.audit(conn, s.clock, auth.username, "password_change_failed", {}, auth.ip)
         raise ApiError(403, "invalid_credentials", "Current password is incorrect.")
-    err = security.check_password_policy(data.new, auth.username, s.min_password_len)
+    err = security.check_password_policy(data.new, auth.username, s.min_password_len, auth.user.get("display_name", ""))
     if err is None and data.new == data.old:
         err = "New password must differ from the old one."
     if err:

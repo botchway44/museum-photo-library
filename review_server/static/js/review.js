@@ -191,6 +191,8 @@
     [it.fa, it.fb].forEach(function (f, k) {
       var fig = el('figure');
       fig.append(el('img', { src: WC.mediaUrl('crop', f), alt: 'Face ' + (k + 1) }), el('figcaption', 0, k === 0 ? 'Face 1' : 'Face 2'));
+      var alb = k === 0 ? it.aa : it.ab;
+      if (alb) fig.append(el('div', { class: 'tag album' }, 'Album folder: ' + alb));
       pr.append(fig);
     });
     root.append(pr);
@@ -221,6 +223,7 @@
     if (it.unc) nm.append(el('span', { class: 'tag' }, '  (the file name itself was marked uncertain)'));
     if (it.kind && it.kind !== 'single') nm.append(el('span', { class: 'tag' }, '  (looks like a caption for several people or a surname only)'));
     root.append(nm);
+    if (it.album) root.append(el('div', { class: 'tag album' }, 'Album folder: ' + it.album));
     var cn = el('input', { id: 'corrected', type: 'text' });
     cn.value = rec ? rec.corrected_name : '';
     root.append(el('label', { class: 'lbl', for: 'corrected' }, 'Corrected name (only if the name is wrong)'), cn);
@@ -249,9 +252,10 @@
     ]));
     root.append(noteBox('dup', it), currentTag('dup', it));
     var ph = el('div', { class: 'photos big' });
-    [it.a, it.b].forEach(function (id) {
-      var c = el('div', { class: 'ph' }), im = meta(it, id);
+    [[it.a, it.aa], [it.b, it.ab]].forEach(function (p2) {
+      var id = p2[0], c = el('div', { class: 'ph' }), im = meta(it, id);
       c.append(photo(it, id, null, { all: true }));
+      if (p2[1]) c.append(el('div', { class: 'tag album' }, 'Album folder: ' + p2[1]));
       if (im && im.w) c.append(el('div', { class: 'tag' }, im.w + ' x ' + im.h + ' px'));
       ph.append(c);
     });
@@ -267,11 +271,11 @@
     ]));
     root.append(noteBox('alias', it), currentTag('alias', it));
     var cols = el('div', { class: 'cols' });
-    [[it.na, it.ia], [it.nb, it.ib]].forEach(function (c) {
+    [[it.na, it.ia, it.aa || []], [it.nb, it.ib, it.ab || []]].forEach(function (c) {
       var col = el('div', { class: 'col' });
       col.append(el('h3', 0, c[0]));
       if (!c[1] || !c[1].length) col.append(el('div', { class: 'tag' }, 'No photos found.'));
-      (c[1] || []).forEach(function (id) { var p = el('div', { class: 'ph' }); p.append(photo(it, id, null, { all: true })); col.append(p); });
+      (c[1] || []).forEach(function (id, n) { var p = el('div', { class: 'ph' }); p.append(photo(it, id, null, { all: true })); if (c[2][n]) p.append(el('div', { class: 'tag album' }, 'Album folder: ' + c[2][n])); col.append(p); });
       cols.append(col);
     });
     root.append(cols, navRow('alias'));
@@ -316,12 +320,13 @@
     var im = imgCache[browseId];
     root.append(btn('< back to all photos', 'btn-browseback', 'ghost', function () { browseId = null; renderTab(); }));
     if (!im) { root.append(el('p', 0, 'Photo not found.')); return; }
-    root.append(el('h3', 0, im.file), el('div', { class: 'tag' }, 'category: ' + (im.cat || '') + (im.lead ? ' | file name says (provisional): ' + im.lead : '')));
+    root.append(el('h3', 0, im.file), el('div', { class: 'tag' }, 'category: ' + (im.cat || '') + (im.album ? ' | album folder: ' + im.album : '') + (im.lead ? ' | file name says (provisional): ' + im.lead : '')));
     var box = el('div', { class: 'single' });
     box.append(photo(im, im.id, null, { all: true }));
     root.append(box);
     var faces = im.faces || [];
-    if (!faces.length) root.append(el('p', 0, 'No faces were detected in this photo.'));
+    if (im.blind_locked) root.append(el('p', { class: 'tag' }, 'The computer boxes for this photo are hidden: it belongs to the blind face-labelling subset. Annotate it under Face labelling first.'));
+    else if (!faces.length) root.append(el('p', 0, 'No faces were detected in this photo.'));
     faces.forEach(function (f, k) {
       root.append(el('h4', 0, 'Face ' + (k + 1) + ' (detector confidence ' + f.score + ')'));
       if (!(f.sug || []).length) root.append(el('div', 0, 'No suggestions.'));
@@ -377,7 +382,7 @@
       var c = el('button', { type: 'button', class: 'card', 'data-id': i.id });
       c.append(el('img', { src: WC.mediaUrl('thumb', i.id), loading: 'lazy', alt: '' }), el('div', 0, i.file));
       if (i.lead) c.append(el('div', { class: 'tag' }, 'name: ' + i.lead));
-      c.append(el('div', { class: 'tag' }, (i.n_faces !== undefined ? i.n_faces : (i.faces || []).length) + ' face(s)'));
+      c.append(el('div', { class: 'tag' }, i.blind_locked ? 'boxes hidden (blind subset)' : (i.n_faces !== undefined ? i.n_faces : (i.faces || []).length) + ' face(s)'));
       var cm = comments[i.id], marks = [];
       if (cm && cm.comment) marks.push('commented');
       if (cm && cm.flag) marks.push('flagged');
@@ -516,7 +521,7 @@
       SQ = window.SaveQueue.createSaveQueue({ api: api, userId: m.user.id, onChange: onSaveStatus });
       var restored = SQ.restore();
       onSaveStatus(SQ.status());
-      return api.packageInfo().then(function (p) { if (p && p.params) Object.keys(params).forEach(function (k) { if (p.params[k] !== undefined) params[k] = p.params[k]; }); }, function () {})
+      return api.packageInfo().then(function (p) { if (p && p.counts && p.counts.annotate) $('#link-annotate').classList.remove('hidden'); if (p && p.params) Object.keys(params).forEach(function (k) { if (p.params[k] !== undefined) params[k] = p.params[k]; }); }, function () {})
         .then(function () { return Promise.all(WC.taskIds().map(function (t) { return api.queue(t).then(function (j) { applyServerQueue(t, j); }); })); })
         .then(function () {
           applyPending();
