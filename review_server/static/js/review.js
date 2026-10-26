@@ -336,8 +336,8 @@
         root.append(p);
       });
     });
-    root.append(el('h4', 0, 'Photos connected by "looks like" hops (at most ' + params.max_hops + ' hops, similarity >= ' + params.min_score + ')'));
-    if (!(im.chain || []).length) root.append(el('div', 0, 'None.'));
+    if (!im.blind_locked) root.append(el('h4', 0, 'Photos connected by "looks like" hops (at most ' + params.max_hops + ' hops, similarity >= ' + params.min_score + ')'));
+    if (!im.blind_locked && !(im.chain || []).length) root.append(el('div', 0, 'None.'));
     var ch = el('div', { class: 'chain' });
     (im.chain || []).forEach(function (h) {
       var s = el('div');

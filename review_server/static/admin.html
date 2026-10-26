@@ -25,6 +25,7 @@
     <section aria-labelledby="h-ann"><h2 id="h-ann">Face labelling progress</h2>
       <div id="ann-progress" class="tablewrap"></div>
       <p class="help">Each download is the same CSV the local annotation tool writes (header lines for mode, reviewer, policy hash and detections fingerprint), so scripts/score_annotations.py reads the assisted file together with the blind file unchanged. The "Excel safe" files start with the line <code># excel_safe=1</code> and put a quote in front of cells that begin with = + - @ so a spreadsheet cannot run them as formulas; the scripts remove that quote again. "Raw" files are the unmodified machine format: do not open them in Excel.</p>
+      <p class="help" id="ann-export-note"><strong>Privacy note:</strong> the assisted and combined downloads contain the computer's boxes for blind-subset images that you may not have unlocked yourself. Do not open them before your own blind pass if you also label images.</p>
       <button id="btn-ann-combined" type="button" class="b good">Download combined for Excel (safe)</button>
       <button id="btn-ann-combined-raw" type="button" class="b ghost">Download combined, raw</button></section>
     <section aria-labelledby="h-new"><h2 id="h-new">Create a user</h2>

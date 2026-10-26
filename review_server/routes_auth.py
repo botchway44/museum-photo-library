@@ -97,13 +97,26 @@ def login(request: Request, conn=Depends(get_conn), data: LoginIn = Depends(body
 
 
 @router.post("/api/logout")
-def logout(request: Request, conn=Depends(get_conn), auth: Auth = Depends(account)):
-    conn.execute("DELETE FROM sessions WHERE id=?", (auth.session_id,))
-    repo.audit(conn, auth.clock, auth.username, "logout", {}, auth.ip)
+def logout(request: Request, conn=Depends(get_conn)):
+    """Always succeeds (200 + Clear-Site-Data + cookie deleted), also with no cookie, an expired/idle/disabled session or a
+    rate-limited account: a person who is signing out must never be left with cached photos because of a 401/429. It does not use
+    the `account` dependency, so it is exempt from the save rate limiter. POST only and the same-origin check (middleware) still
+    apply; a LIVE session additionally needs its CSRF token (a forged logout from another page is refused with 403)."""
+    st = request.app.state
+    s = st.settings
+    token = request.cookies.get(cookie_name(s))
+    row = repo.session_by_hash(conn, security.token_hash(s.secret_key, token)) if token and len(token) <= 200 else None
+    if row is not None:
+        now = s.clock()
+        live = now < row["expires_at"] and now - row["last_seen_at"] < s.session_idle_s and not row["disabled"]
+        if live and not security.safe_equal(request.headers.get("x-csrf-token", ""), row["csrf"]):
+            raise ApiError(403, "csrf_failed", "Missing or invalid CSRF token.")
+        conn.execute("DELETE FROM sessions WHERE id=?", (row["sid"],))
+        if live:
+            repo.audit(conn, s.clock, row["username"], "logout", {}, client_ip(request))
     # Clear-Site-Data empties the browser's cached photos for this origin when someone signs out (honoured over https and on localhost).
     resp = JSONResponse({"ok": True}, headers={"Clear-Site-Data": '"cache"'})
-    resp.delete_cookie(cookie_name(request.app.state.settings), path="/", httponly=True,
-                       secure=request.app.state.settings.secure_cookies, samesite="strict")
+    resp.delete_cookie(cookie_name(s), path="/", httponly=True, secure=s.secure_cookies, samesite="strict")
     return resp
 
 

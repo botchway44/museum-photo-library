@@ -23,7 +23,7 @@ from review_server import repo
 MODES = ("blind", "assisted")
 MIN_SIZE = 2.0  # original pixels, same as AnnMath.MIN_SIZE
 MAX_FACES = 120  # the pilot's busiest image has 33 model boxes; 120 faces still fit the 64 KiB JSON body limit
-ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 _CTRL_LINE = re.compile(r"[\x00-\x1f\x7f]")
 _CTRL_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 FACE_KEYS = ("face_id", "source", "model_face_id", "status", "x", "y", "w", "h", "person_name", "certainty", "evidence")
@@ -83,6 +83,28 @@ def locked_blind_ids(conn, uid, pid):
     return blind - unlocked_ids(conn, uid, pid) if blind else set()
 
 
+def redact_browse_image(img, locked):
+    """THE serve-time filter for any response that carries a browse image payload (boxes, 'looks like' suggestions, chains).
+    `locked` = locked_blind_ids() of the requesting user. Returns a redacted copy:
+      * a locked blind image itself: no faces, no chain (and so no suggestion text), blind_locked=True;
+      * any other image: chain hops and suggestions that point at a locked blind image (as the hop, its `via`, or the
+        supporting photo of a suggestion) are removed, so another photo cannot reveal model output about a blind one."""
+    img = dict(img)
+    if img.get("id") in locked:
+        img["faces"], img["chain"], img["blind_locked"] = [], [], True
+        return img
+    if not locked:
+        return img
+    img["chain"] = [h for h in img.get("chain") or [] if not (isinstance(h, dict) and (h.get("img") in locked or h.get("via") in locked))]
+    faces = []
+    for f in img.get("faces") or []:
+        f = dict(f)
+        f["sug"] = [s for s in f.get("sug") or [] if not (isinstance(s, dict) and s.get("img") in locked)]
+        faces.append(f)
+    img["faces"] = faces
+    return img
+
+
 def may_see_model_boxes(conn, uid, pid, row):
     return (not row["blind"]) or is_unlocked(conn, uid, pid, row["image_id"])
 
@@ -132,7 +154,7 @@ def normalise(row, mode, data, model):
         raise AnnotateError(422, "invalid_input", "Too many faces.")
     model_by_id = {m["id"]: m for m in model}
     seen, model_out, manual_out = set(), {}, []
-    manual_re = re.compile(r"^" + re.escape(iid) + r"_m\d+$")
+    manual_re = re.compile(r"^" + re.escape(iid) + r"_m\d+\Z")
     for f in data.faces:
         if not ID_RE.match(f.face_id) or f.face_id in seen:
             raise AnnotateError(422, "invalid_input", "Invalid or duplicate face id.")

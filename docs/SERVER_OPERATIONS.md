@@ -31,7 +31,7 @@ Limits, memory behaviour, disk needs and the error codes are in `docs/DEPLOY.md`
 
 ## Browser cache of photographs
 
-Photographs are served `Cache-Control: private, max-age=3600` (a person's browser keeps them for up to an hour, shared caches never); `REVIEW_MEDIA_MAX_AGE_S=0` switches that off (`private, no-store`). Signing out clears the browser's cache for the site. After disabling a user, photographs already in their browser stay visible there for up to an hour; the server no longer sends them anything. API responses (answers, names, exports) are never cached.
+Photographs are served `Cache-Control: private, max-age=3600` (a person's browser may reuse them without asking the server for up to an hour, shared caches never; after that the copy is stale but stays on that computer's disk until the browser evicts it or `Clear-Site-Data` arrives, and `Vary: Cookie` makes another session revalidate with the server, which answers 401 for anonymous or disabled users); `REVIEW_MEDIA_MAX_AGE_S=0` switches that off (`private, no-store`). Signing out clears the browser's cache for the site. After disabling a user, photographs already in their browser stay viewable there for up to an hour without contacting the server, and stale copies may remain on their disk until the browser evicts them; the server no longer sends them anything. Logout always answers 200 with `Clear-Site-Data: "cache"` and deletes the cookie, also for an expired session or a rate-limited account. API responses (answers, names, exports) are never cached.
 
 ## Backups
 
@@ -89,6 +89,7 @@ docker compose stop app
 docker compose run --rm --no-deps -it app /app/scripts/restore_server.sh /backups/review-backup-<timestamp>.tar.gz
 docker compose start app
 ```
+   The script refuses (exit code 3, with instructions) if the compose `app` service is still running, if SQLite `-wal`/`-shm` files show that a process still has the database open, or if the database is write-locked. After a crash those files can be left behind with nothing running; if you are sure the app is stopped, add `--force-offline` (`restore_server.sh --force-offline <archive>`).
 3. Check `https://<DOMAIN>/healthz` and sign in. When satisfied, remove the `pre-restore-*` folder to free space (and because it is still personal data).
 
 Practice a restore once on your computer (local stack) before reviewers start.

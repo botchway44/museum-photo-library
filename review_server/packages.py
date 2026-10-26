@@ -22,14 +22,14 @@ from cv_experiments import annotate as ANN
 from review_server import db, policy_page, repo, tasks
 
 FORMAT = "museum-review-data-v1"
-ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-PKG_RE = re.compile(r"^[A-Za-z0-9]{6,40}$")
-MEDIA_RE = re.compile(r"^(thumbs|crops|annotate/images)/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg$", re.I)
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
+PKG_RE = re.compile(r"^[A-Za-z0-9]{6,40}\Z")
+MEDIA_RE = re.compile(r"^(thumbs|crops|annotate/images)/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg\Z", re.I)
 MEDIA_KIND = {"thumbs": "thumb", "crops": "crop", "annotate/images": "display"}
 MEDIA_DIR = {"thumb": "thumbs", "crop": "crops", "display": "display"}  # directory under media/<package_id>/
 ANNOTATE_FILE = "annotate/annotate.json"
 ANNOTATE_FORMAT = "museum-annotate-v1"
-ANNOTATE_FILE_RE = re.compile(r"^annotate/images/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg$")
+ANNOTATE_FILE_RE = re.compile(r"^annotate/images/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg\Z")
 MAX_ANNOTATE_JSON = 8 * 1024 * 1024
 MAX_DATA_JSON = 32 * 1024 * 1024
 MAX_MEDIA_FILE = 8 * 1024 * 1024

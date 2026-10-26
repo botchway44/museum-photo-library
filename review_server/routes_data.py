@@ -15,7 +15,7 @@ from review_server.deps import Auth, Model, body, get_conn, reviewer
 from review_server.errors import ApiError
 
 router = APIRouter()
-KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -87,7 +87,7 @@ class DecisionIn(Model):
     client_ts: str = Field("", max_length=40)
 
 
-CLIENT_TS_RE = re.compile(r"^[0-9T:.+\-Z ]{0,40}$")
+CLIENT_TS_RE = re.compile(r"^[0-9T:.+\-Z ]{0,40}\Z")
 
 
 @router.put("/api/decisions/{task}/{item_id}")
@@ -250,10 +250,8 @@ def browse_image(image_id: str, conn=Depends(get_conn), auth: Auth = Depends(rev
     row = repo.get_item(conn, pkg["package_id"], "image", image_id[:100])
     if row is None:
         raise ApiError(404)
-    img = json.loads(row["payload_json"])
-    if row["item_id"] in annotate_store.locked_blind_ids(conn, auth.uid, pkg["package_id"]):
-        img["faces"] = []  # boxes, detector scores and per-face suggestions are model output
-        img["blind_locked"] = True
+    # boxes, detector scores, per-face suggestions and 'looks like' chains are model output: one shared filter (annotate_store.redact_browse_image)
+    img = annotate_store.redact_browse_image(json.loads(row["payload_json"]), annotate_store.locked_blind_ids(conn, auth.uid, pkg["package_id"]))
     return {"image": img}
 
 

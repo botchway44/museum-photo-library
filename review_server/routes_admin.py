@@ -54,6 +54,8 @@ def create_user_checked(conn, settings, hasher, username, display_name, role, pa
     username = security.normalize_username(username)
     if not security.USERNAME_RE.match(username):
         raise ApiError(422, "invalid_username", "Username must be 3-32 characters: a-z, 0-9, dot, dash, underscore.")
+    if username.startswith(security.RESERVED_PREFIX):
+        raise ApiError(422, "invalid_username", "The prefix 'deleted-' is reserved for removed accounts.")
     if role not in ("reviewer", "admin"):
         raise ApiError(422, "invalid_role", "Role must be reviewer or admin.")
     display_name = (display_name or "").strip() or username

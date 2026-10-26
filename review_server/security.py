@@ -15,8 +15,9 @@ from pathlib import Path
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
-USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}\Z")
 MAX_PASSWORD_LEN = 256
+RESERVED_PREFIX = "deleted-"  # anonymised accounts are renamed deleted-<id>; nobody may be created with it
 
 
 class HasherBusy(Exception):
@@ -128,10 +129,16 @@ def normalize_username(u) -> str:
 # ---------------------------------------------------------------- password policy (offline, no network)
 
 _FALLBACK_BLOCK = ("password", "123456", "qwerty", "letmein", "welcome", "admin", "iloveyou", "museum", "review")
-ROOTS = ("password", "passwd", "museum", "review", "brickstore", "welcome", "letmein", "changeme")
+ROOTS = ("password", "passwd", "museum", "review", "brickstore", "welcome", "letmein", "changeme", "ilove",
+         "spring", "summer", "autumn", "winter",  # season + year / season + season patterns
+         # local place and museum terms people build passwords from (surnames of the collection's families included)
+         "kennebunk", "kennebunkport", "maine", "brick", "store", "lord", "thompson", "bourne", "titcomb", "dudley", "hackett", "warren")
 _LEET = str.maketrans({"0": "o", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
 _SEQUENCES = ("0123456789012345678901234567890", "abcdefghijklmnopqrstuvwxyz",
               "qwertyuiop", "asdfghjkl", "zxcvbnm", "azertyuiop", "qwertzuiop", "1qaz2wsx3edc4rfv5tgb6yhn7ujm8ik9ol0p")
+# keyboard COLUMN walks (qaz wsx edc rfv tgb yhn ujm ik, ol. p) in both directions, also with the digit row interleaved
+_SEQUENCES = _SEQUENCES + ("qazwsxedcrfvtgbyhnujmikolp", "zaqxswcdevfrbgtnhymjukilop", "zaq12wsxcde34rfvbgt56yhnmju78ik90olp",
+                           "1qazxsw23edcvfr45tgbnhy67ujmik89olp0", "1qaz2wsx3edc4rfv5tgb6yhn7ujm8ik9ol0p")
 _SEQUENCES = _SEQUENCES + tuple(x[::-1] for x in _SEQUENCES)
 
 
@@ -179,6 +186,25 @@ def _periodic(low):
     return any(all(low[i] == low[i + p] for i in range(n - p)) for p in range(1, n // 2 + 1))
 
 
+def _has_border(v, min_len=4):
+    """True if a long prefix of v is repeated at its end (abcabc, abc123abc12, jordan23jordan): a block used twice."""
+    n = len(v)
+    return n >= 8 and any(v[:m] == v[-m:] for m in range(max(min_len, -(-n // 3)), n))
+
+
+def _near_repeat(low):
+    """A short block repeated (also with a one-character head or tail, or a trailing partial block): abc123abc123x, Admin1admin1x."""
+    for base in (low, re.sub(r"[^a-z0-9]", "", low)):
+        for v in (base, base[:-1], base[1:], base[1:-1]):
+            if _has_border(v):
+                return True
+    return False
+
+
+def _common_words():
+    return frozenset(w for w in common_passwords() if w.isalpha() and len(w) >= 4) | {"spring", "summer", "autumn", "winter"}
+
+
 def _name_tokens(username, display_name):
     out = set()
     u = normalize_username(username)
@@ -220,6 +246,11 @@ def check_password_policy(password, username="", min_len=12, display_name=""):
         return "This password is on a list of very common passwords. Use a longer phrase of several unrelated words."
     if _periodic(low) or _coverage(low) >= 0.75:
         return "This password is a repeated pattern, a keyboard row or a sequence (such as 123456 or qwerty). Use a longer phrase of several unrelated words."
+    if _near_repeat(low):
+        return "This password repeats a short block (such as abc123abc123). Use a longer phrase of several unrelated words."
+    words = re.findall(r"[a-z]+", low)
+    if 1 <= len(words) <= 3 and all(w in _common_words() for w in words):
+        return "This password is only common words with numbers or symbols (such as Spring2026Summer). Use a phrase of several unrelated words."
     for v in (re.sub(r"[^a-z]", "", low), re.sub(r"[^a-z]", "", deleet)):
         for root in ROOTS:
             if root in v and len(v) - len(root) < 8:

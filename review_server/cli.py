@@ -37,8 +37,10 @@ def _make_user(settings, args, role, env_name, generate=False):
     hasher = security.Hasher(settings)
     pw, from_env = (None, False) if generate else _password(env_name)
     try:
+        first_admin = role == "admin" and conn.execute("SELECT COUNT(*) FROM users WHERE role='admin'").fetchone()[0] == 0
         uid, used, generated = create_user_checked(conn, settings, hasher, args.username, args.display_name, role, pw, "cli", None)
-        if not generated and not from_env:  # typed by the operator at a prompt: they chose it themselves
+        if not generated and not from_env and not first_admin:  # typed at a prompt: they chose it themselves. The FIRST admin always
+            # has to change it at first login (the password has been typed on a server shell / may sit in shell history or a terminal log).
             conn.execute("UPDATE users SET must_change=0 WHERE id=?", (uid,))
     except ApiError as e:
         raise SystemExit("error: " + e.message)

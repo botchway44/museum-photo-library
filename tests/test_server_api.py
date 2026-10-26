@@ -72,13 +72,16 @@ class TestAuthzMatrix(ServerCase):
     def test_anonymous_gets_401_everywhere(self):
         c = self.new_client()
         for m, p, body, _ in MATRIX:
+            if p == "/api/logout":
+                continue  # logout never answers 401 (tests/test_server_review2.py)
             r = self.req(c, m, p, body)
             self.assertEqual(r.status_code, 401, (m, p, r.text))
             self.assertEqual(r.json()["error"]["code"], "unauthenticated")
         # also with a garbage cookie, and with a CSRF header but no cookie
         c.cookies.set("__Host-session", "garbage")
         for m, p, body, _ in MATRIX:
-            self.assertEqual(self.req(c, m, p, body, {"X-CSRF-Token": "x"}).status_code, 401, (m, p))
+            if p != "/api/logout":
+                self.assertEqual(self.req(c, m, p, body, {"X-CSRF-Token": "x"}).status_code, 401, (m, p))
 
     def test_reviewer_on_admin_routes_gets_403(self):
         a = self.client_for("alice")

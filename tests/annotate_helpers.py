@@ -32,7 +32,23 @@ def build_section(images, policy=POLICY, names=("Alma Test", "Bo Tester")):
             "blind_fingerprint": annotate.blind_fingerprint(blind) if blind else "", "names": list(names)}
 
 
-def make_annotate_package(folder, images=None, section_mutator=None, package_id="abc123def456", **kw):
+def _hop(img, hop=1, via=None):
+    return {"img": img, "hop": hop, "score": "0.81", "via": via, "weak": False}
+
+
+def add_chains(data):
+    """NON-EMPTY chains and 'looks like' suggestions that point at blind images (ann00..ann02 are blind with the default fixture)
+    from other photos, and from a blind image to a plain one, like the real package (222 suggestion / 508 chain entries)."""
+    by = {i["id"]: i for i in data["images"]}
+    by["ann00"]["chain"] = [_hop("ann03"), _hop("ann04", 2, via="ann03")]
+    by["ann00"]["faces"][0]["sug"] = [{"name": "Zelda Secretname", "score": "0.77", "img": "ann03"}]
+    by["ann03"]["chain"] = [_hop("ann00"), _hop("ann04"), _hop("ann05", 2, via="ann01")]
+    by["ann03"]["faces"][0]["sug"] = [{"name": "Via Blind", "score": "0.66", "img": "ann00"}, {"name": "Via Plain", "score": "0.65", "img": "ann04"}]
+    by["img00"]["chain"] = [_hop("ann01"), _hop("img01")]
+    by["img00"]["faces"][0]["sug"] = [{"name": "Only Blind", "score": "0.55", "img": "ann02"}]
+
+
+def make_annotate_package(folder, images=None, section_mutator=None, package_id="abc123def456", chains=False, **kw):
     """Package folder with annotate/. Returns (data, section). section_mutator(section) may break it on purpose."""
     folder = Path(folder)
     data = make_package(folder, package_id=package_id)
@@ -42,6 +58,8 @@ def make_annotate_package(folder, images=None, section_mutator=None, package_id=
         data["images"].append(dict(id=im["id"], file="%s Name Test.jpg" % im["id"], cat="album", lead="Name Test", w=W, h=H, search="%s name test.jpg" % im["id"], chain=[],
                                    faces=[dict(id=f["id"], x=f["box"][0] / 4, y=f["box"][1] / 3, w=f["box"][2] / 4, h=f["box"][3] / 3, score=f["score"], sug=[]) for f in im["faces"]]))
         (folder / "thumbs" / (im["id"] + ".jpg")).write_bytes(jpeg_bytes(k + 100))
+    if chains:
+        add_chains(data)
     (folder / "data.json").write_text(json.dumps(data))
     section = build_section(images)
     if section_mutator:
@@ -59,12 +77,13 @@ class AnnotateCase(ServerCase):
     n_blind = 3
     n_plain = 3
     face_boxes = None  # model boxes for every annotate image (default: DEFAULT_FACES)
+    chains = False     # True: browse payloads carry non-empty chains / suggestions that reference blind images (add_chains)
 
     def setUp(self):
         super().setUp()
         from review_server import packages
         self.images = annotate_images(self.n_blind, self.n_plain, self.face_boxes)
-        self.data, self.section = make_annotate_package(self.tmp / "apkg", self.images)
+        self.data, self.section = make_annotate_package(self.tmp / "apkg", self.images, chains=self.chains)
         packages.import_package(self.settings, self.tmp / "apkg", "test")
         self.blind = [i["id"] for i in self.images if i["blind"]]
         self.plain = [i["id"] for i in self.images if not i["blind"]]

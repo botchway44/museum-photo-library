@@ -91,7 +91,7 @@ Reviewers (and administrators, if they label themselves) find it under the link 
 What you, as administrator, should know about the blind rule:
 
 - The server enforces it per person: nobody (administrators included) receives the model's boxes for a blind photograph before finishing it blind themselves. The Browse tab hides the box count of locked blind photographs too.
-- Admin exports contain only what each person saved. There is no way to look at other people's blind drawings from a reviewer account.
+- Admin exports contain only what each person saved. There is no way to look at other people's blind drawings from a reviewer account. Be aware that the administrator's export of another person's ASSISTED annotations (and the combined file) contains the computer's boxes for every image in that person's assisted pass, including blind-subset images that YOU, the administrator, have not unlocked yourself: the server does not filter exports. If you also label blind images yourself, finish them (or at least do the blind pass) before opening those exports. The Admin page says so next to the export buttons.
 - One person's finished blind work never unlocks anything for someone else.
 - The rule cannot stop a person from choosing "Image done" without drawing anything in order to peek. That would show in the data as blind photographs "done" with no faces; check the blind column of the progress table and the exports for it.
 - If the policy text is edited after people started, a new package must be built and imported (new package id) instead of editing the old one; the old annotations stay with the old package.
@@ -115,7 +115,7 @@ Reviewers who save very fast (more than 240 answers in a minute, or more than 40
 ## Good practice
 
 - Give each person their own account; never share one.
-- Remind reviewers not to take screenshots or copies of photographs and not to share the address or their password. The browser keeps photographs it has shown for up to one hour (private to that person's browser; signing out clears them), so on a shared computer always choose **Log out**.
+- Remind reviewers not to take screenshots or copies of photographs and not to share the address or their password. The browser may reuse a photograph it has shown for one hour without asking the server (private to that person's browser). After that hour the copy is only stale, not deleted: it stays on that computer's disk until the browser removes it or the person signs out (**Log out** clears the site's cached photographs). So on a shared computer always choose **Log out**. Another account on the same browser has to ask the server again, and the server refuses it unless it is signed in and enabled.
 - Review the user list now and then and disable anyone who no longer needs access.
 - If you think a password or account was misused, reset or disable it right away and tell the person who runs the server.
 

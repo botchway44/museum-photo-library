@@ -43,6 +43,10 @@ def anonymise_user(conn, s, username):
         if n == 0:
             raise ValueError("cannot delete the last active admin")
     old, new = u["username"], "deleted-%d" % u["id"]
+    k = 1
+    while conn.execute("SELECT 1 FROM users WHERE username=? AND id<>?", (new, u["id"])).fetchone() is not None:  # the prefix is reserved at
+        k += 1                                                                                                    # creation; this covers old data
+        new = "deleted-%d-%d" % (u["id"], k)
     with db.tx(conn):
         conn.execute("UPDATE users SET username=?, display_name='', disabled=1, must_change=1, password_hash='!deleted', last_login_at=NULL WHERE id=?",
                      (new, u["id"]))
