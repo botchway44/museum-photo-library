@@ -1,48 +1,107 @@
 # Administrator guide (for the museum team)
 
-This guide is for the person who manages who can use the photo review website. You do not need technical skills. You only need a web browser, the website address, and your administrator account.
+This guide is for the person who manages who can use the photo review website. You do not need technical skills. You only need a web browser, the website address, and your administrator account. Button names below are the ones on the screen.
 
 The site is private. Please keep the banner at the top of every page in mind: "Private museum collection - do not share outside the team."
 
 ## Signing in
 
 1. Open the website address you were given (it starts with `https://`).
-2. Type your username and password. The first time, the site asks you to choose a new password. Use at least 12 characters, for example three or four unrelated words. Do not reuse a password from elsewhere.
-3. When you are finished, choose Sign out, especially on a shared computer.
+2. Type your username and password. The first time, the site asks you to choose a new password (the page "Change password").
+3. When you are finished, choose **Log out** (top right), especially on a shared computer.
 
-If you type the password wrong several times, the site makes you wait for a while before trying again. That is normal protection. Wait and try again, or ask the person who runs the server.
+### Password rules
+
+The site checks every new password, for reviewers and administrators alike. A password is refused, with a message that says why, when it
+
+- has fewer than 12 characters (at most 256 are allowed),
+- is on the built-in list of very common passwords, even with digits or symbols added at the end or simple letter swaps such as `@` for `a`,
+- contains the person's username or their display name,
+- is a repeated pattern, a keyboard row or a sequence (`aaaaaaaaaaaa`, `qwertyuiop12`, `123456789012`),
+- is built on an easily guessed word (`museum`, `review`, `password`, `welcome`, ...) with only a few characters around it,
+- is a single word followed by a year (`Sunshine2026`),
+- (when changing) is the same as the old password.
+
+The easiest password that passes is a phrase of four or five unrelated words, for example `violet tractor lantern pebble`. Do not reuse a password from anywhere else. The passwords the site generates for new accounts always pass these rules.
+
+If someone types the password wrong several times, the site makes them wait (30 seconds at first, doubling up to 15 minutes). That is normal protection and it also applies to the correct password during the wait. Wait and try again, or ask the person who runs the server. A stranger guessing at a name does not lock out the real person when they sign in from their usual computer.
 
 ## Adding a reviewer
 
-1. Sign in and open the Admin page.
-2. Choose Add user. Enter a username (short, no spaces, for example `jsmith`), the person's display name, and the role Reviewer.
-3. The site gives a starting password (or lets you type one). Copy it and send it to the person by a different route from the website address, for example the address by email and the password by phone or message. Do not put both in the same message.
+1. Sign in and open the **Admin** page (the "Admin" link at the top of the review pages).
+2. In the section **Create a user** enter a username (3 to 32 characters: letters, digits, dot, dash, underscore; no spaces, for example `jsmith`), the person's **Display name** and the **Role** (Reviewer or Admin), then choose **Create user**.
+3. The page shows a random starting password once, in a box. Choose **Copy**, send it to the person by a different route from the website address (for example the address by email and the password by phone or message; never both in one message), then choose **I have saved it, hide**. It cannot be shown again; if it is lost, use Reset password.
 4. The person signs in and is asked to choose their own password straight away.
 
-Choose the role Administrator only for people who should manage accounts and see everyone's progress. Reviewers cannot see the Admin page or other people's answers.
+Choose the role Admin only for people who should manage accounts and see everyone's progress and exports. Reviewers cannot see the Admin page or other people's answers.
 
 ## Resetting a password
 
-If someone forgot their password: Admin page, find the person, choose Reset password, and send them the new starting password the same careful way. The reset signs them out everywhere and makes them choose a new password at their next sign-in. Their earlier answers are kept.
+If someone forgot their password: on the Admin page, in the table **Users and progress**, find the person and choose **Reset password**. Confirm the question. Send them the new starting password the same careful way. The reset signs them out everywhere and makes them choose a new password at their next sign-in. Their earlier answers are kept.
 
 ## Removing someone's access
 
-Choose Disable next to their name. They are signed out immediately and cannot sign in again. Their answers stay in the data so the results remain complete. Do this when someone leaves the project.
+Choose **Disable** next to their name. They are signed out immediately and cannot sign in again. Choose **Enable** to give access back. Their answers stay in the data so the results remain complete. You cannot disable your own account or the last administrator. Do this when someone leaves the project. If a person asks to be erased from the records, the person who runs the server can anonymise the account (their answers stay, the name does not); see `docs/SERVER_OPERATIONS.md`.
 
 ## Seeing progress
 
-The Admin page shows, for each reviewer and each task, how many items they have finished, skipped, and have left. It also shows how much reviewers agree with one another on the items several people saw. Agreement is not a score for any one person; some photographs are simply hard.
+### Review tasks: "Users and progress"
+
+For each user the table shows four columns, one per review task (Same person?, Is the name right?, Same photograph?, Same name?). A cell reads `done/total` and, when there are some, `(n skipped)`. For example `37/100 (4 skipped)` means the person has answered 37 of the 100 items in that task, 4 of them with "skip". Items they have not touched are the rest (here 59). Also shown: role, status (active or disabled, and "must change password" until the person has chosen their own), and the last sign-in.
+
+The section **Reviewer agreement** shows, for each pair of reviewers and task, how many items both answered and how often they gave the same answer (and a kappa value once there are at least 10 shared items). Agreement is not a score for any one person; some photographs are simply hard. "Not enough overlapping answers yet" just means no two people have answered the same items so far.
+
+### Face labelling: "Face labelling progress"
+
+For each user: **Blind images done** (for example `1/3`: finished 1 of the 3 blind-subset photographs), **Assisted images done** (finished images out of all the images the person may see boxes on, with skips in brackets), **Unlocked blind images** (blind-subset photographs for which the person has already looked at the computer's boxes) and **Last change**. A blind photograph only counts towards "Assisted" after it has been unlocked.
 
 ## Getting the results out
 
-On the Admin page choose Export. A spreadsheet file (CSV) downloads with every reviewer's answers. Send it to the project team lead, who combines it with the other project data. The file contains people's names and any corrections they typed, so keep it in a private folder and do not email it to wide lists. Each export is recorded in the site's activity log.
+### Review decisions
+
+In the section **Export** there are two buttons:
+
+- **Download for Excel (safe)**, the one to use. It is the normal CSV file with one change: its first line is `# excel_safe=1` and any cell that starts with `=`, `+`, `-` or `@` (or a tab or line break) gets a single quote in front. Reason: a reviewer's note such as `=HYPERLINK(...)` would otherwise be run as a formula when someone opens the file in Excel or Google Sheets. The quote is only there for the spreadsheet; the project's scripts remove it again (they do so only for files that have the `# excel_safe=1` line).
+- **Download raw CSV (for scripts)**. The unmodified file the scripts were written for. Do not open it in a spreadsheet. If you only keep one file, keep the safe one: both are read by `merge_reviews.py` and give identical results.
+
+Send the file to the project team lead, who combines it with the other project data. The file contains people's usernames and any corrections or notes they typed, so keep it in a private folder and do not email it to wide lists. Each export is recorded in the site's activity log (including which variant).
+
+### Face labelling
+
+In **Face labelling progress**, each user row has four download buttons: `blind (Excel safe)`, `blind raw`, `assisted (Excel safe)`, `assisted raw`, and below the table **Download combined for Excel (safe)** and **Download combined, raw** (all users and both passes in one file, for looking at; the scoring script uses the per-user files). The files carry the extra header lines the scoring script checks (mode, reviewer, policy hash, detections fingerprint). The scoring script needs the blind file and the assisted file of the same person. The safe/raw difference is the same as above.
+
+## Importing a review package
+
+Section **Import review package**: choose the zip made by `build_review_package.py`, then **Import package**. The page uploads it directly (about 100 MB takes well under a minute on a normal connection) and then says "Imported package <id>." or "Import failed: ..." with the reason.
+
+- A package that is not a review package, contains unsafe file names, expands to far more than its size (a "zip bomb"), exceeds the size limit (default 600 MB zipped, 900 MB unpacked) or whose face-labelling section does not check out, is refused as a whole; nothing is changed.
+- Only the photographs that the package's item list refers to are kept; other files in the zip are ignored.
+- If the current package already has answers, the import is refused. The tick box "Replace the current package even though it already has decisions" replaces it anyway; the old answers stay on the server as history but are no longer shown, and exports then cover the new package (the person who runs the server can still export the old one). Do not do this while people are reviewing.
+- A package that contains the face-labelling section must not be given to people who review offline from the zip: the zip contains the computer's boxes for the blind photographs. Offline reviewers get a package built without that section.
+
+## The face-labelling task and the blind rule
+
+Reviewers (and administrators, if they label themselves) find it under the link **Face labelling** (page "Face labelling - Museum photo review"). Each image shows a mode line: "Blind: no model boxes" or "Assisted: model boxes shown".
+
+- **Blind subset.** A fixed set of photographs (3 in the pilot, shown first) is labelled first WITHOUT the computer's boxes: the person draws a box around every face they can see, optionally adds name, certainty and evidence, and chooses **Image done (d)** (or **Skip image (k)** with a reason). Only after Image done does the button **Show model boxes (assisted pass)** appear. It asks "After this, your blind annotation of this image is frozen and cannot be changed. Continue?"; **Yes, unlock** shows the model's boxes for that photograph for that person only. The blind drawing can no longer be changed; later changes go into the assisted pass, which is stored separately. The point is to measure how many faces people find without being influenced by the computer, so a blind photograph that was skipped does not unlock.
+- **All other photographs** are assisted from the start: accept, reject or mark unassessable every model box, move or resize boxes that are slightly off, add boxes the model missed, add names; finish with Image done. A box that is still "pending" blocks Image done.
+- The page links the full policy (**Full policy**, opens a new tab); everyone labels by the same written rules and the policy's SHA-256 is recorded in every export.
+- Work is saved to the server as people go (the indicator at the top says "All answers saved"). If the same photograph was saved from another tab or computer, the page asks which version to keep; nothing is overwritten silently.
+
+What you, as administrator, should know about the blind rule:
+
+- The server enforces it per person: nobody (administrators included) receives the model's boxes for a blind photograph before finishing it blind themselves. The Browse tab hides the box count of locked blind photographs too.
+- Admin exports contain only what each person saved. There is no way to look at other people's blind drawings from a reviewer account.
+- One person's finished blind work never unlocks anything for someone else.
+- The rule cannot stop a person from choosing "Image done" without drawing anything in order to peek. That would show in the data as blind photographs "done" with no faces; check the blind column of the progress table and the exports for it.
+- If the policy text is edited after people started, a new package must be built and imported (new package id) instead of editing the old one; the old annotations stay with the old package.
 
 ## What each reviewer task means
 
 Reviewers see tabs. They are told to work through the tasks in this order and may stop at any time; their answers are saved as they go.
 
 - Same person? Two face crops from different photographs. The reviewer says Same, Different, or Can't tell. The aim is to find out how often the computer's suggestions are right. Reviewers should judge from the faces and context, not guess from names. A few pairs are deliberate tests (obviously different people) to check the process; they look like any other pair.
-- Is the name right? A photograph with the name that was read from its file name, and the faces marked. The reviewer says whether the name is correct, wrong, or unsure. On photographs with several faces they click the face that goes with the name, and if the name is wrong they may type the right one.
+- Is the name right? A photograph with the name that was read from its file name, and the faces marked. The reviewer says whether the name is correct, wrong, or unsure. On photographs with several faces they click the face that goes with the name, and if the name is wrong they may type the right one. A name from a file name is a lead, not a fact.
 - Same photograph? Two photographs. The reviewer says whether they are the same exposure (a duplicate or copy), a different exposure from the same sitting, or a different photograph, or unsure.
 - Same name? Different spellings of what may be one person's name, with example photographs. The reviewer says Same, Different, or Unsure.
 - Browse and comment. Optional. The reviewer looks through photographs and can add a comment or flag one (for example "face box is wrong" or "name looks wrong"). Reviewers are asked to do this last, because it shows the computer's suggestions.
@@ -51,10 +110,12 @@ There is also a Details button on some tasks that shows the computer's score. Re
 
 "Skip" and "Can't tell" and "Unsure" are always acceptable answers. We would rather have an honest "unsure" than a guess.
 
+Reviewers who save very fast (more than 240 answers in a minute, or more than 4000 in an hour; far above normal use) see "You are saving too fast" and the page retries by itself after a moment. Nothing is lost.
+
 ## Good practice
 
 - Give each person their own account; never share one.
-- Remind reviewers not to take screenshots or copies of photographs and not to share the address or their password.
+- Remind reviewers not to take screenshots or copies of photographs and not to share the address or their password. The browser keeps photographs it has shown for up to one hour (private to that person's browser; signing out clears them), so on a shared computer always choose **Log out**.
 - Review the user list now and then and disable anyone who no longer needs access.
 - If you think a password or account was misused, reset or disable it right away and tell the person who runs the server.
 

@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 from starlette.staticfiles import StaticFiles
 
-from review_server import db, errors, routes_admin, routes_annotate, routes_auth, routes_data, security
+from review_server import db, errors, packages, routes_admin, routes_annotate, routes_auth, routes_data, security
 from review_server.config import Settings
 from review_server.middleware import Guard
 
@@ -37,6 +37,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app = FastAPI(title="Museum review", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.db_path = db.init_db(settings.data_dir)
+    packages.sweep_stale(settings.data_dir)  # leftovers of an import that was killed
     app.state.hasher = security.Hasher(settings)
     logging.getLogger("review_server").setLevel(logging.INFO)
 

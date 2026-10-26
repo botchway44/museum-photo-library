@@ -24,8 +24,9 @@
       <div id="users" class="tablewrap"></div></section>
     <section aria-labelledby="h-ann"><h2 id="h-ann">Face labelling progress</h2>
       <div id="ann-progress" class="tablewrap"></div>
-      <p class="help">Each download is the same CSV the local annotation tool writes (header lines for mode, reviewer, policy hash and detections fingerprint), so scripts/score_annotations.py reads the assisted file together with the blind file unchanged.</p>
-      <button id="btn-ann-combined" type="button" class="b ghost">Download combined CSV (all users, both passes)</button></section>
+      <p class="help">Each download is the same CSV the local annotation tool writes (header lines for mode, reviewer, policy hash and detections fingerprint), so scripts/score_annotations.py reads the assisted file together with the blind file unchanged. The "Excel safe" files start with the line <code># excel_safe=1</code> and put a quote in front of cells that begin with = + - @ so a spreadsheet cannot run them as formulas; the scripts remove that quote again. "Raw" files are the unmodified machine format: do not open them in Excel.</p>
+      <button id="btn-ann-combined" type="button" class="b good">Download combined for Excel (safe)</button>
+      <button id="btn-ann-combined-raw" type="button" class="b ghost">Download combined, raw</button></section>
     <section aria-labelledby="h-new"><h2 id="h-new">Create a user</h2>
       <form id="new-user" class="card-box" novalidate>
         <div class="field"><label for="nu-username">Username (3 to 32: letters, digits, dot, dash, underscore)</label><input id="nu-username" type="text" autocomplete="off" autocapitalize="none" required></div>
@@ -43,8 +44,9 @@
     <section aria-labelledby="h-agree"><h2 id="h-agree">Reviewer agreement</h2>
       <div id="agreement" class="tablewrap"></div></section>
     <section aria-labelledby="h-export"><h2 id="h-export">Export</h2>
-      <p class="help">The CSV has the same columns as the offline page's export, so merge_reviews.py reads it unchanged.</p>
-      <button id="btn-export" type="button" class="b good">Download decisions CSV</button></section>
+      <p class="help">Both files have the same columns as the offline page's export and scripts/merge_reviews.py reads either. <strong>Download for Excel (safe)</strong> is the one to open in a spreadsheet: it starts with the line <code># excel_safe=1</code> and puts a quote in front of any cell that begins with = + - @ (a reviewer's note could otherwise run as a formula). The raw file is the unmodified machine format for scripts only.</p>
+      <button id="btn-export" type="button" class="b good">Download for Excel (safe)</button>
+      <button id="btn-export-raw" type="button" class="b ghost">Download raw CSV (for scripts)</button></section>
     <section aria-labelledby="h-pkg"><h2 id="h-pkg">Import review package</h2>
       <form id="pkg-form" class="card-box" novalidate>
         <div class="field"><label for="pkg-file">Package zip (made by build_review_package.py)</label><input id="pkg-file" type="file" accept=".zip,application/zip"></div>

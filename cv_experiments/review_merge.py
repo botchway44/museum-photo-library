@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 from itertools import combinations
 from pathlib import Path
 
+from cv_experiments import csvsafe
 from cv_experiments import people as P
 from cv_experiments.review_build import reviewer_key
 
@@ -49,11 +50,14 @@ def parse_export(path):
             raise ValueError("%s: not a review export (format)" % p.name)
         recs = [_norm(o) for o in j.get("decisions", [])]
     else:
-        rd = csv.DictReader(io.StringIO(text))
+        meta, body = csvsafe.split_header(text)  # leading '# key=value' lines; a plain export has none
+        rd = csv.DictReader(io.StringIO(body))
         need = {"task", "item_id", "decision", "reviewer", "ts"}
         if not need <= set(rd.fieldnames or []):
             raise ValueError("%s: not a review export (columns)" % p.name)
-        recs = [_norm(o) for o in rd]
+        # the one leading quote is removed ONLY when the file says `# excel_safe=1` (see cv_experiments/csvsafe.py)
+        fix = csvsafe.unprotect if csvsafe.is_safe(meta) else (lambda v: v)
+        recs = [_norm({k: (fix(v) if isinstance(v, str) else v) for k, v in o.items() if k is not None}) for o in rd]
     good, bad = [], 0
     for r in recs:
         if r["task"] in VALID and r["decision"] in VALID[r["task"]] and r["item_id"] and r["reviewer"].strip():

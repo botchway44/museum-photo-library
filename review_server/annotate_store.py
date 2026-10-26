@@ -17,6 +17,7 @@ import re
 from datetime import datetime, timezone
 
 from cv_experiments import annotate as ANN
+from cv_experiments import csvsafe
 from review_server import repo
 
 MODES = ("blind", "assisted")
@@ -299,16 +300,17 @@ def export_rows(conn, pid, uid, username, mode):
     return rows
 
 
-def export_csv(conn, clock, pid, user, mode):
-    """The exact CSV of the local annotation page (same header lines, same columns), for one user and one mode."""
+def export_csv(conn, clock, pid, user, mode, safe=False):
+    """The exact CSV of the local annotation page (same header lines, same columns), for one user and one mode.
+    safe=True adds the header line `# excel_safe=1` and quotes formula-looking cells (cv_experiments/csvsafe.py)."""
     meta = meta_row(conn, pid)
     fp = meta["detections_fingerprint"] if mode == "assisted" else meta["blind_fingerprint"]
     header = [("annotation_csv_version", ANN.CSV_VERSION), ("mode", mode), ("page_id", meta["page_id"]), ("box_set_sha256", fp),
               ("policy_sha256", meta["policy_sha256"] or "missing"), ("reviewer", user["username"]), ("exported_at", repo.iso(clock()))]
-    return ANN.encode_rows(export_rows(conn, pid, user["id"], user["username"], mode), header)
+    return ANN.encode_rows(export_rows(conn, pid, user["id"], user["username"], mode), header, safe=safe)
 
 
-def export_combined(conn, clock, pid):
+def export_combined(conn, clock, pid, safe=False):
     """All users, both modes, one file: the standard columns plus a trailing `mode` column. Not for score_annotations.py (use the
     per-user files); header says kind=combined."""
     meta = meta_row(conn, pid)
@@ -316,12 +318,13 @@ def export_combined(conn, clock, pid):
     users = conn.execute("SELECT id, username FROM users ORDER BY username").fetchall()
     for k, v in [("annotation_csv_version", ANN.CSV_VERSION), ("kind", "combined"), ("page_id", meta["page_id"]), ("box_set_sha256", meta["detections_fingerprint"]),
                  ("blind_box_set_sha256", meta["blind_fingerprint"]), ("policy_sha256", meta["policy_sha256"] or "missing"),
-                 ("users", ",".join(u["username"] for u in users)), ("exported_at", repo.iso(clock()))]:
+                 ("users", ",".join(u["username"] for u in users)), ("exported_at", repo.iso(clock()))] + ([(csvsafe.KEY, "1")] if safe else []):
         buf.write("# %s=%s\r\n" % (k, str(v).replace("\r", " ").replace("\n", " ")))
     w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(ANN.FIELDS + ["mode"])
     for u in users:
         for mode in MODES:
             for r in export_rows(conn, pid, u["id"], u["username"], mode):
-                w.writerow([ANN.fmt_num(r.get(k, "")) if k in ("x", "y", "w", "h") else ("" if r.get(k) is None else str(r.get(k, ""))) for k in ANN.FIELDS] + [mode])
+                row = [ANN.fmt_num(r.get(k, "")) if k in ("x", "y", "w", "h") else ("" if r.get(k) is None else str(r.get(k, ""))) for k in ANN.FIELDS] + [mode]
+                w.writerow(csvsafe.protect_row(row) if safe else row)
     return buf.getvalue()

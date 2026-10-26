@@ -16,6 +16,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from cv_experiments import csvsafe
+
 ROOT = Path(__file__).resolve().parent.parent
 JS_DIR = Path(__file__).resolve().parent / "js"
 SCHEMA_PATH = Path(__file__).resolve().parent / "annotation_schema.json"
@@ -127,13 +129,17 @@ def fmt_num(v):
     return f"{round(float(v), 2):.2f}".rstrip("0").rstrip(".")
 
 
-def encode_rows(rows, meta=None):
+def encode_rows(rows, meta=None, safe=False):
     """rows: list of dicts with FIELDS keys -> CSV text (CRLF, RFC 4180 quoting like the JS exporter).
-    meta: optional ordered [(key, value)] or dict written as leading '# key=value' lines."""
+    meta: optional ordered [(key, value)] or dict written as leading '# key=value' lines.
+    safe=True: the Excel-safe variant (cv_experiments/csvsafe.py): header line `# excel_safe=1`, formula-looking cells get a
+    leading quote. The default output is unchanged."""
     buf = io.StringIO()
-    if meta:
-        for k, v in (meta.items() if isinstance(meta, dict) else meta):
-            buf.write(f"# {k}={str(v).replace(chr(13), ' ').replace(chr(10), ' ')}\r\n")
+    items = list(meta.items() if isinstance(meta, dict) else meta) if meta else []
+    if safe:
+        items.append((csvsafe.KEY, "1"))
+    for k, v in items:
+        buf.write(f"# {k}={str(v).replace(chr(13), ' ').replace(chr(10), ' ')}\r\n")
     w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(FIELDS)
     for r in rows:
@@ -141,7 +147,7 @@ def encode_rows(rows, meta=None):
         for k in FIELDS:
             v = r.get(k, "")
             out.append(fmt_num(v) if k in ("x", "y", "w", "h") else ("" if v is None else str(v)))
-        w.writerow(out)
+        w.writerow(csvsafe.protect_row(out) if safe else out)
     return buf.getvalue()
 
 
@@ -164,13 +170,14 @@ def decode_csv(text):
     """CSV text -> (meta dict, rows). Rows are dicts of strings (x/y/w/h float or None for image-level rows).
     Columns edited/skip_reason/updated_at are optional (schema v1 files) and come back as ''."""
     meta, body = split_header(text)
+    fix = csvsafe.unprotect if csvsafe.is_safe(meta) else (lambda v: v)  # ONLY a file with `# excel_safe=1` has its quotes removed
     reader = csv.DictReader(io.StringIO(body, newline=""))
     missing = [f for f in REQUIRED_FIELDS if f not in (reader.fieldnames or [])]
     if missing:
         raise ValueError(f"annotation CSV missing columns: {missing}")
     rows = []
     for r in reader:
-        r = {k: (r.get(k) or "") for k in FIELDS}
+        r = {k: fix(r.get(k) or "") for k in FIELDS}
         for k in ("x", "y", "w", "h"):
             r[k] = float(r[k]) if r[k] != "" else None
         rows.append(r)

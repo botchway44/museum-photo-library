@@ -7,6 +7,7 @@ import re
 import secrets
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -335,4 +336,40 @@ def audit_limiter(app_state) -> AuditLimiter:
     lim = getattr(app_state, "audit_limiter", None)
     if lim is None:
         lim = app_state.audit_limiter = AuditLimiter()
+    return lim
+
+
+class WriteLimiter:
+    """Per-user cap on state-changing requests (single process, in memory). It keeps the append-only logs (decision_log,
+    annotation_log) from growing without bound when one signed-in account misbehaves: at most `per_min` requests in any 60 s,
+    `per_hour` in any hour, and `bytes_per_hour` of declared request body in any hour. A refused request is not counted.
+    hit() returns 0 when allowed, else the number of seconds to wait."""
+
+    def __init__(self, per_min, per_hour, bytes_per_hour):
+        self.per_min, self.per_hour, self.bytes_per_hour = per_min, per_hour, bytes_per_hour
+        self._lock = threading.Lock()
+        self._q = {}
+
+    def hit(self, key, now, cost=0) -> int:
+        with self._lock:
+            q = self._q.setdefault(key, deque())
+            while q and now - q[0][0] >= 3600:
+                q.popleft()
+            n_min = sum(1 for t, _ in reversed(q) if now - t < 60)
+            if n_min >= self.per_min:
+                first = [t for t, _ in q if now - t < 60][0]
+                return max(1, int(first + 60 - now) + 1)
+            if len(q) >= self.per_hour or sum(c for _, c in q) + cost > self.bytes_per_hour:
+                return max(1, int(q[0][0] + 3600 - now) + 1) if q else 1
+            q.append((now, cost))
+            if len(self._q) > 5000:
+                self._q = {k: v for k, v in self._q.items() if v and now - v[-1][0] < 3600}
+            return 0
+
+
+def write_limiter(app_state) -> WriteLimiter:
+    lim = getattr(app_state, "write_limiter", None)
+    if lim is None:
+        s = app_state.settings
+        lim = app_state.write_limiter = WriteLimiter(s.write_limit_per_min, s.write_limit_per_hour, s.write_bytes_per_hour)
     return lim

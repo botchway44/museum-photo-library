@@ -58,7 +58,7 @@ Builds are **unsigned** (macOS `hardenedRuntime` is on with `build/entitlements.
 - TLS certificate errors are never bypassed. There is no "continue anyway".
 - If the server sends no Content-Security-Policy, the shell adds a strict one (`default-src 'self'`, no inline script). Server-sent policies are left untouched. The local screens carry their own CSP.
 - **Login/cookie:** the web app sets its own `HttpOnly; Secure; SameSite=Strict` session cookie. The shell does not read, copy or store the password or token. The cookie lives in Electron's persistent partition `persist:museum-review` (inside the OS user-data folder), so you stay signed in across restarts until the server's 2 h idle / 12 h absolute limit ends the session. The web app's Logout button revokes it on the server and clears it. **File > Sign out and clear data** (app menu on macOS) wipes the whole partition (cookies, local storage, cache, auth cache) on this computer, even if the server is unreachable. Changing to a server with a different origin also wipes it.
-- Cached photos may sit in the HTTP cache (the server asks for `private, no-store`-class handling); "Sign out and clear data" removes whatever is there.
+- Cached photos may sit in the HTTP cache: the server sends photographs with `Cache-Control: private, max-age=3600` (kept for up to one hour, `REVIEW_MEDIA_MAX_AGE_S` on the server changes that), and the web app's Logout sends `Clear-Site-Data: "cache"`; "Sign out and clear data" removes whatever is there even if the server is unreachable. API responses are `no-store`.
 - Only the server URL is saved in `config.json` (mode 0600, atomic write). No secrets.
 - About (app menu / Help) shows the version, the server, and "Private museum collection - do not share outside the team."
 

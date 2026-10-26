@@ -37,8 +37,7 @@ def _make_user(settings, args, role, env_name, generate=False):
     hasher = security.Hasher(settings)
     pw, from_env = (None, False) if generate else _password(env_name)
     try:
-        with db.tx(conn):
-            uid, used, generated = create_user_checked(conn, settings, hasher, args.username, args.display_name, role, pw, "cli", None)
+        uid, used, generated = create_user_checked(conn, settings, hasher, args.username, args.display_name, role, pw, "cli", None)
         if not generated and not from_env:  # typed by the operator at a prompt: they chose it themselves
             conn.execute("UPDATE users SET must_change=0 WHERE id=?", (uid,))
     except ApiError as e:
@@ -80,6 +79,7 @@ def main(argv=None):
     p = sub.add_parser("export")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--package-id")
+    p.add_argument("--excel-safe", action="store_true", help="Excel-safe variant (header `# excel_safe=1`, formula-looking cells quoted); merge_reviews.py reads it too")
     p = sub.add_parser("serve")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -102,11 +102,12 @@ def main(argv=None):
                 raise SystemExit("error: no such user")
             generated = not args.prompt and not os.environ.get("REVIEW_USER_PASSWORD")
             pw = security.generate_password() if generated else _password("REVIEW_USER_PASSWORD")[0]
-            err = security.check_password_policy(pw, u["username"], settings.min_password_len)
+            err = security.check_password_policy(pw, u["username"], settings.min_password_len, u["display_name"])
             if err:
                 raise SystemExit("error: " + err)
+            pw_hash = hasher.hash(pw)  # before the write transaction
             with db.tx(conn):
-                repo.set_password(conn, u["id"], hasher.hash(pw), True)
+                repo.set_password(conn, u["id"], pw_hash, True)
                 repo.revoke_sessions(conn, u["id"])
                 repo.audit(conn, settings.clock, "cli", "password_reset", {"username": u["username"]})
         finally:
@@ -163,8 +164,8 @@ def main(argv=None):
         out = Path(args.out_dir)
         out.mkdir(parents=True, exist_ok=True)
         pid = recs[0]["package_id"] if recs else "empty"
-        path = out / ("review-export-%s.csv" % pid)
-        path.write_text(export.to_csv(recs), encoding="utf-8", newline="")
+        path = out / ("review-export-%s%s.csv" % (pid, "-excel-safe" if args.excel_safe else ""))
+        path.write_text(export.to_csv(recs, safe=args.excel_safe), encoding="utf-8", newline="")
         os.chmod(path, 0o600)
         print("wrote %d rows to %s (merge with: scripts/merge_reviews.py --in-dir %s)" % (len(recs), path, out))
     elif args.cmd == "serve":

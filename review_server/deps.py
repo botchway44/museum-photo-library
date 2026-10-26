@@ -71,8 +71,18 @@ def anonymous():
 
 def account(request: Request, auth: Auth = Depends(current)) -> Auth:
     """Any authenticated session, even one that still has to change its password. CSRF enforced."""
-    if request.method in UNSAFE and not security.safe_equal(request.headers.get("x-csrf-token", ""), auth.csrf):
-        raise ApiError(403, "csrf_failed", "Missing or invalid CSRF token.")
+    if request.method in UNSAFE:
+        if not security.safe_equal(request.headers.get("x-csrf-token", ""), auth.csrf):
+            raise ApiError(403, "csrf_failed", "Missing or invalid CSRF token.")
+        st = request.app.state
+        try:
+            cost = int(request.headers.get("content-length") or st.settings.json_limit_bytes)
+        except ValueError:
+            cost = st.settings.json_limit_bytes
+        # package uploads are one request each; their size is limited separately
+        wait = security.write_limiter(st).hit(auth.uid, st.settings.clock(), min(max(cost, 0), st.settings.json_limit_bytes))
+        if wait:
+            raise ApiError(429, "rate_limited", "You are saving too fast. Wait a moment and try again.", headers={"Retry-After": str(wait)})
     return auth
 
 
@@ -88,6 +98,10 @@ def admin(auth: Auth = Depends(reviewer)) -> Auth:
     return auth
 
 
+def _no_constant(name):
+    raise ValueError("NaN / Infinity are not valid JSON")
+
+
 def body(model, ctx=reviewer):
     """Dependency factory: parse + validate a JSON body only after the route's auth dependency passed."""
     async def dep(request: Request, _auth=Depends(ctx)):
@@ -96,7 +110,7 @@ def body(model, ctx=reviewer):
             raise ApiError(415)
         raw = await request.body()
         try:
-            data = json.loads(raw.decode("utf-8")) if raw else {}
+            data = json.loads(raw.decode("utf-8"), parse_constant=_no_constant) if raw else {}
             return model.model_validate(data)
         except (ValueError, UnicodeDecodeError, RecursionError) as e:  # RecursionError: deeply nested JSON
             if isinstance(e, ValidationError):

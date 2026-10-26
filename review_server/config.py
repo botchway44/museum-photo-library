@@ -6,6 +6,8 @@ REVIEW_SECRET_KEY      required in prod (>= 32 chars); keys the session-token HM
 REVIEW_INSECURE_COOKIES=1  dev only: drop the Secure cookie flag (plain http://localhost); refused in prod
 REVIEW_ALLOWED_ORIGINS comma list of extra allowed Origin values (same-origin is always allowed)
 REVIEW_MAX_PACKAGE_MB  upload limit for the package import route (default 600)
+REVIEW_MAX_UNPACKED_MB total size a package may have once unpacked (default 1.5 x REVIEW_MAX_PACKAGE_MB)
+REVIEW_WRITE_LIMIT_PER_MIN  per-user cap on answer-saving requests per minute (default 240; 4000 per hour)
 REVIEW_MEDIA_MAX_AGE_S browser cache lifetime for photos, seconds (default 3600; 0 = no-store)
 REVIEW_ARGON2_TIME_COST / REVIEW_ARGON2_MEMORY_KIB / REVIEW_ARGON2_PARALLELISM   argon2id cost (default 3 / 47104 / 1)
 REVIEW_ARGON2_CONCURRENCY  argon2 runs allowed at once in the whole process (default 2; memory = this x memory_kib)
@@ -40,6 +42,10 @@ class Settings:
     session_idle_s: int = 2 * 3600
     json_limit_bytes: int = 64 * 1024
     max_package_bytes: int = 600 * 1024 * 1024
+    max_unpacked_bytes: Optional[int] = None  # None: 1.5 x max_package_bytes
+    write_limit_per_min: int = 240           # per user: PUT/POST/DELETE requests that write answers (decision-log growth)
+    write_limit_per_hour: int = 4000
+    write_bytes_per_hour: int = 48 * 1024 * 1024  # declared request-body bytes per user per hour (about 700 maximum-size saves)
     media_max_age_s: int = 3600
     # login throttling: failures inside window_s; lockout grows 30 s * 2^(excess) up to max_lockout_s
     lockout_window_s: int = 15 * 60
@@ -69,6 +75,10 @@ class Settings:
     @property
     def prod(self) -> bool:
         return self.env == "prod"
+
+    @property
+    def unpacked_limit_bytes(self) -> int:
+        return int(self.max_unpacked_bytes if self.max_unpacked_bytes is not None else self.max_package_bytes * 1.5)
 
     @property
     def secure_cookies(self) -> bool:
@@ -102,6 +112,10 @@ class Settings:
         s.allowed_origins = tuple(o.strip().rstrip("/") for o in (e.get("REVIEW_ALLOWED_ORIGINS") or "").split(",") if o.strip())
         if e.get("REVIEW_MAX_PACKAGE_MB"):
             s.max_package_bytes = int(float(e["REVIEW_MAX_PACKAGE_MB"]) * 1024 * 1024)
+        if e.get("REVIEW_MAX_UNPACKED_MB"):
+            s.max_unpacked_bytes = int(float(e["REVIEW_MAX_UNPACKED_MB"]) * 1024 * 1024)
+        if e.get("REVIEW_WRITE_LIMIT_PER_MIN"):
+            s.write_limit_per_min = int(e["REVIEW_WRITE_LIMIT_PER_MIN"])
         if e.get("REVIEW_MEDIA_MAX_AGE_S"):
             s.media_max_age_s = max(0, int(e["REVIEW_MEDIA_MAX_AGE_S"]))
         for env_name, attr, cast in (("REVIEW_ARGON2_TIME_COST", "argon2_time_cost", int), ("REVIEW_ARGON2_MEMORY_KIB", "argon2_memory_kib", int),

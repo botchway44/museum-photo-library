@@ -1,6 +1,7 @@
 """Shared fixtures for tests/test_server_*.py: tiny package, settings with cheap argon2, users, logged-in clients."""
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,6 +57,16 @@ def make_package(folder, package_id="abc123def456", n=12):
         (folder / "thumbs" / (i + ".jpg")).write_bytes(jpeg_bytes(k))
         (folder / "crops" / (i + "_0.jpg")).write_bytes(jpeg_bytes(k + 50))
     (folder / "index.html").write_text("<html>ignored</html>")
+    return data
+
+
+def make_big_package(folder, total_mb=100, n=16, package_id="abc123def456"):
+    """Real-size package: every thumbnail is padded with random bytes after the JPEG end marker (still starts with FFD8FF, does not
+    compress), so the zip is about total_mb. Each padded file must stay under packages.MAX_MEDIA_FILE (8 MiB)."""
+    data = make_package(folder, n=n, package_id=package_id)
+    pad = int(total_mb * 1024 * 1024 / n) - 1000
+    for p in sorted((Path(folder) / "thumbs").glob("*.jpg")):
+        p.write_bytes(p.read_bytes() + os.urandom(pad))
     return data
 
 

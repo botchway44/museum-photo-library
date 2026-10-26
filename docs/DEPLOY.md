@@ -14,7 +14,7 @@ internet --443/80--> Caddy (automatic HTTPS, gzip, body limits, cookie-free acce
               volume review_backups (/backups)
 ```
 
-Only thumbnails (<= 800 px) and 160 px face crops are uploaded; original scans never are. The Docker image contains code only (verified; see "Image contents" below).
+Only thumbnails (<= 800 px), 160 px face crops and the <= 1600 px display copies of the pilot images (face labelling) are uploaded; original scans never are. The Docker image contains code only (verified; see "Image contents" below).
 
 Files: `deploy/Dockerfile`, `deploy/docker-compose.yml`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/docker-compose.local.yml` (test on your own computer), `.dockerignore` (repo root), `scripts/backup_server.sh`, `scripts/restore_server.sh`.
 
@@ -60,13 +60,13 @@ Cost estimate (an estimate, check current prices): a 2 GB VPS is roughly 5 to 12
     docker compose exec -it app python -m review_server create-admin <admin-name>
     ```
     The password must be at least 12 characters and is forced to change at first login. Then create reviewers from the web admin page (see `docs/ADMIN_GUIDE.md`).
-12. **Upload the review package.** On your own computer build it (`scripts/build_review_package.py`, see `docs/REVIEW_WORKFLOW.md`), then:
+12. **Upload the review package.** (Day-to-day commands such as `purge`, `delete-user`, `argon2-bench` and `export --excel-safe` are listed in `docs/SERVER_OPERATIONS.md`, "Command reference".) On your own computer build it (`scripts/build_review_package.py`, see `docs/REVIEW_WORKFLOW.md`), then:
     ```
     scp var/outputs/museum-review-<date>.zip <user>@<server>:museum/deploy/incoming/
     ssh <user>@<server> 'cd museum/deploy && docker compose exec app python -m review_server import-package /incoming/museum-review-<date>.zip'
     ssh <user>@<server> 'rm museum/deploy/incoming/museum-review-<date>.zip'
     ```
-    The import refuses to replace a package that already has decisions unless forced. Do not rebuild a package with different data or seed after reviewers started; item ids change.
+    The import refuses to replace a package that already has decisions unless forced. Do not rebuild a package with different data or seed after reviewers started; item ids change. The administrator can also upload the zip on the Admin page ("Import review package"); both routes use the same checks and limits (see "Package import limits" below). A package built with the face-labelling section holds the model's boxes for the blind photographs: never hand that zip to offline reviewers.
 13. **Schedule backups** and test one restore before real reviewing starts (`docs/SERVER_OPERATIONS.md`).
 14. **Tell reviewers** the URL, give each their username and initial password through a different channel from the URL (for example the password by phone or a password manager share), and have them change it at first login.
 
@@ -95,10 +95,29 @@ docker run --rm --entrypoint sh museum-review:latest -c 'find /app /data /backup
 
 - HTTPS is automatic (Let's Encrypt via Caddy), HTTP is redirected to HTTPS. HSTS and the other security headers are emitted by the app and passed through unchanged by Caddy.
 - The access log is JSON on stdout with `Cookie`, `Set-Cookie`, `Authorization` and `X-Csrf-Token` removed. Docker keeps 5 files of 10 MB per service (about 50 MB), which is the log retention. Application audit entries (logins, failures, admin actions, exports) live in the database and are included in backups.
-- Request bodies are limited to 2 MB, except `POST /api/admin/package` (1 GB).
+- Request bodies are limited to 2 MB at Caddy (64 KiB in the app), except `POST /api/admin/package`: 1 GB at Caddy and `REVIEW_MAX_PACKAGE_MB` (default 600) in the app.
 - Client addresses: Caddy is configured with no `trusted_proxies`, so it discards any `X-Forwarded-For` a client sends and sets it to the address it actually saw. The app trusts that header only from Caddy's fixed address on the internal network (`10.77.88.10`, set in `docker-compose.yml` as the network's `ipv4_address` and in `REVIEW_FORWARDED_ALLOW_IPS`; never `*`). If `10.77.88.0/24` collides with a network you use, change the subnet and both addresses together. Do not put another proxy or CDN in front without revisiting this. Checked on a local stack: a request carrying `X-Forwarded-For: 6.6.6.6` was recorded with the real peer address; with the previous configuration (private ranges trusted, `*` allowed) it was recorded as 6.6.6.6, which let an attacker pick a fresh address per guess.
 - Password hashing: argon2id, default m = 46 MiB (47104 KiB), t = 3, p = 1 (`REVIEW_ARGON2_MEMORY_KIB`, `REVIEW_ARGON2_TIME_COST`, `REVIEW_ARGON2_PARALLELISM`). That is above both OWASP argon2id minimum profiles (46 MiB/t=1/p=1 and 19 MiB/t=2/p=1); p=1 because a 1 vCPU VPS gains nothing from extra lanes. At most `REVIEW_ARGON2_CONCURRENCY` (default 2) hashes run at once, so peak hashing memory is about 2 x 46 MiB whatever a burst of logins does; logins that cannot get a slot within 2 s get `503` with `Retry-After`, and one address may have 3 logins in flight (`429`). A verification took about 50 ms in a 1-CPU-limited container on an Apple M-series laptop; the target on the production machine is 100 to 300 ms, which a typical 1 vCPU cloud server should land in (assumption, not measured on a VPS). Measure on your server and raise `REVIEW_ARGON2_TIME_COST` if it is under ~100 ms: `docker compose exec app python -m review_server argon2-bench`. Existing hashes are upgraded silently at the user's next login.
 - Backups and restores stage on the backup volume and the data volume respectively, never in `/tmp` (a 64 MB tmpfs in the compose file): keep free space on those volumes of about the size of the media folder (backup) or of the archive contents (restore).
+- Rate limit on saving: each signed-in user may send at most `REVIEW_WRITE_LIMIT_PER_MIN` (default 240) answer-saving requests per minute and 4000 per hour (and about 48 MiB of declared request bodies per hour); beyond that the API answers `429` with `Retry-After` and the page waits and retries. This keeps the append-only decision and annotation logs from growing without bound when one account misbehaves. The counters are in memory (one process), so a restart resets them.
+- Browser caching of photographs (decision of the museum project): `GET /media/...` answers `Cache-Control: private, max-age=3600` with `Vary: Cookie` and an `ETag`. `private` keeps photographs out of shared caches (Caddy does not cache; no CDN may be put in front), the browser keeps them for up to one hour, and signing out sends `Clear-Site-Data: "cache"`. A person whose account is disabled can therefore still see photographs already cached on their own computer for up to an hour. `REVIEW_MEDIA_MAX_AGE_S` changes the lifetime (`0` = `private, no-store`, nothing is kept). All `/api/...` responses are `no-store`.
+
+### Package import limits
+
+Applies to the Admin-page upload, `POST /api/admin/package` and `python -m review_server import-package`.
+
+| Limit | Default | Setting |
+|---|---|---|
+| Upload (zip) size, checked while the body is streamed | 600 MB | `REVIEW_MAX_PACKAGE_MB` (keep it at or below Caddy's 1 GB) |
+| Total size once unpacked (bytes actually written, not the sizes the zip claims) | 1.5 x the upload limit (900 MB) | `REVIEW_MAX_UNPACKED_MB` |
+| One photograph | 8 MiB | fixed (`MAX_MEDIA_FILE`) |
+| `data.json` / `annotate.json` | 32 MiB / 8 MiB | fixed |
+| Entries in the zip | 20 000 | fixed |
+| Compression ratio of any entry of 256 KiB or more | 200:1 | fixed; a higher ratio refuses the archive as a decompression bomb |
+
+How it behaves: the upload is streamed straight to a temporary folder `/data/pkg-<random>/` on the data volume (never `/tmp`, which is a 64 MB tmpfs; no multipart spool file is created), an over-limit upload is refused as soon as the limit is crossed (also without a `Content-Length`), and the folder is removed afterwards. The import then reads the zip member by member: only `data.json`, `annotate/annotate.json` and the photographs that those files refer to are extracted, one at a time in 1 MiB chunks, into `/data/media/.staging-<random>/`, so memory stays flat (measured: RSS 75 to 123 MB for a 95 MB package through the running server; a 460 MB bomb of 457 KB is refused in milliseconds with no growth). Unreferenced or oddly named entries are never read. Names with `..`, absolute paths, backslashes, drive letters, duplicate names, encrypted entries and symlinks are refused. The database change is one transaction and the staged folder is renamed into place; any failure removes the staging folder. Only one import runs at a time (a second one gets `409 import_busy`). A server killed in the middle leaves a `pkg-*` or `.staging-*` folder that the next start deletes.
+
+Free space needed on the data volume during an import: the zip (up to 600 MB) plus the unpacked photographs (about the zip size for JPEG) plus, when replacing a package, the old media until the swap; plan for roughly 2.5 x the zip size. Check with `df -h` before importing a large package. `import-package` from the command line skips the upload step (no copy of the zip) and needs about 1 x the zip size.
 
 ### Client addresses, IPv6 and the userland proxy
 

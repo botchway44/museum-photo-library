@@ -2,6 +2,37 @@
 
 All commands run on the server in `museum/deploy/` unless noted. Replace `docker compose` with `docker compose -f docker-compose.yml -f docker-compose.local.yml --env-file .env.local` when testing locally. First-time setup is in `docs/DEPLOY.md`.
 
+## Command reference
+
+All are `docker compose exec app python -m review_server [--data-dir DIR] <command>` (or `python -m review_server ...` outside Docker with `REVIEW_DATA_DIR` set). Passwords are never taken from the command line: they come from a hidden prompt, from `REVIEW_ADMIN_PASSWORD` / `REVIEW_USER_PASSWORD` in the environment, or are generated and printed once.
+
+| Command | What it does |
+|---|---|
+| `create-admin <name> [--display-name X]` | New administrator; hidden prompt or `REVIEW_ADMIN_PASSWORD`. A password typed at the prompt is final; one from the environment must be changed at first sign-in. The password must pass the policy (12+ characters, not the name, not common). |
+| `create-user <name> [--role reviewer\|admin] [--display-name X] [--prompt]` | New user; without `--prompt` a random password is generated and printed once, change forced at first sign-in. |
+| `reset-password <name> [--prompt]` | New password (generated and printed once, or prompted); every session of that user is revoked and a change is forced. The policy also checks the user's stored display name. |
+| `import-package <zip or folder> [--force]` | Import a review package (see "Package import" below). |
+| `export --out-dir DIR [--package-id ID] [--excel-safe]` | Decisions as `review-export-<package>.csv` (mode 600), the file `scripts/merge_reviews.py` reads. `--excel-safe` writes `review-export-<package>-excel-safe.csv` (header `# excel_safe=1`, cells starting `=+-@` quoted) for opening in a spreadsheet; merge reads both identically. |
+| `purge [--audit-days N] [--sessions] [--dry-run]` | Delete expired/idle sessions (with `--sessions`), old sign-in attempts and audit rows older than N days (default `REVIEW_AUDIT_RETENTION_DAYS`, 365). Never touches decisions, comments or annotations. Prints the counts. |
+| `delete-user <name> [--yes]` | Anonymise a user (`deleted-<id>`), keep their answers, remove sessions, attempts and the name from the audit log. Asks you to type `DELETE` unless `--yes`. Refuses the last active admin. |
+| `argon2-bench [--runs N]` | Median/max time of one password check with the configured argon2 settings; run on the production machine, target 100 to 300 ms. |
+| `serve [--host H] [--port P]` | Start the server (the container does this). |
+
+Face-labelling exports and progress are on the Admin page (and `GET /api/admin/annotate/...`); each export route takes `?safe=1` for the Excel-safe variant.
+
+## Package import (Admin page, API and `import-package`)
+
+Limits, memory behaviour, disk needs and the error codes are in `docs/DEPLOY.md` ("Package import limits"). Operationally:
+
+- Error codes the Admin page shows as plain text: `unsafe_archive` (bad names, duplicate entries, decompression bomb), `payload_too_large` (HTTP 413: upload over `REVIEW_MAX_PACKAGE_MB`), `too_large` (unpacked size over `REVIEW_MAX_UNPACKED_MB`, a photograph over 8 MiB, too many files), `bad_package` (format, missing photographs, blind photograph shown in a review task, face-labelling section that does not verify), `bad_source` (not a zip, no `data.json`), `already_imported` and `has_decisions` (use force only knowingly), `import_busy` (another import is running).
+- A raised limit needs the proxy to allow it too: Caddy's `request_body max_size` for `/api/admin/package` is 1 GB.
+- `ls /data` should never show `pkg-*` folders and `ls /data/media` never `.staging-*` folders except during an import; they are removed after every import and at start-up.
+- Disk full during an import leaves the previous package untouched (the swap is the last step).
+
+## Browser cache of photographs
+
+Photographs are served `Cache-Control: private, max-age=3600` (a person's browser keeps them for up to an hour, shared caches never); `REVIEW_MEDIA_MAX_AGE_S=0` switches that off (`private, no-store`). Signing out clears the browser's cache for the site. After disabling a user, photographs already in their browser stay visible there for up to an hour; the server no longer sends them anything. API responses (answers, names, exports) are never cached.
+
 ## Backups
 
 `scripts/backup_server.sh` makes one `review-backup-<UTC timestamp>.tar.gz` per run: an SQLite online backup of the database (taken with SQLite's backup API through python, so it is consistent while the app is running; the live file is never copied), a copy of the media folder, and a SHA-256 manifest. It checks the backup copy with `PRAGMA integrity_check`, writes files with mode 600 and keeps the newest N archives (default 14, `--keep N` or `BACKUP_KEEP`). It stages in a hidden directory on the backup volume (needs free space of about the media size plus the archive), not in `/tmp`, which is a 64 MB tmpfs in the container. The script is inside the app image and writes to the `review_backups` volume (`/backups`).
@@ -68,7 +99,7 @@ Normally the museum administrator does this in the web app (`docs/ADMIN_GUIDE.md
 ```
 docker compose exec -it app python -m review_server create-admin <name>      # another admin
 ```
-Disabling a user (web admin page: Disable) revokes their sessions at once and keeps their decisions. Resetting a password revokes their sessions and forces a change at next login. If no admin can sign in, run `create-admin` again with a new name.
+The passwords given by `create-user`/`reset-password`, or typed, are checked against the same policy as in the web app (including the person's display name). Disabling a user (web admin page: Disable) revokes their sessions at once and keeps their decisions. Resetting a password revokes their sessions and forces a change at next login. If no admin can sign in, run `create-admin` again with a new name.
 
 ## Rotate the secret key
 
@@ -79,13 +110,13 @@ Disabling a user (web admin page: Disable) revokes their sessions at once and ke
 
 ## Export decisions and merge
 
-1. Admin page, Export (or `GET /api/admin/export.csv` while signed in as admin) downloads a CSV with the same columns as the offline page's export.
+1. Admin page, Export: **Download for Excel (safe)** (or `GET /api/admin/export.csv?safe=1`) or **Download raw CSV (for scripts)** (`GET /api/admin/export.csv`) downloads a CSV with the same columns as the offline page's export. The safe file starts with `# excel_safe=1` and has a quote in front of every cell that begins with `=`, `+`, `-`, `@`, a tab or a line break, so a note like `=HYPERLINK(...)` cannot run as a spreadsheet formula; `merge_reviews.py` and `score_annotations.py` strip exactly that quote, but only from files that carry the header line, so both variants give identical results. Open only the safe one in Excel; never save a spreadsheet's re-export over the original.
 2. On your computer put it in a folder with any older exports and run, from the project root:
 ```
 .venv/bin/python scripts/merge_reviews.py --in-dir var/outputs/review_exports
 .venv/bin/python scripts/eval_reviews.py
 ```
-See `docs/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names and typed corrections: store them under `data/private/` or `var/` only. Exporting is recorded in the audit log.
+See `docs/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names and typed corrections: store them under `data/private/` or `var/` only. Exporting is recorded in the audit log (with `"safe": true/false`). Face-labelling exports (Admin page, per user and mode) go to `scripts/score_annotations.py` the same way, safe or raw. The local annotation page (`cv_experiments/js/annmath.js`) does not understand the safe variant: use the raw file if you want to load a server export back into the local tool.
 
 ## Retention, purging and removing a person
 

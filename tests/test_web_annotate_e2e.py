@@ -133,14 +133,27 @@ class TestAnnotateEndToEnd(unittest.TestCase):
         c.goto(self.base + "/admin.html")
         c.wait("document.querySelector('#ann-progress tr[data-user=review1]')", 15, "admin annotate progress")
         row = c.ev("(function(){var r=document.querySelector('#ann-progress tr[data-user=review1]');return {blind:r.querySelector('.ann-blind').textContent,assisted:r.querySelector('.ann-assisted').textContent,unlocked:r.querySelector('.ann-unlocked').textContent,btn:r.querySelectorAll('button').length}})()")
-        check("admin: per-user annotation progress", row["blind"] == "1/3" and row["assisted"].startswith("2/4") and "(2 skipped)" in row["assisted"] and row["unlocked"] == "1" and row["btn"] == 2, str(row))
+        check("admin: per-user annotation progress", row["blind"] == "1/3" and row["assisted"].startswith("2/4") and "(2 skipped)" in row["assisted"] and row["unlocked"] == "1" and row["btn"] == 4, str(row))  # blind / assisted, each as Excel-safe and raw
         row2 = c.ev("document.querySelector('#ann-progress tr[data-user=review2]').querySelector('.ann-blind').textContent")
         check("admin: other user has no progress", row2 == "0/3")
+        check("admin: the Excel-safe download is the primary export button",
+              c.ev("(function(){var b=document.getElementById('btn-export');return b.textContent+'|'+b.className})()") == "Download for Excel (safe)|b good"
+              and c.ev("document.getElementById('btn-export-raw').textContent") == "Download raw CSV (for scripts)")
+        c.click("#ann-progress tr[data-user=review1] .ann-dl-blind")
+        c.wait("document.querySelector('#msg').textContent==='Exported blind annotations of review1.'", 10)
+        check("admin: per-user Excel-safe button downloads", True)
+        c.click("#btn-ann-combined")
+        c.wait("document.querySelector('#msg').textContent==='Exported.'", 10)
+        check("admin: combined Excel-safe button downloads", True)
+        # the files the admin gets from the primary (safe) buttons are what gets scored; the raw files must decode to the same rows
         texts = {}
         for mode in ("assisted", "blind"):
-            r = W.page_get(c, "/api/admin/annotate/export.csv?user=review1&mode=" + mode)
-            check("admin: export %s" % mode, r["status"] == 200, r["text"][:100])
+            r = W.page_get(c, "/api/admin/annotate/export.csv?safe=1&user=review1&mode=" + mode)
+            check("admin: export %s (Excel safe)" % mode, r["status"] == 200 and "# excel_safe=1" in r["text"].split("image_id,face_id")[0], r["text"][:100])
             texts[mode] = r["text"]
+            raw = W.page_get(c, "/api/admin/annotate/export.csv?user=review1&mode=" + mode)
+            check("admin: raw export %s decodes to the same rows" % mode, raw["status"] == 200 and "excel_safe" not in raw["text"]
+                  and annotate.decode_csv(raw["text"])[1] == annotate.decode_csv(r["text"])[1])
         comb = W.page_get(c, "/api/admin/annotate/export-combined.csv")
         check("admin: combined export", comb["status"] == 200 and "# kind=combined" in comb["text"] and "review1" in comb["text"])
         check("admin: combined export has no blind model rows of the other user", "review2" not in comb["text"].split("image_id,face_id")[1])

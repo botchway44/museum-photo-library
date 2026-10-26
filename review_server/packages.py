@@ -13,7 +13,9 @@ import re
 import secrets
 import shutil
 import stat
+import threading
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 from cv_experiments import annotate as ANN
@@ -29,7 +31,7 @@ ANNOTATE_FILE = "annotate/annotate.json"
 ANNOTATE_FORMAT = "museum-annotate-v1"
 ANNOTATE_FILE_RE = re.compile(r"^annotate/images/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\.jpg$")
 MAX_ANNOTATE_JSON = 8 * 1024 * 1024
-MAX_DATA_JSON = 64 * 1024 * 1024
+MAX_DATA_JSON = 32 * 1024 * 1024
 MAX_MEDIA_FILE = 8 * 1024 * 1024
 MAX_ENTRIES = 20000
 MAX_ITEM_JSON = 400 * 1024
@@ -47,52 +49,152 @@ def _check_name(name):
         raise PackageError("unsafe_archive", "The archive contains an unsafe path.")
 
 
-class _Source:
-    """Yields (relative name, bytes) for allowed members; enforces limits while reading."""
+MAX_COMPRESSION_RATIO = 200       # declared size / compressed size; real JPEG and JSON are far below (JPEG ~1, JSON ~10-20)
+RATIO_MIN_SIZE = 256 * 1024       # smaller entries cannot hurt and are not ratio-checked
+COPY_CHUNK = 1024 * 1024
+_IMPORT_LOCK = threading.Lock()   # one import at a time per process (a double click must not start two)
 
-    def __init__(self, path, max_total):
-        self.path = Path(path)
-        self.max_total = max_total
-        self.total = 0
 
-    def _take(self, fh, limit):
-        data = fh.read(limit + 1)
+class _Budget:
+    """Counts the bytes ACTUALLY written (the sizes a zip declares are not trusted)."""
+
+    def __init__(self, cap):
+        self.cap, self.used = cap, 0
+
+    def add(self, n):
+        self.used += n
+        if self.used > self.cap:
+            raise PackageError("too_large", "The package is too large once unpacked.")
+
+
+class _Archive:
+    """The entries of a package that can matter: data.json, annotate/annotate.json and media with a valid name.
+    `rels` maps relative name -> declared size. Everything else (index.html, data.js, README, odd names) is ignored and never read."""
+
+    def __init__(self):
+        self.rels = {}
+
+    def open(self, rel):  # -> binary file object (context manager)
+        raise NotImplementedError
+
+    def close(self):
+        pass
+
+    def read_small(self, rel, limit, budget):
+        if rel not in self.rels:
+            return None
+        if self.rels[rel] > limit:
+            raise PackageError("too_large", "A file in the package is too large.")
+        with self.open(rel) as fh:
+            data = fh.read(limit + 1)
         if len(data) > limit:
             raise PackageError("too_large", "A file in the package is too large.")
-        self.total += len(data)
-        if self.total > self.max_total:
-            raise PackageError("too_large", "The package is too large.")
+        budget.add(len(data))
         return data
 
-    def members(self):
-        if self.path.is_dir():
-            yield from self._dir()
-        elif self.path.is_file() and zipfile.is_zipfile(self.path):
-            yield from self._zip()
-        else:
-            raise PackageError("bad_source", "Source must be a package folder or a zip file.")
+    def extract(self, rel, dest, limit, budget, jpeg=True):
+        """Copy one member to `dest` in 1 MiB chunks. Stops as soon as the member or the total budget is exceeded."""
+        n = 0
+        with self.open(rel) as src, open(dest, "wb") as out:
+            while True:
+                chunk = src.read(COPY_CHUNK)
+                if not chunk:
+                    break
+                if n == 0 and jpeg and chunk[:3] != b"\xff\xd8\xff":
+                    raise PackageError("bad_package", "A photo is not a JPEG.")
+                n += len(chunk)
+                if n > limit:
+                    raise PackageError("too_large", "A file in the package is too large.")
+                budget.add(len(chunk))
+                out.write(chunk)
+        if n == 0 and jpeg:
+            raise PackageError("bad_package", "A photo is not a JPEG.")
+        return n
 
-    def _dir(self):
-        root = self.path
+
+class _ZipArchive(_Archive):
+    def __init__(self, path, max_total):
+        super().__init__()
+        try:
+            self.z = zipfile.ZipFile(path)
+        except (zipfile.BadZipFile, OSError):
+            raise PackageError("bad_source", "Source must be a package folder or a zip file.")
+        try:
+            self._scan(max_total)
+        except BaseException:
+            self.z.close()
+            raise
+
+    def _scan(self, max_total):
+        infos = self.z.infolist()
+        if len(infos) > MAX_ENTRIES:
+            raise PackageError("too_large", "Too many files in the archive.")
+        declared, seen = 0, set()
+        for zi in infos:
+            _check_name(zi.filename)  # every entry, including ignored ones
+            if zi.flag_bits & 0x1:
+                raise PackageError("bad_source", "Encrypted archives are not supported.")
+            if zi.filename in seen:
+                raise PackageError("unsafe_archive", "The archive contains the same name twice.")
+            seen.add(zi.filename)
+            if zi.is_dir():
+                continue
+            declared += zi.file_size
+            if zi.file_size >= RATIO_MIN_SIZE and zi.file_size > MAX_COMPRESSION_RATIO * max(zi.compress_size, 1):
+                raise PackageError("unsafe_archive", "The archive looks like a decompression bomb (an entry expands more than %dx)." % MAX_COMPRESSION_RATIO)
+        if declared > max_total:  # also catches overlapping-entry bombs whose entries each look harmless
+            raise PackageError("too_large", "The package is too large once unpacked.")
+        names = [zi.filename for zi in infos if not zi.is_dir()]
+        if "data.json" in names:
+            prefix = ""
+        else:
+            tops = {n.split("/", 1)[0] for n in names if "/" in n}
+            cands = [t for t in tops if t + "/data.json" in names]
+            if len(cands) != 1:
+                raise PackageError("bad_source", "data.json not found.")
+            prefix = cands[0] + "/"
+        self.members = {}
+        for zi in infos:
+            if zi.is_dir() or not zi.filename.startswith(prefix):
+                continue
+            mode = zi.external_attr >> 16
+            if mode and stat.S_ISLNK(mode):
+                continue
+            rel = zi.filename[len(prefix):]
+            if rel == "data.json" or rel == ANNOTATE_FILE or MEDIA_RE.match(rel):
+                self.members[rel] = zi
+                self.rels[rel] = zi.file_size
+
+    def open(self, rel):
+        try:
+            return self.z.open(self.members[rel])
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error):
+            raise PackageError("bad_source", "The zip file is damaged or uses an unsupported format.")
+
+    def close(self):
+        self.z.close()
+
+
+class _DirArchive(_Archive):
+    def __init__(self, root):
+        super().__init__()
         top = [e for e in os.scandir(root)]
-        base = root
+        base = Path(root)
         if not any(e.name == "data.json" for e in top):  # a folder holding one package folder
             subs = [e for e in top if e.is_dir(follow_symlinks=False) and (Path(e.path) / "data.json").is_file()]
             if len(subs) != 1:
                 raise PackageError("bad_source", "data.json not found.")
             base = Path(subs[0].path)
-        for rel in ("data.json",):
-            p = base / rel
-            if not p.is_file() or p.is_symlink():
-                raise PackageError("bad_source", "data.json not found.")
-            with open(p, "rb") as fh:
-                yield rel, self._take(fh, MAX_DATA_JSON)
+        self.base = base
+        p = base / "data.json"
+        if not p.is_file() or p.is_symlink():
+            raise PackageError("bad_source", "data.json not found.")
+        self.rels["data.json"] = p.stat().st_size
         ann = base / "annotate"
         if ann.is_dir() and not ann.is_symlink():
             p = ann / "annotate.json"
             if p.is_file() and not p.is_symlink():
-                with open(p, "rb") as fh:
-                    yield ANNOTATE_FILE, self._take(fh, MAX_ANNOTATE_JSON)
+                self.rels[ANNOTATE_FILE] = p.stat().st_size
         for sub in ("thumbs", "crops", "annotate/images"):
             d = base / sub
             if not d.is_dir() or d.is_symlink() or (sub.startswith("annotate/") and ann.is_symlink()):
@@ -101,44 +203,30 @@ class _Source:
                 rel = sub + "/" + e.name
                 if e.is_symlink() or not e.is_file(follow_symlinks=False) or not MEDIA_RE.match(rel):
                     continue
-                with open(e.path, "rb") as fh:
-                    yield rel, self._take(fh, MAX_MEDIA_FILE)
+                self.rels[rel] = e.stat().st_size
+                if len(self.rels) > MAX_ENTRIES:
+                    raise PackageError("too_large", "Too many files in the package.")
 
-    def _zip(self):
-        with zipfile.ZipFile(self.path) as z:
-            infos = z.infolist()
-            if len(infos) > MAX_ENTRIES:
-                raise PackageError("too_large", "Too many files in the archive.")
-            for zi in infos:
-                _check_name(zi.filename)  # every entry, including ignored ones
-            names = [zi.filename for zi in infos if not zi.is_dir()]
-            if "data.json" in names:
-                prefix = ""
-            else:
-                tops = {n.split("/", 1)[0] for n in names if "/" in n}
-                cands = [t for t in tops if t + "/data.json" in names]
-                if len(cands) != 1:
-                    raise PackageError("bad_source", "data.json not found.")
-                prefix = cands[0] + "/"
-            for zi in infos:
-                if zi.is_dir() or not zi.filename.startswith(prefix):
-                    continue
-                mode = zi.external_attr >> 16
-                if mode and stat.S_ISLNK(mode):
-                    continue
-                rel = zi.filename[len(prefix):]
-                if rel == "data.json":
-                    limit = MAX_DATA_JSON
-                elif rel == ANNOTATE_FILE:
-                    limit = MAX_ANNOTATE_JSON
-                elif MEDIA_RE.match(rel):
-                    limit = MAX_MEDIA_FILE
-                else:
-                    continue
-                if zi.file_size > limit:
-                    raise PackageError("too_large", "A file in the package is too large.")
-                with z.open(zi) as fh:
-                    yield rel, self._take(fh, limit)
+    def open(self, rel):
+        return open(self.base / rel, "rb")
+
+
+def _open_archive(source, max_total):
+    path = Path(source)
+    if path.is_dir():
+        return _DirArchive(path)
+    if path.is_file() and zipfile.is_zipfile(path):
+        return _ZipArchive(path, max_total)
+    raise PackageError("bad_source", "Source must be a package folder or a zip file.")
+
+
+def sweep_stale(data_dir):
+    """Remove leftovers of an import that was killed (called once at server start, when nothing else is running)."""
+    data_dir = Path(data_dir)
+    for pat, root in (("pkg-*", data_dir), (".staging-*", data_dir / "media"), (".old-*", data_dir / "media")):
+        if root.is_dir():
+            for p in root.glob(pat):
+                shutil.rmtree(p, ignore_errors=True)
 
 
 def _validate_data(data):
@@ -171,16 +259,24 @@ def _items(lst, task, required):
     return lst
 
 
-def _check_references(items, thumbs, crops):
-    missing = []
+def _referenced(items):
+    """(thumb ids, crop ids) that the items of data.json refer to. Only these are ever extracted."""
+    thumbs, crops = set(), set()
     for p in items["pair"]:
-        missing += [k for k in (p["ia"], p["ib"]) if k not in thumbs] + [k for k in (p["fa"], p["fb"]) if k not in crops]
-    missing += [x["id"] for x in items["label"] if x["id"] not in thumbs]
+        thumbs.update((p["ia"], p["ib"]))
+        crops.update((p["fa"], p["fb"]))
+    thumbs.update(x["id"] for x in items["label"])
     for x in items["dup"]:
-        missing += [k for k in (x["a"], x["b"]) if k not in thumbs]
+        thumbs.update((x["a"], x["b"]))
     for x in items["alias"]:
-        missing += [k for k in list(x["ia"]) + list(x["ib"]) if k not in thumbs]
-    missing += [x["id"] for x in items["image"] if x["id"] not in thumbs]
+        thumbs.update(list(x["ia"]) + list(x["ib"]))
+    thumbs.update(x["id"] for x in items["image"])
+    return thumbs, crops
+
+
+def _check_references(items, thumbs, crops):
+    rt, rc = _referenced(items)
+    missing = [k for k in rt if k not in thumbs] + [k for k in rc if k not in crops]
     if missing:
         raise PackageError("bad_package", "%d referenced photos/crops are missing from the package (e.g. %s)." % (len(missing), ", ".join(sorted(set(missing))[:3])))
 
@@ -299,44 +395,74 @@ def _validate_annotate(sec):
     return out, policy_page.render_page(text, sha)
 
 
-def import_package(settings, source, imported_by, force=False):
-    """Returns a summary dict. Raises PackageError."""
-    data_dir = Path(settings.data_dir)
-    src = _Source(source, settings.max_package_bytes * 4)
-    data, media, annotate_raw = None, {}, None
-    for rel, blob in src.members():
-        if rel == "data.json":
-            try:
-                data = json.loads(blob.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
-                raise PackageError("bad_package", "data.json is not valid JSON.")
-        elif rel == ANNOTATE_FILE:
-            try:
-                annotate_raw = json.loads(blob.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
-                raise PackageError("bad_package", "annotate.json is not valid JSON.")
-        else:
-            if blob[:3] != b"\xff\xd8\xff":
-                raise PackageError("bad_package", "A photo is not a JPEG.")
-            m = MEDIA_RE.match(rel)
-            media[(MEDIA_KIND[m.group(1).lower()], m.group(2))] = blob
-    if data is None:
-        raise PackageError("bad_source", "data.json not found.")
-    pid, items = _validate_data(data)
-    thumbs = {k for kind, k in media if kind == "thumb"}
-    crops = {k for kind, k in media if kind == "crop"}
-    displays = {k for kind, k in media if kind == "display"}
-    _check_references(items, thumbs, crops)
-    ann = policy_html = None
-    if annotate_raw is not None:
-        ann, policy_html = _validate_annotate(annotate_raw)
-        ids = {c["id"] for c in ann["images"]}
-        if displays != ids:
-            raise PackageError("bad_package", "annotate: display images do not match the image list (%d files for %d images)." % (len(displays), len(ids)))
-        _check_blind_not_in_tasks(items, ann["blind_ids"])
-    elif displays:
-        raise PackageError("bad_package", "annotate display images without annotate.json.")
+def _load_json(arc, rel, limit, budget, what):
+    blob = arc.read_small(rel, limit, budget)
+    if blob is None:
+        return None
+    try:
+        return json.loads(blob.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        raise PackageError("bad_package", "%s is not valid JSON." % what)
+    finally:
+        del blob
 
+
+def import_package(settings, source, imported_by, force=False):
+    """Returns a summary dict. Raises PackageError.
+
+    Memory and disk behaviour: nothing but the two small JSON files is held in memory. Photos are copied one at a time
+    (1 MiB chunks) from the zip/folder into a staging folder on the data volume, so RSS does not grow with the package and
+    nothing is written to the system temp directory. Only photos that data.json / annotate.json refer to are extracted;
+    every other entry (index.html, data.js, unreferenced or oddly named files) is never read. The total of bytes written is
+    capped by settings.unpacked_limit_bytes, entries with an absurd compression ratio refuse the whole archive."""
+    if not _IMPORT_LOCK.acquire(blocking=False):
+        raise PackageError("import_busy", "Another import is running. Wait for it to finish.", 409)
+    try:
+        return _import(settings, source, imported_by, force)
+    finally:
+        _IMPORT_LOCK.release()
+
+
+def _import(settings, source, imported_by, force):
+    data_dir = Path(settings.data_dir)
+    cap = settings.unpacked_limit_bytes
+    budget = _Budget(cap)
+    arc = _open_archive(source, cap)
+    try:
+        data = _load_json(arc, "data.json", MAX_DATA_JSON, budget, "data.json")
+        if data is None:
+            raise PackageError("bad_source", "data.json not found.")
+        annotate_raw = _load_json(arc, ANNOTATE_FILE, MAX_ANNOTATE_JSON, budget, "annotate.json")
+        pid, items = _validate_data(data)
+        present, where = {}, {}
+        for rel in arc.rels:
+            m = MEDIA_RE.match(rel)
+            if m:
+                kk = (MEDIA_KIND[m.group(1).lower()], m.group(2))
+                if kk in where:
+                    raise PackageError("unsafe_archive", "The package contains the same photo twice.")
+                where[kk] = rel
+                present.setdefault(kk[0], set()).add(kk[1])
+        thumbs_present, crops_present, displays = present.get("thumb", set()), present.get("crop", set()), present.get("display", set())
+        _check_references(items, thumbs_present, crops_present)
+        ref_thumbs, ref_crops = _referenced(items)
+        ann = policy_html = None
+        if annotate_raw is not None:
+            ann, policy_html = _validate_annotate(annotate_raw)
+            ids = {c["id"] for c in ann["images"]}
+            if displays != ids:
+                raise PackageError("bad_package", "annotate: display images do not match the image list (%d files for %d images)." % (len(displays), len(ids)))
+            _check_blind_not_in_tasks(items, ann["blind_ids"])
+        elif displays:
+            raise PackageError("bad_package", "annotate display images without annotate.json.")
+        wanted = sorted({("thumb", k) for k in ref_thumbs} | {("crop", k) for k in ref_crops} | {("display", k) for k in displays})
+        unreferenced = sum(len(keys) for keys in present.values()) - len(wanted)
+        return _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, items, ann, policy_html, wanted, where, unreferenced)
+    finally:
+        arc.close()
+
+
+def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, items, ann, policy_html, wanted, where, unreferenced):
     media_root = data_dir / "media"
     media_root.mkdir(parents=True, exist_ok=True)
     stage = media_root / (".staging-" + secrets.token_hex(6))
@@ -360,8 +486,8 @@ def import_package(settings, source, imported_by, force=False):
         for folder in sorted(set(MEDIA_DIR.values())):
             (stage / folder).mkdir(parents=True)
         try:
-            for (kind, key), blob in media.items():
-                (stage / MEDIA_DIR[kind] / (key + ".jpg")).write_bytes(blob)
+            for kind, key in wanted:  # one photo at a time: nothing but one 1 MiB chunk is in memory
+                arc.extract(where[(kind, key)], stage / MEDIA_DIR[kind] / (key + ".jpg"), MAX_MEDIA_FILE, budget)
             with db.tx(conn):
                 counts = {t: len(v) for t, v in items.items()}
                 if ann is not None:
@@ -394,7 +520,7 @@ def import_package(settings, source, imported_by, force=False):
                         rows.append((pid, task, it["id"], json.dumps(it, sort_keys=True), int(bool(it.get("dbl"))), search))
                 conn.executemany("INSERT INTO items(package_id, task, item_id, payload_json, dbl, search) VALUES (?,?,?,?,?,?)", rows)
                 conn.executemany("INSERT INTO media(package_id, kind, key, path, content_type) VALUES (?,?,?,?,'image/jpeg')",
-                                 [(pid, kind, key, "media/%s/%s/%s.jpg" % (pid, MEDIA_DIR[kind], key)) for (kind, key) in sorted(media)])
+                                 [(pid, kind, key, "media/%s/%s/%s.jpg" % (pid, MEDIA_DIR[kind], key)) for (kind, key) in wanted])
                 if ann is not None:
                     pol = ann["policy"]
                     conn.execute("""INSERT INTO annotate_meta(package_id, page_id, policy_text, policy_sha256, policy_line, policy_html,
@@ -425,4 +551,5 @@ def import_package(settings, source, imported_by, force=False):
             shutil.rmtree(media_root / removed_old, ignore_errors=True)
     finally:
         conn.close()
-    return {"package_id": pid, "counts": counts, "thumbs": len(thumbs), "crops": len(crops), "display": len(displays)}
+    return {"package_id": pid, "counts": counts, "thumbs": sum(1 for k, _ in wanted if k == "thumb"), "crops": sum(1 for k, _ in wanted if k == "crop"),
+            "display": sum(1 for k, _ in wanted if k == "display"), "unreferenced_media_ignored": unreferenced, "unpacked_bytes": budget.used}

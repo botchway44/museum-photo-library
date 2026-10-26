@@ -7,6 +7,7 @@ import json
 
 from review_server import tasks
 from review_server.repo import active_package
+from cv_experiments import csvsafe
 from cv_experiments import review_merge as RM
 
 COLUMNS = RM.COLUMNS
@@ -40,8 +41,18 @@ def export_records(conn, package_id=None):
     return out
 
 
-def to_csv(records) -> str:
+def to_csv(records, safe=False) -> str:
+    """Default: the unmodified machine format (byte-compatible with the offline export). safe=True: the Excel-safe variant
+    (cv_experiments/csvsafe.py): first line `# excel_safe=1`, cells starting with = + - @ TAB CR LF (or a quote) get one leading
+    quote; scripts/merge_reviews.py removes that quote again because of the header line."""
     buf = io.StringIO()
+    if safe:
+        buf.write(csvsafe.MARKER + "\n")
+        w = csv.writer(buf, lineterminator="\n")
+        w.writerow(COLUMNS)
+        for r in records:
+            w.writerow(csvsafe.protect_row(r.get(c, "") for c in COLUMNS))
+        return buf.getvalue()
     w = csv.DictWriter(buf, COLUMNS, extrasaction="ignore", lineterminator="\n")
     w.writeheader()
     w.writerows(records)

@@ -171,15 +171,15 @@
       },
       admin: {
         annotateProgress: function () { return request('GET', '/api/admin/annotate/progress'); },
-        annotateExport: function (user, mode) { return request('GET', '/api/admin/annotate/export.csv' + q({ user: user, mode: mode }), { raw: true }).then(function (r) { return r.text(); }); },
-        annotateExportCombined: function () { return request('GET', '/api/admin/annotate/export-combined.csv', { raw: true }).then(function (r) { return r.text(); }); },
+        annotateExport: function (user, mode, safe) { return request('GET', '/api/admin/annotate/export.csv' + q({ user: user, mode: mode, safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
+        annotateExportCombined: function (safe) { return request('GET', '/api/admin/annotate/export-combined.csv' + q({ safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
         users: function () { return request('GET', '/api/admin/users'); },
         createUser: function (body) { return request('POST', '/api/admin/users', { body: body }); },
         resetPassword: function (id, body) { return request('POST', '/api/admin/users/' + enc(id) + '/reset-password', { body: body || {} }); },
         setDisabled: function (id, disabled) { return request('POST', '/api/admin/users/' + enc(id) + '/disable', { body: { disabled: !!disabled } }); },
         progress: function () { return request('GET', '/api/admin/progress'); },
         agreement: function () { return request('GET', '/api/admin/agreement'); },
-        exportCsv: function () { return request('GET', '/api/admin/export.csv', { raw: true }).then(function (r) { return r.text(); }); },
+        exportCsv: function (safe) { return request('GET', '/api/admin/export.csv' + q({ safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
         importPackage: function (file, force) { var f = new FormData(); f.append('file', file); return request('POST', '/api/admin/package' + (force ? '?force=1' : ''), { form: f }); }
       }
     };

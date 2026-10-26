@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -22,7 +23,7 @@ except ImportError:
     HAVE = False
 import web_cdp as W
 if HAVE:
-    from server_helpers import make_package
+    from server_helpers import make_big_package, make_package
 
 
 def free_port():
@@ -58,7 +59,17 @@ class TestWebEndToEnd(unittest.TestCase):
         make_package(pkg2, package_id="zzz999zzz999", n=12)
         cls.zip = t / "pkg2.zip"
         zip_dir(pkg2, cls.zip)
-        cls.env = dict(os.environ, REVIEW_INSECURE_COOKIES="1", REVIEW_SECRET_KEY="k" * 40, REVIEW_DATA_DIR=str(cls.data), REVIEW_ENV="dev")
+        # a real-size package (about 64 MB, incompressible) uploaded through the admin page
+        pkg3 = t / "pkg3"
+        make_big_package(pkg3, total_mb=64, n=16, package_id="bigpkg123456")
+        cls.big_zip = t / "pkg3.zip"
+        with zipfile.ZipFile(cls.big_zip, "w", zipfile.ZIP_STORED) as z:
+            for p in sorted(pkg3.rglob("*")):
+                if p.is_file():
+                    z.write(p, "museum-review/" + p.relative_to(pkg3).as_posix())
+        cls.systmp = t / "systmp"  # the server's TMPDIR: must stay empty (uploads are streamed to the data volume)
+        cls.systmp.mkdir()
+        cls.env = dict(os.environ, REVIEW_INSECURE_COOKIES="1", REVIEW_SECRET_KEY="k" * 40, REVIEW_DATA_DIR=str(cls.data), REVIEW_ENV="dev", TMPDIR=str(cls.systmp))
         cls.pw = dict(admin="Violet-tractor-lantern-9", r1="Initial-pass-1234", r2="Second-initial-1234")
 
         def cli(*args, **env):
@@ -74,6 +85,23 @@ class TestWebEndToEnd(unittest.TestCase):
         cls.srv = subprocess.Popen([sys.executable, "-m", "review_server", "--data-dir", str(cls.data), "serve", "--port", str(port)],
                                    cwd=ROOT, env=cls.env, stdout=subprocess.DEVNULL, stderr=open(t / 'server.log', 'wb'))
         cls.log = t / 'server.log'
+        cls.rss_peak, cls.tmp_seen, cls._sampling = [0.0], [0], True
+        try:
+            import psutil
+            proc = psutil.Process(cls.srv.pid)
+
+            def sample():
+                while cls._sampling:
+                    try:
+                        cls.rss_peak[0] = max(cls.rss_peak[0], proc.memory_info().rss / 1048576)
+                        cls.tmp_seen[0] = max(cls.tmp_seen[0], len(os.listdir(cls.systmp)))
+                    except Exception:
+                        pass
+                    time.sleep(0.03)
+            cls._sampler = threading.Thread(target=sample, daemon=True)
+            cls._sampler.start()
+        except ImportError:
+            cls._sampler = None
         for _ in range(100):
             try:
                 urllib.request.urlopen(cls.base + "/healthz", timeout=1)
@@ -86,6 +114,7 @@ class TestWebEndToEnd(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls._sampling = False
         cls.chrome.close()
         cls.srv.terminate()
         cls.srv.wait(10)
@@ -97,7 +126,8 @@ class TestWebEndToEnd(unittest.TestCase):
         def check(name, ok, detail=""):
             results.append((name, bool(ok), detail))
         cfg = dict(admin=("boss", self.pw["admin"]), r1=("review1", self.pw["r1"]), r2=("review2", self.pw["r2"]),
-                   newpw="Brand-new-passphrase-77", hostile_display=True, expect_multi=True, search="img", zip=str(self.zip))
+                   newpw="Brand-new-passphrase-77", hostile_display=True, expect_multi=True, search="img", zip=str(self.zip),
+                   big_zip=str(self.big_zip), big_id="bigpkg123456")
         summary = None
         try:
             W.csp_canary(self.chrome, self.base, check)
@@ -110,6 +140,12 @@ class TestWebEndToEnd(unittest.TestCase):
         print("\nreal-server Chrome scenario: %d checks, %d failed; %s" % (len(results), len(bad), summary))
         self.assertEqual(bad, [], "failed checks: %s\nserver log tail: %s" % (bad, self.log.read_text()[-1500:] if bad else ""))
         self.assertEqual(summary["csp_violations"], 0)
+        # the 64 MB upload did not use the system temp dir and did not balloon the server process
+        self.assertEqual(list(self.systmp.iterdir()), [])
+        self.assertEqual(self.tmp_seen[0], 0, "the server wrote into its TMPDIR during the upload")
+        if self._sampler is not None:
+            print("server RSS peak during the run (64 MB admin-page upload included): %.0f MB" % self.rss_peak[0])
+            self.assertLess(self.rss_peak[0], 300)
 
 
 if __name__ == "__main__":

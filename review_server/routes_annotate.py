@@ -6,7 +6,7 @@ the admin routes. Undo is client-side (the browser keeps 50 steps and saves the 
 from __future__ import annotations
 
 import json
-from typing import Literal, Union
+from typing import Annotated, Literal, Union
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -20,7 +20,8 @@ from review_server.errors import ApiError
 
 router = APIRouter(prefix="/api/annotate")
 admin_router = APIRouter(prefix="/api/admin/annotate")
-Num = Union[StrictInt, StrictFloat]
+# Pixel coordinates: finite and bounded BEFORE any arithmetic (a 400-digit integer would overflow float() in the store's isfinite check).
+Num = Union[Annotated[StrictInt, Field(ge=-10_000_000, le=10_000_000)], Annotated[StrictFloat, Field(ge=-1e7, le=1e7, allow_inf_nan=False)]]
 
 
 def _pkg(conn):
@@ -189,21 +190,22 @@ def admin_progress(conn=Depends(get_conn), auth: Auth = Depends(admin)):
 
 @admin_router.get("/export.csv")
 def admin_export(request: Request, user: str = Query(..., min_length=1, max_length=64), mode: str = Query(..., max_length=10),
-                 package_id: str | None = Query(None, max_length=40), conn=Depends(get_conn), auth: Auth = Depends(admin)):
+                 package_id: str | None = Query(None, max_length=40), safe: int = Query(0, ge=0, le=1), conn=Depends(get_conn), auth: Auth = Depends(admin)):
     pid, meta = _pkg_any(conn, package_id)
     if mode not in store.MODES:
         raise ApiError(422, "invalid_mode", "Mode must be blind or assisted.")
     u = repo.get_user_by_name(conn, security.normalize_username(user))
     if u is None:
         raise ApiError(404)
-    text = store.export_csv(conn, auth.clock, pid, u, mode)
-    repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": u["username"], "mode": mode, "package_id": pid}, auth.ip)
-    return _download(text, "face_annotations_%s_%s.csv" % (u["username"], mode))
+    text = store.export_csv(conn, auth.clock, pid, u, mode, safe=bool(safe))
+    repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": u["username"], "mode": mode, "package_id": pid, "safe": bool(safe)}, auth.ip)
+    return _download(text, "face_annotations_%s_%s%s.csv" % (u["username"], mode, "_excel_safe" if safe else ""))
 
 
 @admin_router.get("/export-combined.csv")
-def admin_export_combined(package_id: str | None = Query(None, max_length=40), conn=Depends(get_conn), auth: Auth = Depends(admin)):
+def admin_export_combined(package_id: str | None = Query(None, max_length=40), safe: int = Query(0, ge=0, le=1), conn=Depends(get_conn),
+                          auth: Auth = Depends(admin)):
     pid, meta = _pkg_any(conn, package_id)
-    text = store.export_combined(conn, auth.clock, pid)
-    repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": "*", "mode": "*", "package_id": pid}, auth.ip)
-    return _download(text, "face_annotations_combined_%s.csv" % pid)
+    text = store.export_combined(conn, auth.clock, pid, safe=bool(safe))
+    repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": "*", "mode": "*", "package_id": pid, "safe": bool(safe)}, auth.ip)
+    return _download(text, "face_annotations_combined_%s%s.csv" % (pid, "_excel_safe" if safe else ""))
