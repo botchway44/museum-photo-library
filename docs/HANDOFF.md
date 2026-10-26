@@ -17,11 +17,13 @@ Museum photo library (Brick Store Museum, ~2,140 distinct scans) + face detectio
 - Automatic provisional name aliases (no LLM): 22 auto, 13 review, 18 reject; reversible with --no-aliases-auto.
 - Original collection archived: "Brick Store Museum--Experiential Project Fall _26.zip" (835 MB, sha256 48400894...fe5b84, git-ignored). Original folder untouched.
 
-## In flight when this was written (may be uncommitted: check git status)
+## Finished since (committed; nothing is in flight)
 
-- A6: caption names pipeline (OCR over all 2,140 images, data/private/caption_names.csv for typed captions only, caption crops shown to reviewers, blind-rule extension, groups set widened by captions).
-- A7: verified labels (cv_experiments/verified.py, scripts/build_verified_labels.py, scripts/eval_verified.py, docs/VERIFIED_LABELS.md): turns reviewer exports into verified_faces.csv and evaluation. Must also read person_aliases_auto.csv / person_aliases_rejected.csv with the precedence rejected > confirmed > manual > auto.
-If either did not finish: inspect git status and tests, run the full suites, then resume the work from the saved files; do not redo finished parts.
+- A6 caption pipeline: OCR over all 2,140 images (131 captioned images, 67 captioned faces). Typed-name suggestions are rare: 5 faces in 4 images; 15 faces get a caption crop for reviewers to read; groups set is now 66 images. Caption names are never merged into the gallery without reviewer confirmation. Package id b632ffa37971, 115.7 MB zip (var/outputs/, git-ignored).
+- A7 verified labels (cv_experiments/verified.py, scripts/build_verified_labels.py, scripts/eval_verified.py): ran on real data with no reviewer exports yet, so it reports 'no data' and 'recognition unsupported'. Always include the suggestion log when collecting exports.
+- A8 aliases: see above.
+
+Latest verification: 637 Python tests, 72 JS tests, 28 desktop tests pass; var/outputs/verify/caption_real.py and suggest_real.py and blind_real.py report no failures on the real package.
 
 ## Results so far, with honesty notes
 
