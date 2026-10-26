@@ -131,7 +131,9 @@ MIGRATIONS = [
 
 
 def connect(path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(path), timeout=10, isolation_level=None)  # autocommit; explicit BEGIN in tx()
+    # check_same_thread=False: FastAPI runs the get_conn dependency and the route in different threadpool threads. Each connection
+    # belongs to one request and is used by one step at a time, so moving it between threads is safe.
+    conn = sqlite3.connect(str(path), timeout=10, isolation_level=None, check_same_thread=False)  # autocommit; explicit BEGIN in tx()
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=5000")

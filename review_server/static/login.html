@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sign in - Museum photo review</title>
+<link rel="stylesheet" href="css/app.css">
+</head><body>
+<a class="skip" href="#main">Skip to the sign-in form</a>
+<div id="banner" role="note">Private museum collection - do not share outside the team.</div>
+<div id="offline" class="hidden" role="alert">You appear to be offline. Check your connection.</div>
+<main id="main" class="narrow" tabindex="-1">
+  <h1>Museum photo review</h1>
+  <p class="help">Sign in with the account your project lead created for you. Accounts cannot be created on this page.</p>
+  <form id="login-form" class="card-box" method="post" action="login.html" novalidate>
+    <div class="field"><label for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+    <div class="field"><label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required></div>
+    <div id="login-error" class="err" role="alert"></div>
+    <button id="login-submit" type="submit" class="b good">Sign in</button>
+  </form>
+</main>
+<script src="js/common.js"></script>
+<script src="js/api.js"></script>
+<script src="js/login.js"></script>
+</body></html>

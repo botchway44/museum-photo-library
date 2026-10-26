@@ -261,6 +261,23 @@ class TestTasks(ServerCase):
         self.assertEqual(a.get("/api/browse/images/img03").json()["image"]["id"], "img03")
         self.assertEqual(a.get("/api/browse/images/zzz").status_code, 404)
 
+    def test_connection_can_move_between_threads(self):
+        # Regression: under uvicorn the dependency (open/close) and the route run in different threadpool threads.
+        import threading
+        conn = self.conn()
+        errors = []
+
+        def use():
+            try:
+                conn.execute("SELECT 1").fetchone()
+                conn.close()
+            except Exception as e:  # sqlite3.ProgrammingError before the fix
+                errors.append(e)
+        t = threading.Thread(target=use)
+        t.start()
+        t.join()
+        self.assertEqual(errors, [])
+
     def test_media_cache_setting_and_anonymous(self):
         a = self.client_for("alice")
         self.assertEqual(a.get("/media/thumb/img01").headers["cache-control"], "private, max-age=3600")

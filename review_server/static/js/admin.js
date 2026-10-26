@@ -1,0 +1,151 @@
+/* Admin page: users, per-user progress, agreement summary, CSV export, package import.
+ * Nothing admin-only is rendered unless /api/me says role=admin (the server enforces this independently).
+ * Generated initial passwords are shown once in a box and never stored anywhere. All text via textContent. */
+(function () {
+  'use strict';
+  var C = window.Common, el = C.el, $ = C.$, WC = window.WebCore, api = window.WebApi.createApi();
+  var me = null, users = [], progress = [];
+
+  function findRows(d) {
+    if (Array.isArray(d)) return d;
+    if (d && typeof d === 'object') {
+      var ks = Object.keys(d);
+      for (var i = 0; i < ks.length; i++) if (Array.isArray(d[ks[i]])) return d[ks[i]];
+    }
+    return [];
+  }
+  function pretty(k) { return String(k).replace(/_/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); }); }
+  function cell(v) { return v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); }
+  function genericTable(rows, emptyText) {
+    if (!rows.length) return el('p', { class: 'help' }, emptyText);
+    var cols = [];
+    rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (cols.indexOf(k) < 0) cols.push(k); }); });
+    var t = el('table'), h = el('tr');
+    cols.forEach(function (c) { h.append(el('th', { scope: 'col' }, pretty(c))); });
+    t.append(el('thead')); t.firstChild.append(h);
+    var tb = el('tbody');
+    rows.forEach(function (r) { var tr = el('tr'); cols.forEach(function (c) { tr.append(el('td', 0, cell(r[c]))); }); tb.append(tr); });
+    t.append(tb);
+    return t;
+  }
+
+  function progressFor(u) {
+    var row = progress.filter(function (p) { return String(p.user_id !== undefined ? p.user_id : p.id) === String(u.id) || p.username === u.username; })[0];
+    if (!row) return null;
+    return row.tasks || row;
+  }
+  function renderUsers() {
+    var box = $('#users'); C.clear(box);
+    if (!users.length) { box.append(el('p', { class: 'help' }, 'No users yet.')); return; }
+    var t = el('table'), head = el('tr');
+    ['Username', 'Name', 'Role', 'Status', 'Last sign-in'].concat(WC.TASKS.map(function (x) { return x.title; })).concat(['Actions']).forEach(function (h) { head.append(el('th', { scope: 'col' }, h)); });
+    var th = el('thead'); th.append(head); t.append(th);
+    var tb = el('tbody');
+    users.forEach(function (u) {
+      var tr = el('tr', { 'data-user': u.username });
+      tr.append(el('td', 0, u.username), el('td', 0, u.display_name || ''));
+      var rc = el('td'); rc.append(el('span', { class: 'pill' + (u.role === 'admin' ? ' admin' : '') }, u.role)); tr.append(rc);
+      var sc = el('td');
+      sc.append(el('span', { class: 'pill' + (u.disabled ? ' off' : '') }, u.disabled ? 'disabled' : 'active'));
+      if (u.must_change) sc.append(document.createTextNode(' '), el('span', { class: 'pill' }, 'must change password'));
+      tr.append(sc, el('td', 0, u.last_login_at || 'never'));
+      var pg = progressFor(u);
+      WC.TASKS.forEach(function (x) { tr.append(el('td', { class: 'prog-' + x.id }, WC.progCell(pg && pg[x.id]))); });
+      var ac = el('td');
+      var rb = el('button', { type: 'button', class: 'b ghost' }, 'Reset password');
+      rb.setAttribute('aria-label', 'Reset password for ' + u.username);
+      rb.addEventListener('click', function () { resetPw(u, rb); });
+      var db = el('button', { type: 'button', class: 'b ghost' }, u.disabled ? 'Enable' : 'Disable');
+      db.setAttribute('aria-label', (u.disabled ? 'Enable ' : 'Disable ') + u.username);
+      db.addEventListener('click', function () { toggle(u, db); });
+      ac.append(rb, document.createTextNode(' '), db);
+      tr.append(ac);
+      tb.append(tr);
+    });
+    t.append(tb); box.append(t);
+  }
+  function showSecret(title, pw) {
+    $('#secret-title').textContent = title;
+    $('#secret-value').textContent = pw;
+    $('#secret-box').classList.remove('hidden');
+    $('#secret-value').focus();
+  }
+  function hideSecret() { $('#secret-value').textContent = ''; $('#secret-box').classList.add('hidden'); }
+  function randomBytes(n) { var a = new Uint8Array(n); window.crypto.getRandomValues(a); return a; }
+  function pickPassword(resp, sent) { return (resp && (resp.initial_password || resp.password || resp.new_password)) || sent; }
+
+  function resetPw(u, b) {
+    if (!window.confirm('Reset the password of ' + u.username + '? They are signed out everywhere and must choose a new password at next sign-in.')) return;
+    var pw = WC.genPassword(randomBytes); b.disabled = true;
+    api.admin.resetPassword(u.id, { password: pw }).then(function (r) {
+      b.disabled = false; showSecret('New initial password for ' + u.username + ':', pickPassword(r, pw)); C.setMsg('Password reset for ' + u.username + '.'); refresh();
+    }, function (e) { b.disabled = false; C.setMsg('Could not reset: ' + e.message, true); });
+  }
+  function toggle(u, b) {
+    b.disabled = true;
+    api.admin.setDisabled(u.id, !u.disabled).then(function () { C.setMsg((u.disabled ? 'Enabled ' : 'Disabled ') + u.username + '.'); return refresh(); },
+      function (e) { b.disabled = false; C.setMsg('Could not change: ' + e.message, true); });
+  }
+  function refresh() {
+    return Promise.all([api.admin.users(), api.admin.progress().catch(function () { return null; }), api.admin.agreement().catch(function () { return null; })]).then(function (r) {
+      users = findRows(r[0]); progress = r[1] ? findRows(r[1]) : []; renderUsers();
+      var ag = $('#agreement'); C.clear(ag);
+      ag.append(r[2] ? genericTable(findRows(r[2]), 'Not enough overlapping answers yet to compare reviewers.') : el('p', { class: 'err' }, 'Agreement could not be loaded.'));
+    });
+  }
+  function download(name, text) {
+    var a = el('a', { download: name });
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    document.body.append(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function stamp() { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); }
+
+  function init() {
+    C.watchOnline();
+    $('#btn-logout').addEventListener('click', function () { api.logout().then(function () { C.go('login.html'); }, function () { C.go('login.html'); }); });
+    api.me().then(function (m) {
+      me = m;
+      if (m.must_change) { C.go('password.html?next=' + encodeURIComponent('/admin.html')); return; }
+      $('#who').textContent = 'Signed in as ' + (m.user.display_name || m.user.username);
+      if (m.user.role !== 'admin') { $('#denied').classList.remove('hidden'); return; }
+      $('#admin-content').classList.remove('hidden');
+      wire();
+      return refresh();
+    }).catch(function (e) { if (e && e.status !== 401) C.setMsg('Could not load: ' + e.message, true); });
+    window.__admin = { users: function () { return users; } };
+  }
+  function wire() {
+    $('#new-user').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var name = $('#nu-username').value.trim(), disp = $('#nu-display').value.trim(), role = $('#nu-role').value;
+      name = name.toLowerCase();
+      if (!/^[a-z0-9._-]{3,32}$/.test(name)) { C.setMsg('Username: 3 to 32 letters, digits, dot, dash or underscore.', true); $('#nu-username').focus(); return; }
+      var pw = WC.genPassword(randomBytes), b = $('#nu-submit'); b.disabled = true;
+      api.admin.createUser({ username: name, display_name: disp || name, role: role, password: pw }).then(function (r) {
+        b.disabled = false; $('#nu-username').value = ''; $('#nu-display').value = '';
+        showSecret('Initial password for ' + name + ':', pickPassword(r, pw)); C.setMsg('Created ' + name + '.'); return refresh();
+      }, function (e) { b.disabled = false; C.setMsg('Could not create the user: ' + e.message, true); });
+    });
+    $('#secret-close').addEventListener('click', hideSecret);
+    $('#secret-copy').addEventListener('click', function () {
+      var t = $('#secret-value').textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { C.setMsg('Copied.'); }, function () { C.setMsg('Select the password and copy it by hand.', true); });
+      else C.setMsg('Select the password and copy it by hand.', true);
+    });
+    $('#btn-export').addEventListener('click', function () {
+      api.admin.exportCsv().then(function (t) { download('review_decisions_' + stamp() + '.csv', t); C.setMsg('Exported.'); }, function (e) { C.setMsg('Export failed: ' + e.message, true); });
+    });
+    $('#pkg-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var f = $('#pkg-file').files[0], out = $('#pkg-result');
+      out.textContent = '';
+      if (!f) { out.textContent = 'Choose the package zip first.'; return; }
+      var b = $('#pkg-submit'); b.disabled = true; out.className = ''; out.textContent = 'Uploading...';
+      api.admin.importPackage(f, $('#pkg-force').checked).then(function (r) {
+        b.disabled = false; out.className = 'msg'; out.textContent = 'Imported package ' + (r && r.package_id ? r.package_id : '') + '.'; $('#pkg-file').value = '';
+      }, function (e) { b.disabled = false; out.className = 'err'; out.textContent = 'Import failed: ' + e.message; });
+    });
+  }
+  init();
+})();

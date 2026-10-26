@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Admin - Museum photo review</title>
+<link rel="stylesheet" href="css/app.css">
+</head><body>
+<a class="skip" href="#main">Skip to the content</a>
+<div id="banner" role="note">Private museum collection - do not share outside the team.</div>
+<div id="offline" class="hidden" role="alert">You appear to be offline. Check your connection.</div>
+<header class="top">
+  <h1>Museum photo review: administration</h1>
+  <span id="who" class="who"></span>
+  <div class="topbtns">
+    <a class="b ghost" href="review.html">Back to reviewing</a>
+    <a class="b ghost" href="password.html">Change password</a>
+    <button id="btn-logout" type="button" class="b ghost">Log out</button>
+  </div>
+</header>
+<div id="msg" class="msg" role="status" aria-live="polite"></div>
+<main id="main" class="wide" tabindex="-1">
+  <p id="denied" class="err hidden">This page is for administrators only.</p>
+  <div id="admin-content" class="hidden">
+    <section aria-labelledby="h-users"><h2 id="h-users">Users and progress</h2>
+      <div id="users" class="tablewrap"></div></section>
+    <section aria-labelledby="h-new"><h2 id="h-new">Create a user</h2>
+      <form id="new-user" class="card-box" novalidate>
+        <div class="field"><label for="nu-username">Username (3 to 32: letters, digits, dot, dash, underscore)</label><input id="nu-username" type="text" autocomplete="off" autocapitalize="none" required></div>
+        <div class="field"><label for="nu-display">Display name</label><input id="nu-display" type="text" autocomplete="off"></div>
+        <div class="field"><label for="nu-role">Role</label><select id="nu-role"><option value="reviewer">Reviewer</option><option value="admin">Admin</option></select></div>
+        <p class="help">A random initial password is generated. It is shown once; the person must change it at first sign-in.</p>
+        <button id="nu-submit" type="submit" class="b good">Create user</button>
+      </form>
+      <div id="secret-box" class="card-box hidden" role="alert">
+        <p><strong id="secret-title"></strong> Copy it now and send it over a private channel. It will not be shown again.</p>
+        <div id="secret-value" class="secret" tabindex="0"></div>
+        <div class="row"><button id="secret-copy" type="button" class="b ghost">Copy</button><button id="secret-close" type="button" class="b ghost">I have saved it, hide</button></div>
+      </div>
+    </section>
+    <section aria-labelledby="h-agree"><h2 id="h-agree">Reviewer agreement</h2>
+      <div id="agreement" class="tablewrap"></div></section>
+    <section aria-labelledby="h-export"><h2 id="h-export">Export</h2>
+      <p class="help">The CSV has the same columns as the offline page's export, so merge_reviews.py reads it unchanged.</p>
+      <button id="btn-export" type="button" class="b good">Download decisions CSV</button></section>
+    <section aria-labelledby="h-pkg"><h2 id="h-pkg">Import review package</h2>
+      <form id="pkg-form" class="card-box" novalidate>
+        <div class="field"><label for="pkg-file">Package zip (made by build_review_package.py)</label><input id="pkg-file" type="file" accept=".zip,application/zip"></div>
+        <div class="field"><label><input id="pkg-force" type="checkbox"> Replace the current package even though it already has decisions (they stay in the history but are no longer shown)</label></div>
+        <div id="pkg-result" class="err" role="status"></div>
+        <button id="pkg-submit" type="submit" class="b">Import package</button>
+      </form></section>
+  </div>
+</main>
+<script src="js/common.js"></script>
+<script src="js/api.js"></script>
+<script src="js/webcore.js"></script>
+<script src="js/admin.js"></script>
+</body></html>
