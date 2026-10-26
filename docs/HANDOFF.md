@@ -1,31 +1,46 @@
-# Handoff for Claude or the next implementation agent
+# Handoff — current state (updated 2026-10-26)
 
-## Read first
+Read first: README.md, docs/EXPERIMENTS.md, docs/BUILD_PLAN.md, docs/WEBAPP_PLAN.md, docs/SERVER_API_NOTES.md, docs/REVIEW_WORKFLOW.md, docs/VERIFIED_LABELS.md, docs/ALIASES.md, docs/DEPLOY.md. Results live in docs/results/ (aggregate numbers only). Everything private (manifests, names, annotations, splits) is in data/private/ and var/outputs/, both git-ignored. Never commit images, names-bearing data, model weights, zips or .env files.
 
-Read README.md, docs/PLAN.md and docs/DESKTOP_CONTRACT.md. The latest user direction is CV experiments first: validate recognition and investigate fine-tuning before application infrastructure. Electron remains the eventual desktop interface. Read docs/EXPERIMENTS.md before starting work. Do not replace it with Streamlit. Do not train from scratch or auto-confirm model guesses.
+## What the project is
 
-## Current implementation
+Museum photo library (Brick Store Museum, ~2,140 distinct scans) + face detection/recognition experiments + a hosted review web app so museum staff can verify the model's suggestions and label faces. Goal: predict who is in the unlabelled photos, with a trustworthy answer key from reviewers to measure it. Model: insightface buffalo_l (pretrained, CPU), SCRFD detector + ArcFace embeddings. No fine-tuning has been done.
 
-museum_backend/library.py owns schema v1, managed originals, source provenance, SHA-256 deduplication, image validation and pagination. museum_backend/cli.py provides import/stats/list. tests/test_library.py checks duplicate imports, corrupt-file isolation, changed-source history, missing-original recovery and nested-storage exclusion.
+## Done and committed (private GitHub repo botchway44/museum-photo-library, branch main)
 
-No API, face model, face/people tables, job queue or Electron code yet. No accuracy claim is supported. Current import works synchronously and can be rerun safely; job persistence and cancellation remain pending. A crash between file placement and database commit may leave an unreferenced original; future reconciliation should report or reuse it, never delete source collection files.
+- Environment (Python 3.11 .venv, requirements-lock.txt), manifest (2,140 images), detection + embeddings (4,050 faces, 0 failures), near-duplicate candidates and same-photograph detection, person linking and suggestions, frozen 80-image pilot (data/private/pilot_v1_frozen.csv, sha256 290d5fb6...), blind subset (20 images).
+- Annotation tooling (local page + scorer), policy v2 (docs/results/annotation_policy.md; mounted prints on album pages are normal faces; user has NOT yet initialled it).
+- Detection variants (tiling, det_size, threshold) as candidate counts only; nothing promoted.
+- Team review package (offline zip) and the hosted web app: FastAPI + SQLite review_server/, static frontend, Docker/Caddy deploy/, Electron shell desktop/. Two independent Opus security reviews; second verdict GO for a small team after the blind-image browse leak was fixed (verified on the real package: 0 leaks).
+- Face-labelling task in the web app with server-enforced blind mode, 'looks like' suggestions with ~15% weak controls (rubber-stamp measurement), groups set (59 images), media cache private max-age=3600 (user decision).
+- Caption reading proof of concept (local Apple Vision OCR via tools/ocr/ocr.swift): typed captions read reliably but are rare; handwriting NOT reliable (21% correct) and never used as a text suggestion.
+- Automatic provisional name aliases (no LLM): 22 auto, 13 review, 18 reject; reversible with --no-aliases-auto.
+- Original collection archived: "Brick Store Museum--Experiential Project Fall _26.zip" (835 MB, sha256 48400894...fe5b84, git-ignored). Original folder untouched.
 
-## Environment status
+## In flight when this was written (may be uncommitted: check git status)
 
-Python 3.11 venv with insightface 0.7.3 / onnxruntime 1.31 / buffalo_l, verified by `python -m cv_experiments.env_check` on 2026-10-25 (CPU; 2 faces found on the sample portrait). Sub-agents: `.claude/agents/` (cv-builder=Sonnet, lookup=Haiku, reviewer=Opus). Task breakdown with acceptance criteria: docs/BUILD_PLAN.md. Next task: A1.
+- A6: caption names pipeline (OCR over all 2,140 images, data/private/caption_names.csv for typed captions only, caption crops shown to reviewers, blind-rule extension, groups set widened by captions).
+- A7: verified labels (cv_experiments/verified.py, scripts/build_verified_labels.py, scripts/eval_verified.py, docs/VERIFIED_LABELS.md): turns reviewer exports into verified_faces.csv and evaluation. Must also read person_aliases_auto.csv / person_aliases_rejected.csv with the precedence rejected > confirmed > manual > auto.
+If either did not finish: inspect git status and tests, run the full suites, then resume the work from the saved files; do not redo finished parts.
 
-## Next bounded task
+## Results so far, with honesty notes
 
-Prepare the evaluation manifest and duplicate/source groups, then build a reproducible face-detection notebook or script on a representative pilot. Save overlays and detection outputs for manual verification. Establish per-face identity annotations and frozen splits before reporting recognition accuracy. Follow with an original-image pretrained recognition baseline, error analysis and controlled improvement experiments.
+- Recognition on weak filename labels: top-1 about 0.73-0.82 (leave-one-photograph-out, same-photograph pairs excluded, ~20-38 people). The 0.899 after provisional aliases is NOT an accuracy gain: the merge uses face similarity, so it is circular. No identity accuracy can be claimed until reviewers verify.
+- Detection accuracy is unmeasured: no face annotations exist yet.
+- Only the cutoff chosen on validation people (about 0.25-0.26 cosine) has any held-out support, from ~20 test pairs.
 
-Inspect available hardware and choose/pin a compatible model and environment. Record checkpoint provenance, preprocessing and configuration. Report separately any model-installation blocker, missing annotations or actual measured failure. Do not fabricate ground truth from filenames or count app tests as recognition validation.
+## What needs the user (cannot be done by builders)
 
-Defer persistent application jobs, FastAPI, Electron and packaging until the research feasibility decision. Keep the existing catalog as reusable supporting code. Fine-tuning is a possible research phase, conditional on independent verified training data; it is not automatic retraining after each label correction.
+1. Deploy the web app (own VPS, domain, cost approval; docs/DEPLOY.md, including 'First-hour checks on the real VPS': confirm real client IPs in the audit log).
+2. Create reviewer accounts, send the logins, collect exports, run the merge/verified/eval scripts (docs/VERIFIED_LABELS.md).
+3. Initial or edit docs/results/annotation_policy.md before anyone annotates.
+4. Museum email: start with a small ask (the 'Same person?' pair check, ~15 minutes); see conversation history for the wording.
+5. Review data/private/person_alias_suggestions.csv (or let reviewers answer 'Same name?'), same-photograph groups and duplicate contact sheets in var/outputs/.
+6. Confirm the museum's data-handling statement (draft in docs/DEPLOY.md, not legal advice).
 
-Use temporary libraries for tests. Never edit or delete the supplied museum images. Never commit images, generated databases, model weights or environment folders. Avoid adding new infrastructure until this local workflow needs it.
+## Conventions
 
-## Completion evidence expected
-
-Initial verification: all five unittest cases passed. A temporary-library smoke test imported one actual collection file for each extension JPG, JPEG, PNG, BMP and TIFF, then reimported all five: five initial imports, five duplicate results, five catalog records. The temporary test library was removed automatically. The complete collection has not been imported into a persistent library or benchmarked for recognition.
-
-Report implemented functionality, exact tests run, pending limitations, and how to launch the result. Update this handoff as the build evolves. Keep research claims separate from passing software tests.
+- Models: coordinator on Sonnet; builders are `cv-builder` (Sonnet), lookups `lookup` (Haiku), reviews `reviewer` (Opus). Agent definitions live in .claude/agents/ and load only at session start.
+- Use `.venv/bin/python`; tests: `.venv/bin/python -W ignore -m unittest discover -s tests`, `node --test tests/js/<file>`, `cd desktop && npm test`.
+- Commit messages end with the attribution line given by the harness. Check staged files for data/private, var/, images, zips, .env before every commit.
+- Never edit or delete the museum image folder. Keep the frozen pilot and blind subset untouched.
