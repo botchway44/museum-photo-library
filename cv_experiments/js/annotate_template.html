@@ -11,10 +11,18 @@
   header input, header select, button { font: inherit; padding: 4px 8px; }
   button { cursor: pointer; }
   main { flex: 1; display: flex; min-height: 0; }
-  #viewer { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; min-width: 0; }
-  #stage { position: relative; }
-  #pic { display: block; user-select: none; -webkit-user-drag: none; }
+  #viewer { flex: 1; position: relative; overflow: hidden; min-width: 0; }
+  #stage { position: absolute; inset: 0; overflow: hidden; }
+  #pic { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none; -webkit-user-drag: none; }
   #overlay { position: absolute; left: 0; top: 0; }
+  #lock-note { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); background: #000d; padding: 14px 20px; border-radius: 8px; max-width: 60%; text-align: center; pointer-events: none; }
+  #modebar { padding: 3px 10px; font-weight: 600; font-size: 12px; }
+  #modebar.blind { background: #5a2d82; } #modebar.assisted { background: #2d5a82; }
+  #policy { padding: 2px 10px; font-size: 12px; background: #3a3320; color: #ecd9a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #merge { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #merge[hidden] { display: none; }
+  #merge .box { background: #2a2d33; padding: 16px; border-radius: 8px; max-width: 640px; width: 90%; }
+  #merge-body { white-space: pre-wrap; font: 12px monospace; max-height: 50vh; overflow: auto; }
   aside { width: 300px; padding: 8px 10px; background: #2a2d33; overflow-y: auto; }
   aside label { display: block; margin-top: 8px; font-size: 12px; color: #aab; }
   aside input[type=text], aside select, aside textarea { width: 100%; font: inherit; padding: 4px; }
@@ -22,7 +30,7 @@
   #facelist li { padding: 3px 6px; border-left: 6px solid #888; margin-bottom: 2px; cursor: pointer; background: #33363d; }
   #facelist li.sel { background: #4a4f5a; }
   #facelist li.rejected { opacity: .55; text-decoration: line-through; }
-  #info { padding: 4px 10px; font-size: 12px; background: #23262b; color: #aab; }
+  #info { padding: 4px 10px; font-size: 12px; background: #23262b; color: #aab; height: 24px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #decision.done { color: #6c6; } #decision.skip { color: #ca6; }
   #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #000c; padding: 8px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   #toast.show { opacity: 1; }
@@ -32,6 +40,8 @@
 </style>
 </head>
 <body>
+<div id="modebar"></div>
+<div id="policy"></div>
 <div id="storage-warn" hidden>Browser storage is unavailable: nothing is autosaved. Use Export CSV often.</div>
 <header>
   <button id="prev" title="Previous image (left arrow / [)">&larr; Prev</button>
@@ -50,7 +60,10 @@
   <button id="b-reject">Reject (r)</button>
   <button id="b-unass">Unassessable (u)</button>
   <button id="b-done">Image done (d)</button>
+  <button id="b-reopen" title="Undo done/skip (o)">Re-open (o)</button>
   <button id="b-skip">Skip image (k)</button>
+  <button id="b-undo" title="Ctrl/Cmd-Z, 50 steps">Undo</button>
+  <button id="b-zout" title="Zoom out (-)">&minus;</button><button id="b-zreset" title="Fit (0)">Fit</button><button id="b-zin" title="Zoom in (+)">+</button>
   <button id="b-save">Save (s)</button>
   <button id="b-export">Export CSV</button>
   <button id="b-import">Import CSV</button>
@@ -58,9 +71,11 @@
 </header>
 <div id="info"></div>
 <main>
-  <div id="viewer"><div id="stage"><img id="pic" alt="annotation image"><svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+  <div id="viewer"><div id="stage"><img id="pic" alt="annotation image"><svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg><div id="lock-note" hidden></div></div></div>
   <aside>
     <div><span id="decision"></span> <span id="pending"></span></div>
+    <label>Skip reason (used by Skip, k)
+      <select id="skip-reason"><option value="">(choose)</option></select></label>
     <ul id="facelist"></ul>
     <div id="panel" hidden>
       <strong id="f-title"></strong>
@@ -72,15 +87,21 @@
         <select id="f-cert"><option value=""></option><option>certain</option><option>probable</option><option>uncertain</option></select></label>
       <label>Evidence (what supports this name?)
         <textarea id="f-evid" rows="3"></textarea></label>
-      <button id="f-del" hidden>Delete manual box (Del)</button>
+      <button id="f-del" hidden>Delete manual box (Del, twice)</button>
+      <button id="f-reset" hidden>Reset to model box (x)</button>
     </div>
     <div class="keys">
-      <b>Keys</b>: &larr;/&rarr; or [ ] image; drag empty area = new box; click/Tab/1-9 select box; drag to move, handles to resize;
-      a accept, r reject, u unassessable, d image done, k skip image, Del remove manual box, s save, f edit name, Esc deselect.
+      <b>Keys</b>: &larr;/&rarr; or [ ] image; drag empty area = new box; click/Tab/1-9 select box; drag to move, handles to resize
+      (small boxes: handles sit outside the corners);
+      a accept, r reject, u unassessable, x reset moved model box, d image done, o re-open, k skip image (pick a reason),
+      Del twice removes a manual box, Ctrl/Cmd-Z undo (50 steps), s save, f edit name, Esc deselect.<br>
+      <b>View</b>: wheel zoom at cursor, + / - / 0 zoom/fit, pan = Space+drag, Shift+drag, middle-drag, or h (hand mode).
       <span id="hint"></span><br>Autosaves in this browser. Export CSV to keep a copy; Import CSV resumes elsewhere.
     </div>
   </aside>
 </main>
+<div id="merge" hidden><div class="box"><h3 id="merge-title"></h3><pre id="merge-body"></pre>
+  <button id="merge-apply">Apply</button> <button id="merge-file" title="Replace every differing image with the file's version">Take everything from file</button> <button id="merge-cancel">Cancel</button></div></div>
 <div id="toast"></div>
 <script id="pilot-data" type="application/json">/*DATA*/</script>
 <script>/*ANNMATH*/</script>

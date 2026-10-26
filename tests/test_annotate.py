@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -41,8 +42,51 @@ class TestCsv(unittest.TestCase):
             annotate.decode_rows("image_id,x\r\na,1\r\n")
 
     def test_schema_matches_docs(self):
-        self.assertEqual(annotate.FIELDS, ["image_id", "face_id", "x", "y", "w", "h", "source", "model_face_id", "status",
-                                           "person_name", "certainty", "evidence", "reviewer", "image_decision"])
+        """FIELDS (from annotation_schema.json) == the column list in docs/EXPERIMENTS.md == annmath.js FIELDS."""
+        docs = (ROOT / "docs" / "EXPERIMENTS.md").read_text()
+        m = re.search(r"<!-- annotation-csv-columns -->\s*`([^`]+)`\s*<!-- /annotation-csv-columns -->", docs)
+        self.assertIsNotNone(m, "schema block missing from docs/EXPERIMENTS.md")
+        self.assertEqual(annotate.FIELDS, m.group(1).split(","))
+        if NODE:
+            r = subprocess.run([NODE, "-e", "console.log(JSON.stringify(require(process.argv[1]).FIELDS))",
+                                str(ROOT / "cv_experiments" / "js" / "annmath.js")], capture_output=True, text=True)
+            self.assertEqual(json.loads(r.stdout), annotate.FIELDS)
+
+    def test_header_meta_round_trip_and_legacy(self):
+        meta = [("mode", "blind"), ("box_set_sha256", "ab12"), ("policy_sha256", "cd34")]
+        text = annotate.encode_rows(ROWS, meta)
+        self.assertTrue(text.startswith("# mode=blind\r\n# box_set_sha256=ab12\r\n"))
+        m, rows = annotate.decode_csv(text)
+        self.assertEqual(m, {"mode": "blind", "box_set_sha256": "ab12", "policy_sha256": "cd34"})
+        self.assertEqual(annotate.encode_rows(rows, m), text)
+        legacy = ",".join(annotate.REQUIRED_FIELDS) + "\r\na,a_0,1,2,3,4,model,a_0,accepted,,,,r,done\r\n"
+        m2, r2 = annotate.decode_csv(legacy)
+        self.assertEqual((m2, r2[0]["edited"], r2[0]["updated_at"]), ({}, "", ""))
+
+    def test_fingerprint_depends_on_boxes_only_and_is_order_free(self):
+        a = annotate.box_fingerprint({"i1": [([1, 2, 3, 4], 0.9), ([5, 6, 7, 8], 0.5)], "i2": []})
+        b = annotate.box_fingerprint({"i2": [], "i1": [([5, 6, 7, 8], 0.5), ([1.001, 2, 3, 4], 0.90001)]})
+        self.assertEqual(a, b)  # same up to the rounding the page uses
+        self.assertNotEqual(a, annotate.box_fingerprint({"i1": [([1, 2, 3, 4.5], 0.9), ([5, 6, 7, 8], 0.5)], "i2": []}))
+        self.assertNotEqual(annotate.blind_fingerprint(["a", "b"]), annotate.blind_fingerprint(["a", "c"]))
+        metas = [{"id": "i1", "faces": [{"box": [1, 2, 3, 4], "score": 0.9}, {"box": [5, 6, 7, 8], "score": 0.5}]}, {"id": "i2", "faces": []}]
+        self.assertEqual(annotate.fingerprint_from_metas(metas), a)
+
+    def test_blind_choice_is_seeded_and_order_independent(self):
+        ids = [f"{i:04x}" for i in range(50)]
+        a = annotate.choose_blind(ids, 10, 0)
+        self.assertEqual(a, annotate.choose_blind(list(reversed(ids)), 10, 0))
+        self.assertNotEqual(a, annotate.choose_blind(ids, 10, 1))
+        self.assertEqual(len(set(a)), 10)
+
+    def test_policy_helpers(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "pol.md"
+            self.assertEqual(annotate.policy_reminder(p), annotate.DEFAULT_POLICY_LINE)
+            self.assertIsNone(annotate.file_sha256(p))
+            p.write_text("# T\n\n## One-line reminder\n\nTight boxes.\n\n## More\nx\n")
+            self.assertEqual(annotate.policy_reminder(p), "Tight boxes.")
+            self.assertEqual(len(annotate.file_sha256(p)), 64)
 
 
 @unittest.skipIf(NODE is None, "node not installed")
@@ -56,15 +100,15 @@ const META = [{id:'aaaa',w:1000,h:800,dw:500,dh:400,scale:.5,faces:[{id:'aaaa_0'
 const mode = process.argv[3];
 if (mode === 'encode') {
   const st = M.newState(); st.reviewer = 'Rev, One';
-  const a = M.getImage(st, META[0]); a.decision = 'done';
+  const a = M.getImage(st, META[0]); a.decision = 'done'; a.updated_at = '2026-03-01T10:00:00.000Z';
   Object.assign(a.faces[0], {status:'accepted', x:101.25, person_name:'Mary "May" Smith, Sr.', certainty:'probable', evidence:'caption on\\nback', reviewer:'Rev, One'});
   const f = M.addManual(st, META[0], {x:12345.68, y:0.1, w:33.5, h:40}, 'Rev, One');
   M.getImage(st, META[1]).decision = 'done';
-  process.stdout.write(M.encodeCsv(st, META));
+  process.stdout.write(M.encodeCsv(st, META, [['mode', 'assisted'], ['box_set_sha256', 'ab12']]));
 } else {
   const text = require('fs').readFileSync(0, 'utf8');
   const res = M.decodeCsv(text, META, M.newState());
-  process.stdout.write(M.encodeCsv(res.state, META));
+  process.stdout.write(M.encodeCsv(res.state, META, [['mode', res.meta.mode], ['box_set_sha256', res.meta.box_set_sha256]]));
 }
 """
 
@@ -79,10 +123,13 @@ if (mode === 'encode') {
 
     def test_js_to_python_to_js(self):
         js_csv = self.run_node("encode")
-        rows = annotate.decode_rows(js_csv)
+        meta, rows = annotate.decode_csv(js_csv)
+        self.assertEqual(meta, {"mode": "assisted", "box_set_sha256": "ab12"})
+        self.assertEqual([r["edited"] for r in rows], ["1", "1", ""])  # moved model box, manual box, image-level row
+        self.assertEqual(rows[0]["updated_at"], "2026-03-01T10:00:00.000Z")
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0]["person_name"], 'Mary "May" Smith, Sr.')
-        self.assertEqual(annotate.encode_rows(rows), js_csv)          # Python re-encodes identically
+        self.assertEqual(annotate.encode_rows(rows, meta), js_csv)    # Python re-encodes identically
         self.assertEqual(self.run_node("decode", js_csv), js_csv)     # JS import -> export is stable
 
 
@@ -127,6 +174,17 @@ class TestPage(unittest.TestCase):
             small = annotate.make_display_copy(src, Path(t) / "o2.jpg", max_edge=1600)
             self.assertEqual(small, (200, 400, 200, 400))  # never upscaled
 
+    def test_html_comment_and_script_end_in_data_are_valid_json_escapes(self):
+        names = ["a <!-- b", "x </script> y", "<!--<script>"]
+        data = {"page_id": "p", "names": names, "images": [{"id": "aaaa", "category": "album", "album": "", "w": 10, "h": 10,
+                                                           "dw": 10, "dh": 10, "scale": 1.0, "src": "images/aaaa.jpg", "faces": []}]}
+        html = annotate.render_page(data)
+        p = Collect(); p.feed(html)
+        payload = [s for t, s in p.scripts if t == "application/json"][0]
+        self.assertNotIn("<!--", payload)
+        self.assertNotIn("\\!", payload)           # the old '<\\!--' escape is not valid JSON
+        self.assertEqual(json.loads(payload)["names"], names)
+
     def test_page_structure_and_script_syntax(self):
         data = {"page_id": "p", "names": ["A </script> B"], "images": [
             {"id": "aaaa", "category": "album", "album": "", "w": 10, "h": 10, "dw": 10, "dh": 10, "scale": 1.0,
@@ -136,7 +194,8 @@ class TestPage(unittest.TestCase):
         self.assertNotIn("http://", html.replace("http://www.w3.org/2000/svg", ""))
         self.assertNotIn("https://", html)
         p = Collect(); p.feed(html)
-        for need in ("overlay", "pic", "reviewer", "filter", "b-export", "b-import", "importfile", "f-name", "f-cert", "f-evid", "names"):
+        for need in ("overlay", "pic", "reviewer", "filter", "b-export", "b-import", "importfile", "f-name", "f-cert", "f-evid", "names",
+                     "policy", "modebar", "skip-reason", "merge", "merge-apply", "b-undo", "f-reset", "lock-note"):
             self.assertIn(need, p.ids)
         payload = [s for t, s in p.scripts if t == "application/json"][0]
         self.assertEqual(json.loads(payload)["names"], ["A </script> B"])  # survived escaping

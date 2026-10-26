@@ -1,6 +1,12 @@
 #!/usr/bin/env python
 """Score detections against exported annotations (pilot). Writes docs/results/detection_baseline.md.
 
+Inputs: the assisted CSV (index.html export) and, optionally, the blind CSV (blind.html export). Which is which is read
+from the '# mode=' line of each CSV header. Reported separately: all images, non-blind images, blind subset with blind
+ground truth (annotate-first), the same images with assisted ground truth, faces found blind but missed by the model,
+faces found only with assist, and how many model boxes were accepted without edit.
+
+Refuses (exit 3, override with --force) when the detections on disk differ from the box fingerprint stored in the CSV header.
 Refuses to write the report if fewer than --min-done images are marked done (numbers are still printed).
 """
 import argparse
@@ -14,32 +20,161 @@ sys.path.insert(0, str(ROOT))
 from cv_experiments import annotate, detscore  # noqa: E402
 
 
+def read_ids(path):
+    with open(path, newline="") as f:
+        return [r["image_id"] for r in csv.DictReader(f)]
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("annotations", help="CSV exported from var/outputs/annotate/index.html")
+    d = ROOT / "data" / "private"
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("annotations", nargs="+", help="CSV(s) exported from index.html and/or blind.html")
     ap.add_argument("--detections", default=ROOT / "var" / "outputs" / "detections")
-    ap.add_argument("--manifest", default=ROOT / "data" / "private" / "manifest.csv")
+    ap.add_argument("--manifest", default=d / "manifest.csv")
+    ap.add_argument("--pilot", default=None, help="pilot CSV (default: the frozen pilot, else pilot.csv)")
+    ap.add_argument("--blind-file", default=d / "blind_subset.csv")
+    ap.add_argument("--policy", default=annotate.POLICY_PATH)
     ap.add_argument("--out", default=ROOT / "docs" / "results" / "detection_baseline.md")
     ap.add_argument("--min-done", type=int, default=20)
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--iou", type=float, default=detscore.IOU_THRESHOLD)
+    ap.add_argument("--max-skip-frac", type=float, default=0.10)
+    ap.add_argument("--force", action="store_true", help="score even though the CSV was made against different detections")
     a = ap.parse_args(argv)
 
-    ann = detscore.load_image_annotations(annotate.read_annotations(a.annotations))
+    warnings = []
+    # ---- load CSVs, split by mode ----
+    files = {}
+    for path in a.annotations:
+        meta, rows = annotate.read_annotations_with_meta(path)
+        mode = meta.get("mode")
+        if not mode:
+            warnings.append(f"{Path(path).name}: no export header (legacy CSV): treated as assisted, fingerprint and policy cannot be verified")
+            mode = "assisted"
+        if mode in files:
+            print(f"ERROR: two {mode} CSVs given ({files[mode]['path']}, {path}); pass one per mode.", file=sys.stderr)
+            return 2
+        files[mode] = {"path": path, "meta": meta, "rows": rows}
+    ann = {m: detscore.load_image_annotations(f["rows"], warnings) for m, f in files.items()}
+
+    # ---- stale-state checks ----
+    pilot_path = Path(a.pilot) if a.pilot else (d / "pilot_v1_frozen.csv" if (d / "pilot_v1_frozen.csv").exists() else d / "pilot.csv")
+    problems = []
+    if "assisted" in files and files["assisted"]["meta"].get("box_set_sha256"):
+        want = files["assisted"]["meta"]["box_set_sha256"]
+        if not pilot_path.exists():
+            problems.append(f"cannot verify the detection fingerprint: pilot file {pilot_path} not found")
+        else:
+            now = annotate.fingerprint_from_detection_dir(a.detections, read_ids(pilot_path))
+            if now != want:
+                problems.append("the detections in " + str(a.detections) + " differ from the boxes the annotator saw "
+                                f"(CSV fingerprint {want[:12]}..., current {now[:12]}...). The annotations were made against "
+                                "different model boxes (a re-run of detection or a changed pilot); scores would silently mix the two. "
+                                "Rebuild the page and re-annotate, or pass --force to score anyway.")
+    if "blind" in files and files["blind"]["meta"].get("box_set_sha256"):
+        bids = read_ids(a.blind_file) if Path(a.blind_file).exists() else None
+        if bids is None:
+            problems.append(f"cannot verify the blind subset: {a.blind_file} not found")
+        elif annotate.blind_fingerprint(bids) != files["blind"]["meta"]["box_set_sha256"]:
+            problems.append("the blind CSV was made for a different blind subset than " + str(a.blind_file) + ".")
+    if problems:
+        for p in problems:
+            print(("WARNING (--force): " if a.force else "REFUSING: ") + p, file=sys.stderr)
+        if not a.force:
+            return 3
+        warnings += ["--force used: " + p for p in problems]
+
+    # ---- policy ----
+    policy_now = annotate.file_sha256(a.policy)
+    if policy_now is None:
+        warnings.append(f"annotation policy file {a.policy} is missing: the annotation rules behind these numbers are undocumented")
+    for m, f in files.items():
+        ph = f["meta"].get("policy_sha256")
+        if f["meta"] and ph in (None, "", "missing"):
+            warnings.append(f"{m} CSV was exported without a policy hash (policy file was missing when the page was built)")
+        elif ph and policy_now and ph != policy_now:
+            warnings.append(f"{m} CSV was made under a different annotation_policy.md (hash {ph[:12]}, current {policy_now[:12]})")
+
     with open(a.manifest, newline="") as f:
         category = {r["image_id"]: r["category"] for r in csv.DictReader(f)}
-    done = sorted(i for i, v in ann.items() if v["decision"] == "done")
-    per_image, model, det_size = [], None, None
-    for iid in done:
-        det = json.loads((Path(a.detections) / f"{iid}.json").read_text())
-        model, det_size = det["model"]["name"], det["det_size"]
-        per_image.append(detscore.per_image_counts(ann[iid], det, category.get(iid, "unknown"), a.iou))
+    det_cache = {}
+
+    def detections(iid):
+        if iid not in det_cache:
+            det_cache[iid] = json.loads((Path(a.detections) / f"{iid}.json").read_text())
+        return det_cache[iid]
+
+    blind_ids = set(read_ids(a.blind_file)) if Path(a.blind_file).exists() else set()
+    if "blind" in ann:
+        blind_ids |= set(ann["blind"])
+    primary_mode = "assisted" if "assisted" in ann else "blind"
+    prim = ann[primary_mode]
+
+    def counts_for(annset, ids):
+        out = []
+        for iid in sorted(ids):
+            if annset.get(iid, {}).get("decision") != "done":
+                continue
+            det = detections(iid)
+            out.append(detscore.per_image_counts(annset[iid], det, category.get(iid, "unknown"), a.iou))
+        return out
+
+    done = sorted(i for i, v in prim.items() if v["decision"] == "done")
+    per_image = counts_for(prim, prim)
+    model = det_size = None
+    if done:
+        model, det_size = detections(done[0])["model"]["name"], detections(done[0])["det_size"]
     res = detscore.evaluate(per_image, a.n_boot, a.seed)
-    meta = {"model": model, "det_size": det_size, "iou": a.iou, "n_annotated_images": len(ann),
+
+    def summ(counts):
+        return detscore.summarise(counts, a.n_boot, a.seed) if counts else None
+
+    groups = [(f"all {primary_mode} images ({primary_mode} ground truth)", summ(per_image))]
+    ex = {"groups": groups, "warnings": warnings}
+    if primary_mode == "assisted":
+        nb_ids = [i for i in prim if i not in blind_ids]
+        groups.append(("non-blind images only (assisted ground truth)", summ(counts_for(prim, nb_ids))))
+        if blind_ids:
+            groups.append(("blind-subset images, assisted ground truth", summ(counts_for(prim, blind_ids))))
+    blind_summary = None
+    if "blind" in ann:
+        groups.append(("blind-subset images, BLIND ground truth (annotate-first)", summ(counts_for(ann["blind"], ann["blind"]))))
+        items = []
+        for iid in sorted(i for i, v in ann["blind"].items() if v["decision"] == "done"):
+            assist = prim.get(iid) if primary_mode == "assisted" and prim.get(iid, {}).get("decision") == "done" else None
+            items.append(detscore.blind_comparison(ann["blind"][iid], assist, detections(iid), a.iou))
+        blind_summary = detscore.sum_counts(items, detscore.BLIND_KEYS)
+        blind_summary["images"] = len(items)
+        blind_summary["images_with_assist"] = sum(1 for i in items if i["has_assist"])
+        if blind_summary["images_with_assist"] < blind_summary["images"]:
+            warnings.append(f"{blind_summary['images'] - blind_summary['images_with_assist']} blind image(s) have no finished assisted pass: "
+                            "'found only with assist' and 'recall on model misses' are incomplete")
+    elif blind_ids:
+        warnings.append("no blind CSV supplied: anchoring (annotate-first recall) cannot be assessed")
+    ex["blind"] = blind_summary
+    ex["accept"] = []
+    if primary_mode == "assisted":
+        ex["accept"] = [("all images", detscore.accept_summary(prim[i] for i in done)),
+                        ("non-blind images", detscore.accept_summary(prim[i] for i in done if i not in blind_ids)),
+                        ("blind-subset images (assisted pass)", detscore.accept_summary(prim[i] for i in done if i in blind_ids))]
+    ex["skips"] = [(m, detscore.skip_summary(v, a.max_skip_frac)) for m, v in sorted(ann.items())]
+    for m, s in ex["skips"]:
+        if s["warn"]:
+            warnings.append(f"{m}: {s['skipped']} of {s['done'] + s['skipped']} finished images skipped ({100 * s['fraction']:.1f}% > {int(100 * a.max_skip_frac)}%)")
+    narrow = sum(v["narrow_gt"] for v in prim.values() if v["decision"] == "done")
+    if narrow:
+        warnings.append(f"{narrow} accepted box(es) are narrower than {detscore.MIN_ASSESSABLE_WIDTH} px; the policy says such faces are unassessable")
+    unassigned = sum(1 for m in ann for v in ann[m].values() if v["decision"] == "skip" and not v["skip_reason"])
+    if unassigned:
+        warnings.append(f"{unassigned} skipped image(s) have no skip reason")
+
+    meta = {"model": model, "det_size": det_size, "iou": a.iou, "n_annotated_images": len(prim),
             "n_boot": a.n_boot, "seed": a.seed}
-    text = detscore.render_markdown(res, meta)
+    text = detscore.render_markdown(res, meta) + detscore.render_extras(ex)
     print(text)
+    for w in warnings:
+        print("WARNING:", w, file=sys.stderr)
     if len(done) < a.min_done:
         print(f"REFUSING to write report: only {len(done)} images marked done (< {a.min_done}).", file=sys.stderr)
         return 2

@@ -1,0 +1,10 @@
+{
+ "csv_version": 2,
+ "fields": ["image_id", "face_id", "x", "y", "w", "h", "source", "model_face_id", "status", "person_name", "certainty", "evidence", "reviewer", "image_decision", "edited", "skip_reason", "updated_at"],
+ "required_fields": ["image_id", "face_id", "x", "y", "w", "h", "source", "model_face_id", "status", "person_name", "certainty", "evidence", "reviewer", "image_decision"],
+ "statuses": ["accepted", "rejected", "unassessable"],
+ "certainties": ["certain", "probable", "uncertain"],
+ "decisions": ["done", "skip"],
+ "skip_reasons": ["hard", "ambiguous", "no-faces-visible", "other"],
+ "modes": ["assisted", "blind"]
+}

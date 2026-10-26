@@ -56,11 +56,11 @@ test('resizeBox handles, including flipping through the opposite edge', () => {
 });
 
 test('hitTest: handles, body, outside', () => {
-  const b = { x: 100, y: 100, w: 100, h: 50 }, s = 0.5; // screen box 50,50,50,25
+  const b = { x: 100, y: 100, w: 200, h: 100 }, s = 0.5; // screen box 50,50,100,50 (not small)
   assert.equal(M.hitTest(b, { x: 50, y: 50 }, s, 6), 'nw');
-  assert.equal(M.hitTest(b, { x: 100, y: 75 }, s, 6), 'se');
-  assert.equal(M.hitTest(b, { x: 75, y: 50 }, s, 6), 'n');
-  assert.equal(M.hitTest(b, { x: 75, y: 62 }, s, 6), 'move');
+  assert.equal(M.hitTest(b, { x: 150, y: 100 }, s, 6), 'se');
+  assert.equal(M.hitTest(b, { x: 100, y: 50 }, s, 6), 'n');
+  assert.equal(M.hitTest(b, { x: 100, y: 75 }, s, 6), 'move');
   assert.equal(M.hitTest(b, { x: 10, y: 10 }, s, 6), null);
 });
 
@@ -126,6 +126,6 @@ test('manual ids are max+1 of existing manual ids; filter and progress', () => {
   assert.equal(f3.face_id, 'aaaa_m2');
   assert.equal(M.matchesFilter(st, META[0], 'unannotated'), false);
   assert.equal(M.matchesFilter(st, META[2], 'unannotated'), true);
-  assert.deepEqual(M.progress(st, META), { done: 2, skip: 0, total: 3 });
+  assert.deepEqual(M.progress(st, META), { done: 2, skip: 0, locked: 0, total: 3 });
   assert.equal(M.pendingCount(M.getImage(M.newState(), META[0])), 2);
 });

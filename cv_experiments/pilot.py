@@ -9,6 +9,7 @@ per source group is selected. Filenames/leads are selection hints only, never gr
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import random
 from collections import defaultdict
@@ -169,3 +170,69 @@ def write_pilot_csv(rows, path):
 def read_pilot_csv(path):
     with open(path, newline="") as f:
         return list(csv.DictReader(f))
+
+
+# ---------- reproducibility: input fingerprints, freeze/check ----------
+ADJACENT_KIND = "adjacent_exposure"
+POLICY_LEGACY = "legacy_all_pairs"            # pilot v1: every same_photo_pairs row grouped images
+POLICY_NO_ADJACENT = "excluded_unless_criterion_1_2"  # adjacent_exposure pairs ignored unless criterion 1/2
+
+
+def same_photo_pair_list(rows, adjacent_policy=POLICY_NO_ADJACENT):
+    """[(image_a, image_b)] used for grouping. Under POLICY_NO_ADJACENT a pair of kind 'adjacent_exposure'
+    is dropped unless it is also a criterion-1/2 same-photo pair (chains of adjacent exposures otherwise
+    merge unrelated images into one giant group)."""
+    out = []
+    for r in rows:
+        if (adjacent_policy == POLICY_NO_ADJACENT and r.get("kind") == ADJACENT_KIND
+                and str(r.get("criterion", "")).strip() not in ("1", "2")):
+            continue
+        out.append((r["image_a"], r["image_b"]))
+    return out
+
+
+def component_sizes(image_ids, pairs):
+    """Sorted (descending) sizes of the connected components that pairs induce over image_ids."""
+    g = build_groups(image_ids, None, pairs)
+    c = defaultdict(int)
+    for v in g.values():
+        c[v] += 1
+    return sorted(c.values(), reverse=True)
+
+
+def sha_file(path):
+    p = Path(path)
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+
+
+def sha_dir_manifest(path, pattern="*.json"):
+    """Hash of a directory's manifest: sha256 of 'name<TAB>sha256(content)' lines for every matching file."""
+    p = Path(path)
+    if not p.is_dir():
+        return None
+    h = hashlib.sha256()
+    n = 0
+    for f in sorted(p.glob(pattern)):
+        h.update(f"{f.name}\t{hashlib.sha256(f.read_bytes()).hexdigest()}\n".encode())
+        n += 1
+    return f"{h.hexdigest()}  ({n} files)"
+
+
+def fingerprint_inputs(paths):
+    """paths: {name: path}; directories are hashed as a manifest. -> {name: sha256 or None}"""
+    return {k: (sha_dir_manifest(v) if Path(v).is_dir() else sha_file(v)) for k, v in sorted(paths.items())}
+
+
+def compare_fingerprints(recorded, current):
+    """-> list of human-readable drift lines (empty = identical)."""
+    out = []
+    for k in sorted(set(recorded) | set(current)):
+        a, b = recorded.get(k), current.get(k)
+        if k in recorded and a is None:
+            if b is not None:
+                out.append(f"{k}: recorded as missing, now present")
+        elif k not in recorded:
+            out.append(f"{k}: not recorded in config (current {str(b)[:16]})")
+        elif a != b:
+            out.append(f"{k}: CHANGED (recorded {str(a)[:16]}, now {str(b)[:16]})")
+    return out

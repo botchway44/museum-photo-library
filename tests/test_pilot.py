@@ -81,6 +81,110 @@ class TestPilot(unittest.TestCase):
             pilot.write_pilot_csv([("a", "album|small|faces1", "stratum_fill")], p)
             self.assertEqual(pilot.read_pilot_csv(p), [{"image_id": "a", "stratum": "album|small|faces1", "reason": "stratum_fill"}])
 
+    def test_adjacent_exposure_pairs_excluded_unless_criterion_1_2(self):
+        rows = [{"image_a": "a", "image_b": "b", "kind": "adjacent_exposure", "criterion": ""},
+                {"image_a": "b", "image_b": "c", "kind": "adjacent_exposure", "criterion": ""},
+                {"image_a": "c", "image_b": "d", "kind": "same_photo", "criterion": "1"},
+                {"image_a": "d", "image_b": "e", "kind": "adjacent_exposure", "criterion": "2"}]
+        legacy = pilot.same_photo_pair_list(rows, pilot.POLICY_LEGACY)
+        new = pilot.same_photo_pair_list(rows, pilot.POLICY_NO_ADJACENT)
+        self.assertEqual(len(legacy), 4)
+        self.assertEqual(new, [("c", "d"), ("d", "e")])
+        ids = list("abcde")
+        self.assertEqual(pilot.component_sizes(ids, legacy), [5])       # the chain merges everything
+        self.assertEqual(pilot.component_sizes(ids, new), [3, 1, 1])
+
+    def test_fingerprints_and_drift(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "m.csv").write_text("x")
+            (d / "det").mkdir()
+            (d / "det" / "a.json").write_text("{}")
+            fp = pilot.fingerprint_inputs({"manifest": d / "m.csv", "dets": d / "det", "gone": d / "nope.csv"})
+            self.assertEqual(set(fp), {"manifest", "dets", "gone"})
+            self.assertIsNone(fp["gone"])
+            self.assertIn("(1 files)", fp["dets"])
+            self.assertEqual(pilot.compare_fingerprints(fp, pilot.fingerprint_inputs({"manifest": d / "m.csv", "dets": d / "det", "gone": d / "nope.csv"})), [])
+            (d / "det" / "b.json").write_text("{}")
+            (d / "m.csv").write_text("y")
+            drift = pilot.compare_fingerprints(fp, pilot.fingerprint_inputs({"manifest": d / "m.csv", "dets": d / "det", "gone": d / "nope.csv", "extra": d / "m.csv"}))
+            self.assertEqual(len(drift), 3)
+            self.assertTrue(any(x.startswith("manifest: CHANGED") for x in drift))
+            self.assertTrue(any(x.startswith("dets: CHANGED") for x in drift))
+            self.assertTrue(any(x.startswith("extra: not recorded") for x in drift))
+
+
+class TestSelectPilotScript(unittest.TestCase):
+    """--freeze then --check on synthetic inputs: drift is reported and nothing is rewritten."""
+
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.addCleanup(self.t.cleanup)
+        d = self.d = Path(self.t.name)
+        recs = synthetic(60)
+        with open(d / "manifest.csv", "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["image_id", "category", "width", "height"])
+            for r in recs:
+                w.writerow([r["image_id"], r["category"], r["width"], r["height"]])
+        (d / "det").mkdir()
+        for r in recs:
+            (d / "det" / f"{r['image_id']}.json").write_text(json.dumps({"faces": [{"score": s} for s in r["scores"]]}))
+        with open(d / "same_photo_pairs.csv", "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["image_a", "image_b", "kind", "criterion"])
+            w.writerow(["0001", "0002", "adjacent_exposure", ""])
+            w.writerow(["0002", "0003", "same_photo", "1"])
+
+    def run_script(self, *extra):
+        import importlib.util
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path as P
+        spec = importlib.util.spec_from_file_location("select_pilot", P(__file__).resolve().parent.parent / "scripts" / "select_pilot.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        d = self.d
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = m.main(["--manifest", str(d / "manifest.csv"), "--detections", str(d / "det"), "--leads", str(d / "leads.csv"),
+                         "--source-groups", str(d / "sg.csv"), "--same-photo", str(d / "same_photo_pairs.csv"),
+                         "--dup-candidates", str(d / "dc.csv"), "--dup-decisions", str(d / "dd.csv"),
+                         "--out", str(d / "pilot.csv"), "--n", "20", "--min-zero-face", "2", "--min-low-score", "2", *extra])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_freeze_check_cycle(self):
+        d = self.d
+        self.assertEqual(self.run_script()[0], 0)
+        cfg = json.loads((d / "pilot.config.json").read_text())
+        self.assertEqual(cfg["adjacent_exposure_policy"], pilot.POLICY_NO_ADJACENT)
+        for k in ("manifest", "people_leads", "same_photo_pairs", "dup_candidates", "detections_dir_manifest"):
+            self.assertIn(k, cfg["inputs_sha256"])
+        self.assertEqual(self.run_script("--freeze")[0], 0)
+        frozen = (d / "pilot_v1_frozen.csv").read_bytes()
+        self.assertEqual(frozen, (d / "pilot.csv").read_bytes())
+        # a second plain run must not overwrite pilot.csv now that a frozen v1 exists
+        rc, _, err = self.run_script()
+        self.assertEqual(rc, 2)
+        self.assertIn("frozen", err)
+        before = {p.name: p.read_bytes() for p in d.glob("pilot*")}
+        rc, out, _ = self.run_script("--check")
+        self.assertEqual(rc, 0, out)
+        # drift: a detection file changes
+        (d / "det" / "0005.json").write_text(json.dumps({"faces": [{"score": 0.99}]}))
+        rc, out, _ = self.run_script("--check")
+        self.assertEqual(rc, 1)
+        self.assertIn("detections_dir_manifest: CHANGED", out)
+        # frozen file edited
+        (d / "pilot_v1_frozen.csv").write_text(frozen.decode() + "ffff,s,r\n")
+        rc, out, _ = self.run_script("--check")
+        self.assertIn("MODIFIED after the freeze", out)
+        # --check never writes
+        after = {p.name: p.read_bytes() for p in d.glob("pilot*") if p.name != "pilot_v1_frozen.csv"}
+        self.assertEqual({k: v for k, v in before.items() if k != "pilot_v1_frozen.csv"}, after)
+        # freeze refuses to overwrite a different frozen file
+        self.assertEqual(self.run_script("--freeze")[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

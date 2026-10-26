@@ -73,25 +73,59 @@ def match_image(preds, gts, ignores=(), ignore_pred_ids=(), thr=IOU_THRESHOLD):
     return {"tp": tp, "fp": fp, "fn": [i for i in range(len(gts)) if i not in used], "ignored": ignored}
 
 
-def load_image_annotations(rows):
-    """rows (annotate.decode_rows) -> {image_id: {decision, gt:[box], ignore:[box], ignore_pred_ids:set, pending:int}}."""
+MIN_ASSESSABLE_WIDTH = 20  # px; mirrors docs/results/annotation_policy.md decision 7
+
+
+def _norm(v):
+    return (v or "").strip().lower()
+
+
+def load_image_annotations(rows, warnings=None):
+    """rows (annotate.decode_rows) -> {image_id: {decision, skip_reason, gt:[box], ignore:[box], ignore_pred_ids:set, pending:int,
+    model_accepted, model_accepted_unedited, model_accepted_edit_unknown, model_rejected, narrow_gt}}.
+    status / decision / source / skip_reason are matched case-insensitively and trimmed; unknown values are reported
+    through `warnings` (a list) instead of being silently treated as 'not ground truth'."""
     out = {}
+    unknown = set()
     for r in rows:
-        im = out.setdefault(r["image_id"], {"decision": "", "gt": [], "ignore": [], "ignore_pred_ids": set(), "pending": 0})
-        if r["image_decision"]:
-            im["decision"] = r["image_decision"]
+        im = out.setdefault(r["image_id"], {"decision": "", "skip_reason": "", "gt": [], "ignore": [], "ignore_pred_ids": set(),
+                                            "pending": 0, "model_accepted": 0, "model_accepted_unedited": 0,
+                                            "model_accepted_edit_unknown": 0, "model_rejected": 0, "narrow_gt": 0})
+        dec = _norm(r["image_decision"])
+        if dec:
+            if dec not in ("done", "skip"):
+                unknown.add(f"image_decision {r['image_decision']!r}")
+            im["decision"] = dec
+        if _norm(r.get("skip_reason")):
+            im["skip_reason"] = _norm(r["skip_reason"])
         if not r["face_id"] or r["x"] is None:
             continue
         box = [r["x"], r["y"], r["w"], r["h"]]
-        st = r["status"]
+        st, src = _norm(r["status"]), _norm(r["source"])
         if st == "accepted":
             im["gt"].append(box)
+            if box[2] < MIN_ASSESSABLE_WIDTH:
+                im["narrow_gt"] += 1
+            if src == "model":
+                im["model_accepted"] += 1
+                ed = str(r.get("edited", "")).strip()
+                if ed == "0":
+                    im["model_accepted_unedited"] += 1
+                elif ed != "1":
+                    im["model_accepted_edit_unknown"] += 1
         elif st == "unassessable":
             im["ignore"].append(box)
-            if r["source"] == "model" and r["model_face_id"]:
+            if src == "model" and r["model_face_id"]:
                 im["ignore_pred_ids"].add(r["model_face_id"])
-        elif st == "" and r["source"] == "model":
+        elif st == "rejected":
+            if src == "model":
+                im["model_rejected"] += 1
+        elif st == "" and src == "model":
             im["pending"] += 1
+        elif st != "":
+            unknown.add(f"status {r['status']!r}")
+    if warnings is not None:
+        warnings.extend(f"unrecognised {u}: treated as not ground truth" for u in sorted(unknown))
     return out
 
 
@@ -166,6 +200,120 @@ def evaluate(per_image, n_boot=1000, seed=0):
     res["ground_truth_faces"] = sum(c["n_gt"] for c in per_image)
     res["predicted_faces"] = sum(c["n_pred"] for c in per_image)
     return res
+
+
+def _pred_list(detections):
+    return [(f["face_id"], f["box"], f["score"]) for f in detections["faces"]]
+
+
+def blind_comparison(blind_ann, assist_ann, detections, thr=IOU_THRESHOLD):
+    """Anchoring analysis for ONE image annotated blind (blind_ann) and later with model boxes (assist_ann or None).
+    Returns counts (all integers):
+      blind_gt, blind_found_model_missed  : blind faces; those no model box matches (IoU >= thr)
+      assist_gt, assist_only, assist_only_model_boxed, assist_only_not_model : assisted-GT faces with no blind counterpart;
+          of those, ones the model had boxed vs ones nobody had boxed before the assisted pass
+      blind_only                          : blind faces absent from the assisted GT (dropped/rejected afterwards)
+      truth, truth_model_missed, truth_model_missed_found_blind : union truth and the model misses inside it
+    """
+    preds = _pred_list(detections)
+    B = blind_ann["gt"]
+    mb = match_image(preds, B, blind_ann["ignore"], blind_ann["ignore_pred_ids"], thr)
+    out = {"blind_gt": len(B), "blind_found_model_missed": len(mb["fn"]), "has_assist": assist_ann is not None,
+           "assist_gt": 0, "assist_only": 0, "assist_only_model_boxed": 0, "assist_only_not_model": 0, "blind_only": 0,
+           "truth": len(B), "truth_model_missed": len(mb["fn"]), "truth_model_missed_found_blind": len(mb["fn"])}
+    if assist_ann is None:
+        return out
+    A = assist_ann["gt"]
+    out["assist_gt"] = len(A)
+    ma = match_image([(i, box, 1.0) for i, box in enumerate(A)], B, (), (), thr)  # assisted boxes vs blind boxes
+    only = [i for i in ma["fp"]]
+    out["assist_only"] = len(only)
+    out["blind_only"] = len(ma["fn"])
+    only_boxes = []
+    for i in only:
+        boxed = any(iou(A[i], p[1]) >= thr for p in preds)
+        out["assist_only_model_boxed" if boxed else "assist_only_not_model"] += 1
+        only_boxes.append(A[i])
+    truth = list(B) + only_boxes
+    mt = match_image(preds, truth, (), (), thr)
+    out["truth"] = len(truth)
+    out["truth_model_missed"] = len(mt["fn"])
+    out["truth_model_missed_found_blind"] = sum(1 for gi in mt["fn"] if gi < len(B))
+    return out
+
+
+def sum_counts(items, keys):
+    return {k: sum(int(i[k]) for i in items) for k in keys}
+
+
+BLIND_KEYS = ("blind_gt", "blind_found_model_missed", "assist_gt", "assist_only", "assist_only_model_boxed",
+              "assist_only_not_model", "blind_only", "truth", "truth_model_missed", "truth_model_missed_found_blind")
+
+
+def skip_summary(ann, max_frac=0.10):
+    """ann: load_image_annotations output -> counts of skipped images and reasons; frac = skipped / (done + skipped)."""
+    done = sum(1 for v in ann.values() if v["decision"] == "done")
+    skipped = [v for v in ann.values() if v["decision"] == "skip"]
+    reasons = defaultdict(int)
+    for v in skipped:
+        reasons[v["skip_reason"] or "(no reason given)"] += 1
+    frac = len(skipped) / (done + len(skipped)) if done + len(skipped) else 0.0
+    return {"done": done, "skipped": len(skipped), "reasons": dict(sorted(reasons.items())), "fraction": frac,
+            "warn": frac > max_frac, "max_frac": max_frac}
+
+
+def accept_summary(ann_items):
+    """Model boxes accepted vs accepted without edit, over per-image annotation dicts."""
+    t = {"accepted": 0, "unedited": 0, "edit_unknown": 0, "rejected": 0}
+    for v in ann_items:
+        t["accepted"] += v["model_accepted"]
+        t["unedited"] += v["model_accepted_unedited"]
+        t["edit_unknown"] += v["model_accepted_edit_unknown"]
+        t["rejected"] += v["model_rejected"]
+    return t
+
+
+def _pct(a, b):
+    return "n/a" if not b else f"{100.0 * a / b:.1f}%"
+
+
+def render_extras(ex):
+    """Markdown for the anchoring / skip / accept sections. ex = dict built by scripts/score_annotations.py."""
+    head = "| Group | Images | TP | False detections | Misses | Precision [95% CI] | Recall [95% CI] |\n|---|---|---|---|---|---|---|"
+    L = ["", "## Anchoring check: all images vs blind subset", "",
+         "Model-assisted annotation anchors the reviewer to the model's boxes, which inflates recall and precision. "
+         "The blind subset was annotated before seeing any model box and is the unbiased reference.", "", head]
+    for name, s in ex["groups"]:
+        L.append(_row(name, s) if s else f"| {name} | 0 | - | - | - | n/a | n/a |")
+    b = ex.get("blind")
+    L += ["", "### Blind-first discovery (reported separately)", ""]
+    if not b:
+        L.append("- No blind annotations were provided; anchoring cannot be assessed.")
+    else:
+        L += [f"- Blind images scored: {b['images']} ({b['images_with_assist']} also reviewed with model boxes).",
+              f"- Faces annotated blind: {b['blind_gt']}; of these the model missed {b['blind_found_model_missed']} "
+              f"({_pct(b['blind_found_model_missed'], b['blind_gt'])}) - faces found blind but missed by the model.",
+              (f"- Recall on model misses: {b['truth_model_missed_found_blind']} of {b['truth_model_missed']} faces the model missed "
+               f"(in the blind-plus-assisted truth) were found blind ({_pct(b['truth_model_missed_found_blind'], b['truth_model_missed'])})."
+               if b["images_with_assist"] else "- Recall on model misses: n/a (needs the assisted pass of the blind images to know which faces were only found with assist)."),
+              f"- Faces found only with assist (no blind counterpart): {b['assist_only']}, of which the model had boxed {b['assist_only_model_boxed']} "
+              f"and nobody had boxed {b['assist_only_not_model']}. Faces drawn blind but absent after assist: {b['blind_only']}."]
+        if not b["images_with_assist"]:
+            L.append("- No assisted pass of the blind images was provided, so the assist-only numbers above are zero by absence, not by measurement.")
+    ac = ex["accept"]
+    L += ["", "### Accepted without edit", ""]
+    for name, t in ac:
+        L.append(f"- {name}: {t['unedited']} of {t['accepted']} accepted model boxes were left unedited ({_pct(t['unedited'], t['accepted'])}); "
+                 f"{t['rejected']} model boxes rejected" + (f"; {t['edit_unknown']} with no edited flag (old CSV)" if t['edit_unknown'] else "") + ".")
+    sk = ex["skips"]
+    L += ["", "## Skipped images", ""]
+    for name, s in sk:
+        reasons = ", ".join(f"{k}: {v}" for k, v in s["reasons"].items()) or "none"
+        L.append(f"- {name}: {s['skipped']} skipped of {s['done'] + s['skipped']} finished ({100 * s['fraction']:.1f}%); reasons: {reasons}."
+                 + (f" **WARNING: more than {int(100 * s['max_frac'])}% skipped; the scored sample may be biased toward easy images.**" if s["warn"] else ""))
+    if ex["warnings"]:
+        L += ["", "## Warnings", ""] + [f"- {w}" for w in ex["warnings"]]
+    return "\n".join(L) + "\n"
 
 
 def _f(v):
