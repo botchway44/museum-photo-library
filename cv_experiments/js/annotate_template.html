@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Face annotation pilot</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #1d1f23; color: #e8e8e8; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; background: #2a2d33; }
+  header input, header select, button { font: inherit; padding: 4px 8px; }
+  button { cursor: pointer; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #viewer { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; min-width: 0; }
+  #stage { position: relative; }
+  #pic { display: block; user-select: none; -webkit-user-drag: none; }
+  #overlay { position: absolute; left: 0; top: 0; }
+  aside { width: 300px; padding: 8px 10px; background: #2a2d33; overflow-y: auto; }
+  aside label { display: block; margin-top: 8px; font-size: 12px; color: #aab; }
+  aside input[type=text], aside select, aside textarea { width: 100%; font: inherit; padding: 4px; }
+  #facelist { list-style: none; margin: 6px 0; padding: 0; }
+  #facelist li { padding: 3px 6px; border-left: 6px solid #888; margin-bottom: 2px; cursor: pointer; background: #33363d; }
+  #facelist li.sel { background: #4a4f5a; }
+  #facelist li.rejected { opacity: .55; text-decoration: line-through; }
+  #info { padding: 4px 10px; font-size: 12px; background: #23262b; color: #aab; }
+  #decision.done { color: #6c6; } #decision.skip { color: #ca6; }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #000c; padding: 8px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  #storage-warn { background: #a33; padding: 4px 10px; }
+  .keys { font-size: 11px; color: #99a; line-height: 1.5; margin-top: 10px; }
+  #pending { color: #fc6; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="storage-warn" hidden>Browser storage is unavailable: nothing is autosaved. Use Export CSV often.</div>
+<header>
+  <button id="prev" title="Previous image (left arrow / [)">&larr; Prev</button>
+  <span id="pos"></span>
+  <button id="next" title="Next image (right arrow / ])">Next &rarr;</button>
+  <select id="filter" title="Filter images">
+    <option value="all">All images</option>
+    <option value="unannotated">Unannotated only</option>
+    <option value="done">Done</option>
+    <option value="skip">Skipped</option>
+  </select>
+  <strong id="progress"></strong>
+  <label>Reviewer <input id="reviewer" type="text" size="14" placeholder="your name"></label>
+  <button id="b-new">New box (n)</button>
+  <button id="b-accept">Accept (a)</button>
+  <button id="b-reject">Reject (r)</button>
+  <button id="b-unass">Unassessable (u)</button>
+  <button id="b-done">Image done (d)</button>
+  <button id="b-skip">Skip image (k)</button>
+  <button id="b-save">Save (s)</button>
+  <button id="b-export">Export CSV</button>
+  <button id="b-import">Import CSV</button>
+  <input id="importfile" type="file" accept=".csv,text/csv" hidden>
+</header>
+<div id="info"></div>
+<main>
+  <div id="viewer"><div id="stage"><img id="pic" alt="annotation image"><svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+  <aside>
+    <div><span id="decision"></span> <span id="pending"></span></div>
+    <ul id="facelist"></ul>
+    <div id="panel" hidden>
+      <strong id="f-title"></strong>
+      <div id="f-box" style="font-size:12px;color:#aab"></div>
+      <label>Person name (free text; suggestions from filename leads, which are NOT ground truth)
+        <input id="f-name" type="text" list="names" autocomplete="off"></label>
+      <datalist id="names"></datalist>
+      <label>Certainty
+        <select id="f-cert"><option value=""></option><option>certain</option><option>probable</option><option>uncertain</option></select></label>
+      <label>Evidence (what supports this name?)
+        <textarea id="f-evid" rows="3"></textarea></label>
+      <button id="f-del" hidden>Delete manual box (Del)</button>
+    </div>
+    <div class="keys">
+      <b>Keys</b>: &larr;/&rarr; or [ ] image; drag empty area = new box; click/Tab/1-9 select box; drag to move, handles to resize;
+      a accept, r reject, u unassessable, d image done, k skip image, Del remove manual box, s save, f edit name, Esc deselect.
+      <span id="hint"></span><br>Autosaves in this browser. Export CSV to keep a copy; Import CSV resumes elsewhere.
+    </div>
+  </aside>
+</main>
+<div id="toast"></div>
+<script id="pilot-data" type="application/json">/*DATA*/</script>
+<script>/*ANNMATH*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

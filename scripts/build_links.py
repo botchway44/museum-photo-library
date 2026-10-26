@@ -100,9 +100,12 @@ def write_report(path, n, ev, sens):
           "- Exclusion groups: %d images in a multi-image group, largest group %d images (dup candidates %s, source groups %s, same-photograph pairs %d). "
           "Filename stems use duplicates.normalise_stem with its generic-name filter and group cap (<=%d images)." % (
               n["n_grouped_images"], n["largest_group"], n["dup_used"], n["sg_used"], n["n_same_photo_pairs"], n["max_stem_group"]),
-          "- Same-photograph exclusion: face pairs in different images with cosine >= %.2f and eye-line-normalised landmark geometry diff <= %.3f: %d pairs -> %d groups (%d images). "
-          "Reporting-only 'adjacent exposure' flag (cosine >= %.2f, geometry <= %.2f, not same-photograph): %d pairs." % (
-              n["sp_cos"], n["sp_geom"], n["n_same_photo_pairs"], n["n_same_photo_groups"], n["n_same_photo_images"],
+          "- Same-photograph exclusion (two criteria, both automatic and unconfirmed): (1) face pairs in different images with cosine >= %.2f and eye-line-normalised landmark geometry diff <= %.3f: %d pairs; "
+          "(2) reproductions below that cosine: cosine >= %.2f AND geometry <= %.3f AND image aspect ratios within x%.2f AND both faces >= %d px AND (filename-stem/accession match, images with <= %d faces only, OR face-crop pHash distance <= %d of 64 bits): %d pairs, of which %d join images no other rule already grouped. "
+          "Together %d pairs -> %d groups (%d images). A sample of the new criterion-2 groupings is in %s (private contact sheet). "
+          "Reporting-only 'same-sitting' flag (adjacent exposure: cosine >= %.2f, geometry <= %.2f, not same-photograph): %d pairs." % (
+              n["sp_cos"], n["sp_geom"], n["n_sp1"], n["repro_cos"], n["repro_geom"], n["repro_aspect"], L.REPRO_MIN_FACE, L.REPRO_STEM_MAX_FACES, n["repro_phash"], n["n_sp2"], n["n_sp2_new"],
+              n["n_same_photo_pairs"], n["n_same_photo_groups"], n["n_same_photo_images"], n["review_dir"],
               n["adj_cos"], n["adj_geom"], n["n_adjacent_pairs"]),
           "- Label quality flags (not removed): %d keys with low mean intra-key cosine (label_conflicts.csv); %d alias suggestions for review (not applied)." % (n["n_conflicts"], n["n_alias_sugg"]),
           "- Suggestions: %d faces have >=1 suggestion; top-%d distinct people, max similarity per person" % (n["n_faces_with_sug"], k),
@@ -139,17 +142,42 @@ def write_report(path, n, ev, sens):
            "| queries / independent people | %d / %d | |" % (lo["n_queries"], lo["n_people"]),
            "| top-1 | %s | %s |" % (fmt_k(lo["top1"], lo["n_queries"]), fmt_ci(lo["top1_boot"])),
            "| top-%d | %s | %s |" % (k, fmt_k(lo["topk"], lo["n_queries"]), fmt_ci(lo["topk_boot"])), "",
-           "Split by people (validation half / test half, seed %d): " % n["seed"] + "; ".join(
-               "%s: %d queries / %d people, top-1 %s, top-%d %s" % (h, ev["loo_" + h]["n_queries"], ev["loo_" + h]["n_people"],
-                                                                 fmt_k(ev["loo_" + h]["top1"], ev["loo_" + h]["n_queries"]), k,
-                                                                 fmt_k(ev["loo_" + h]["topk"], ev["loo_" + h]["n_queries"]))
-               for h in ("validation", "test")), ""]
+           "**Split by person units** (seed %d): the validation/test split is made over %d merged person units, not over raw keys. A unit is a connected component of identical person_key, "
+           "possibly-same pairs (person_aliases.csv and person_alias_suggestions.csv; used only to keep such people on one side, labels are unchanged) and people whose gallery faces share an exclusion group; "
+           "%d multi-person units (%d people) were kept whole and asserted not to straddle the halves." % (n["seed"], n["n_split_units_total"], n["n_units"], n["n_unit_people"]), "",
+           "| half | queries | people | top-1 [Wilson] | top-1 person-cluster bootstrap | top-%d [Wilson] | top-%d cluster bootstrap |" % (k, k), "|---|---|---|---|---|---|---|"]
+    for h in ("validation", "test"):
+        e = ev["loo_" + h]
+        ln.append("| %s | %d | %d | %s | %s | %s | %s |" % (h, e["n_queries"], e["n_people"], fmt_k(e["top1"], e["n_queries"]), fmt_ci(e["top1_boot"]),
+                                                        fmt_k(e["topk"], e["n_queries"]), fmt_ci(e["topk_boot"])))
+    ln += ["", "With about %d and %d people in the two halves this comparison has very little statistical power. Person-cluster intervals from so few people are wide, and a bootstrap that "
+           "resamples a handful of people can degenerate (an interval of [1.000, 1.000] only says every resampled person was a hit; it is not evidence of perfection). "
+           "The gap between the halves mostly reflects which people fall on which side: the person with the most queries (%d) is in the %s half. "
+           "The split exists to keep the threshold selection honest (see below); it does NOT demonstrate that top-1 generalises to new people, and no claim of that kind is made." % (
+               ev["loo_validation"]["n_people"], ev["loo_test"]["n_people"], n["pp"]["largest_person_queries"], n["largest_half"]), ""]
     ln += ["## Sensitivity of leave-one-image-out to the exclusion rules and labels", "",
            "All rows are weak-label numbers. 'People' is the number of independent identities contributing queries; "
-           "queries from the same person are correlated, so the Wilson intervals (which treat queries as independent) are too narrow.", "",
+           "queries from the same person are correlated, so the Wilson intervals (which treat queries as independent) are too narrow. "
+           "The primary headline is the bold row; 'same-sitting' excludes adjacent exposures of the same sitter (cosine >= %.2f, geometry <= %.2f), a stricter test that removes near-neighbours taken at one sitting." % (n["adj_cos"], n["adj_geom"]), "",
            "| variant | queries | people | top-1 [Wilson] | top-%d [Wilson] |" % k, "|---|---|---|---|---|"]
     for name, e in sens:
         ln.append("| %s | %d | %d | %s | %s |" % (name, e["n_queries"], e["n_people"], fmt_k(e["top1"], e["n_queries"]), fmt_k(e["topk"], e["n_queries"])))
+    pp = n["pp"]
+    ln += ["", "## Per-person breakdown (primary leave-one-image-out queries)", "",
+           "People are anonymised (P01 = most queries); names are in data/private/linking_per_person.csv. Queries from one person are not independent, "
+           "and the largest person (%d queries of %d) carries a large share of the pooled number." % (pp["largest_person_queries"], lo["n_queries"]), "",
+           "| person | queries | top-1 hits | top-%d hits |" % k, "|---|---|---|---|"]
+    for i, (_, nq, h1, hk) in enumerate(pp["per_person"], 1):
+        ln.append("| P%02d | %d | %d | %d |" % (i, nq, h1, hk))
+    lp, wl, mc, cp = pp["leave_one_person_out"], pp["without_largest"], pp["macro"], pp["capped"]
+    ln += ["", "| sensitivity | top-1 | top-%d |" % k, "|---|---|---|",
+           "| pooled (primary) | %s | %s |" % (fmt_k(lo["top1"], lo["n_queries"]), fmt_k(lo["topk"], lo["n_queries"])),
+           "| leave-one-person-out, range over dropping each person | %.3f to %.3f | %.3f to %.3f |" % (lp["top1"] + lp["topk"]),
+           "| without the largest person (%d queries): %d queries / %d people | %s | %s |" % (
+               pp["largest_person_queries"], wl["n_queries"], wl["n_people"], fmt_k(wl["top1"], wl["n_queries"]) + " cluster " + fmt_ci(wl["top1_boot"]),
+               fmt_k(wl["topk"], wl["n_queries"]) + " cluster " + fmt_ci(wl["topk_boot"])),
+           "| macro average over people (each person weighs 1), person bootstrap | %.3f %s | %.3f %s |" % (mc["top1"], fmt_ci(mc["top1_boot"]), mc["topk"], fmt_ci(mc["topk_boot"])),
+           "| each person capped at %d queries (effective n %d) | %.3f | %.3f |" % (pp["cap"], cp["n_effective"], cp["top1"], cp["topk"]), ""]
     ln += ["", "## Hide-the-lead test (weak labels)", "",
            "For each image with a single-kind lead whose person has >=2 labelled images, the label is withheld and the face(s) are queried.", "",
            "- Single-face image: the one face belongs to the person; hit only if the person is in THAT face's suggestions. Overlaps leave-one-image-out by construction.",
@@ -172,9 +200,77 @@ def write_report(path, n, ev, sens):
                fmt_k(t["test_n_same_above"], t["test_n_same"]), t["test_n_diff_above"], t["test_n_diff"], t["test_far"]),
            "Run threshold used for face_links.csv: %.3f (a fixed provisional value, not the selected one)." % n["threshold"], "",
            "Caveats: filename leads can be wrong; 'different person' pairs may include one real person under two labels (inflates false accepts); "
-           "near-duplicate and same-photograph groups are unconfirmed; the test half has few same-person pairs, so its rates are very uncertain.", ""]
+           "near-duplicate and same-photograph groups are unconfirmed; same-person pairs are not independent (a person with n labelled images contributes n(n-1)/2 of them, so a few people with many images dominate the test pairs); the effective sample is the handful of test people.", ""]
+    vals = [e["top1_rate"] for _, e in sens]
+    npeople = sorted({e["n_people"] for _, e in sens})
+    ln += ["## What may be claimed (and what may not)", "",
+           "Everything below rests on WEAK labels (filename text) and on a small number of people (%d to %d contribute queries, depending on the exclusion rule and alias choice; "
+           "about 20-29 people in round terms)." % (npeople[0], npeople[-1]), "",
+           "May be said:", "",
+           "- On weak filename labels, with same-photograph copies excluded (criteria 1 + 2), leave-one-image-out top-1 was %s and top-%d %s; person-clustered 95%% intervals %s and %s. "
+           "Across the exclusion/alias variants in the sensitivity table top-1 ranged from %.3f to %.3f. These are suggestion-retrieval rates against provisional labels, not identification accuracies." % (
+               fmt_k(lo["top1"], lo["n_queries"]), k, fmt_k(lo["topk"], lo["n_queries"]), fmt_ci(lo["top1_boot"]), fmt_ci(lo["topk_boot"]), min(vals), max(vals)),
+           "- The same-sitting sensitivity (adjacent exposures also removed) and the per-person/leave-one-person-out rows show how far the number moves with one person or with near-neighbour photographs; the headline should be read with that spread, not as a point value.",
+           "- The only held-out statement: a cosine cutoff chosen on validation people's pairs only (%.3f for target false-accept rate %.3f) accepted %d of %d same-person pairs and %d of %d different-person pairs of the test people "
+           "(only %d same-person test pairs; Wilson interval for the accepted share %s). Name variants are unresolved, so some 'different-person' pairs may be one real person under two labels, and some 'same-person' pairs may be mislabelled; the rates can be off in either direction." % (
+               t["value"], t["far"], t["test_n_same_above"], t["test_n_same"], t["test_n_diff_above"], t["test_n_diff"], t["test_n_same"], fmt_ci(L.wilson(t["test_n_same_above"], t["test_n_same"]))), "",
+           "May not be said:", "",
+           "- No identity accuracy: a top-1 hit means the nearest labelled person's filename equals another photograph's filename, not that the person is who the label says.",
+           "- No claim that top-1 generalises to new people, and no claim from the validation-versus-test difference (about %d and %d people in the halves, no power)." % (ev["loo_validation"]["n_people"], ev["loo_test"]["n_people"]),
+           "- No claim about the wider collection, about people with a single labelled photograph (they cannot be queried), or about crowd/multi-face photographs (the multi-face rows are not an accuracy).",
+           "- Scores are cosine similarities, not probabilities; same-photograph and near-duplicate groups are automatic and not curator-confirmed.", ""]
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text("\n".join(ln))
+
+
+def write_contact_sheet(pairs, rows, boxes, root, out_dir, n=12, seed=0, per_row=2, height=240):
+    """Side-by-side sheet of a deterministic sample of criterion-2 same-photograph pairs for the
+    curator to eyeball (private: var/outputs only). Returns the list of sampled pairs."""
+    import random
+    from PIL import Image, ImageDraw, ImageOps
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    man = {r["image_id"]: r for r in rows}
+    pick = random.Random(seed).sample(pairs, min(n, len(pairs))) if pairs else []
+
+    def tile(face, im_id, cap):
+        im = ImageOps.exif_transpose(Image.open(Path(root) / man[im_id]["path"])).convert("RGB")
+        d = ImageDraw.Draw(im)
+        if boxes[face]:
+            x, y, w, h = boxes[face]
+            d.rectangle([x, y, x + w, y + h], outline=(255, 0, 0), width=max(2, im.height // 150))
+        sc = height / im.height
+        im = im.resize((max(1, int(im.width * sc)), height))
+        canvas = Image.new("RGB", (im.width, height + 16), (255, 255, 255))
+        canvas.paste(im, (0, 16))
+        ImageDraw.Draw(canvas).text((2, 2), cap, fill=(0, 0, 0))
+        return canvas
+
+    cells = []
+    for r in pick:
+        cap = "cos %.2f geom %.3f %s" % (r["cosine"], r["geom_diff"], r.get("evidence", ""))
+        cells.append((tile(r["face_a"], r["image_a"], cap + " | " + r["image_a"][:6]),
+                      tile(r["face_b"], r["image_b"], r["image_b"][:6])))
+    rowsimg = []
+    for i in range(0, len(cells), per_row):
+        chunk = cells[i:i + per_row]
+        w = sum(a.width + b.width + 24 for a, b in chunk)
+        canvas = Image.new("RGB", (w, height + 24), (230, 230, 230))
+        x = 0
+        for a, b in chunk:
+            canvas.paste(a, (x, 0)); x += a.width + 4
+            canvas.paste(b, (x, 0)); x += b.width + 20
+        rowsimg.append(canvas)
+    if rowsimg:
+        W = max(r.width for r in rowsimg)
+        sheet = Image.new("RGB", (W, sum(r.height for r in rowsimg)), (255, 255, 255))
+        y = 0
+        for r in rowsimg:
+            sheet.paste(r, (0, y)); y += r.height
+        sheet.save(out_dir / "criterion2_sample.jpg", quality=85)
+    L.write_csv(out_dir / "criterion2_sample.csv", ["image_a", "image_b", "cosine", "geometry_diff", "evidence", "adds_new_grouping"],
+                [(r["image_a"], r["image_b"], "%.4f" % r["cosine"], "%.4f" % r["geom_diff"], r.get("evidence", ""), int(r.get("new", True))) for r in pick])
+    return pick
 
 
 def count_groups(groups):
@@ -215,6 +311,12 @@ def main(argv=None):
     ap.add_argument("--same-photo-geom", type=float, default=L.SAME_PHOTO_GEOM)
     ap.add_argument("--adjacent-cos", type=float, default=L.ADJACENT_COS)
     ap.add_argument("--adjacent-geom", type=float, default=L.ADJACENT_GEOM)
+    ap.add_argument("--repro-cos", type=float, default=L.REPRO_COS)
+    ap.add_argument("--repro-geom", type=float, default=L.REPRO_GEOM)
+    ap.add_argument("--repro-aspect", type=float, default=L.REPRO_ASPECT_MAX)
+    ap.add_argument("--repro-phash", type=int, default=L.REPRO_PHASH_MAX)
+    ap.add_argument("--image-root", default=str(ROOT), help="manifest paths are relative to this (for face-crop pHash)")
+    ap.add_argument("--review-dir", default=str(v / "same_photo_review"))
     ap.add_argument("--alias-min-cos", type=float, default=0.6)
     ap.add_argument("--conflict-max-mean", type=float, default=0.35)
     ap.add_argument("--keep-same-group-links", action="store_true")
@@ -235,17 +337,36 @@ def main(argv=None):
     dup_pairs = L.read_dup_pairs(a.dup_candidates, a.dup_decisions)
     sg_pairs = L.read_source_groups(a.source_groups)
 
-    # same-photograph pairs (crop-aware); exclusion applied via image groups
+    # same-photograph pairs (crop-aware); exclusion applied via image groups.
+    # criterion 1: cosine/geometry; criterion 2: reproductions (low cosine, tight geometry + aspect + stem/pHash)
     lms = L.load_landmarks(a.detections, face_ids, face_images)
-    sp = L.find_same_photo_pairs(emb, face_images, lms, a.same_photo_cos, a.same_photo_geom, a.adjacent_cos, a.adjacent_geom)
+    boxes = L.load_boxes(a.detections, face_ids, face_images)
+    rc = L.ReproCheck(rows, face_images, boxes, a.image_root, a.repro_aspect, a.repro_phash)
+    sp = L.find_same_photo_pairs(emb, face_images, lms, a.same_photo_cos, a.same_photo_geom, a.adjacent_cos, a.adjacent_geom,
+                                 cos_repro=a.repro_cos, geom_repro=a.repro_geom, repro_check=rc)
     sp_groups, sp_img_pairs = L.same_photo_groups(sp)
+    sp1_img_pairs = [(r["image_a"], r["image_b"]) for r in sp if r["kind"] == "same_photo" and r["criterion"] == 1]
     adj_img_pairs = [(r["image_a"], r["image_b"]) for r in sp if r["kind"] == "adjacent_exposure"]
     L.write_csv(out / "same_photo_pairs.csv",
-                ["face_a", "face_b", "image_a", "image_b", "cosine", "geometry_diff", "kind", "applied_as_exclusion", "group_id"],
+                ["face_a", "face_b", "image_a", "image_b", "cosine", "geometry_diff", "kind", "criterion", "repro_evidence",
+                 "applied_as_exclusion", "group_id"],
                 [(face_ids[r["face_a"]], face_ids[r["face_b"]], r["image_a"], r["image_b"], "%.4f" % r["cosine"],
-                  "%.4f" % r["geom_diff"], r["kind"], int(r["kind"] == "same_photo"),
+                  "%.4f" % r["geom_diff"], r["kind"], r["criterion"] or "", rc.why.get((r["face_a"], r["face_b"]), "") if r["criterion"] == 2 else "",
+                  int(r["kind"] == "same_photo"),
                   sp_groups.get(r["image_a"], "") if r["kind"] == "same_photo" else "") for r in sp])
     n_sp = sum(1 for r in sp if r["kind"] == "same_photo")
+    n_sp1 = sum(1 for r in sp if r["criterion"] == 1)
+    n_sp2 = sum(1 for r in sp if r["criterion"] == 2)
+    # how many criterion-2 pairs join images that no other rule (dups, stems, source groups, criterion 1) already groups
+    g_wo2 = L.build_image_groups(rows, dup_pairs, sg_pairs + sp1_img_pairs)
+    new2 = []
+    for r in sp:
+        if r["criterion"] == 2:
+            r["evidence"] = rc.why.get((r["face_a"], r["face_b"]), "")
+            r["new"] = g_wo2.get(r["image_a"], r["image_a"]) != g_wo2.get(r["image_b"], r["image_b"])
+            if r["new"]:
+                new2.append(r)
+    review_sample = write_contact_sheet(new2, rows, boxes, a.image_root, a.review_dir, seed=a.seed)
 
     res = L.run_link_pipeline(emb, face_ids, face_images, rows, image_leads, dup_pairs, sg_pairs + sp_img_pairs,
                               a.threshold, a.k, a.keep_same_group_links)
@@ -282,11 +403,17 @@ def main(argv=None):
             continue
         sugg_rows.append((r["alias_key"], r["canonical_key"], "embedding_name_overlap", "%.3f" % r["cosine"], r["shared_tokens"],
                           "gallery faces cosine>=%.2f in different images; share name token(s)" % a.alias_min_cos))
+    prev_pairs = P.load_alias_pairs(out / "person_alias_suggestions.csv")  # earlier file, read before it is rewritten
     L.write_csv(out / "person_alias_suggestions.csv",
                 ["alias_key", "canonical_key", "source", "cosine", "shared_tokens", "note"], sugg_rows)
 
     image_labels = {im: l.person_key for im, l in image_leads.items() if l.kind == "single"}
-    split = L.make_split(gallery, a.seed)
+    # person units for the split: identical key, possibly-same people (alias suggestions + curator aliases,
+    # this run's and any earlier file), people sharing an exclusion group. Used ONLY for the split.
+    alias_pairs = P.load_alias_pairs(a.aliases) + prev_pairs + [(r[0], r[1]) for r in sugg_rows] + list(aliases.items())
+    units = L.person_units(gallery, res["face_group"], alias_pairs)
+    split = L.make_split(gallery, a.seed, units)
+    L.assert_split_respects_units(split, units)
     (out / "linking_split.json").write_text(json.dumps(split, indent=1, sort_keys=True))
     ev = L.evaluate_weak(emb, face_images, res["face_group"], gallery, image_labels, a.k, a.seed, a.far, split=split)
     Path(a.hist).parent.mkdir(parents=True, exist_ok=True)
@@ -294,13 +421,16 @@ def main(argv=None):
 
     # sensitivity (leave-one-image-out)
     rev_aliases = dict(REVIEWER_ALIASES)
-    sens = [("raw (L2 exclusion groups, no same-photograph rule, no aliases)", loo_variant(rows, emb, face_ids, face_images, {}, dup_pairs, sg_pairs, a.k, a.seed)),
-            ("same-photograph pairs excluded", loo_variant(rows, emb, face_ids, face_images, {}, dup_pairs, sg_pairs + sp_img_pairs, a.k, a.seed)),
-            ("same-photograph + adjacent exposures excluded", loo_variant(rows, emb, face_ids, face_images, {}, dup_pairs, sg_pairs + sp_img_pairs + adj_img_pairs, a.k, a.seed)),
-            ("same-photograph excluded + person_aliases.csv applied (%d aliases; the reported primary result)" % len(aliases),
-             ev["loo"]),
-            ("same-photograph excluded + reviewer-suggested aliases applied (sensitivity only, not applied in outputs)",
+    sens = [("raw (exclusion groups of L2: dups, stems; no same-photograph rule, no aliases)", loo_variant(rows, emb, face_ids, face_images, {}, dup_pairs, sg_pairs, a.k, a.seed)),
+            ("same-photograph criterion 1 only (cosine >= %.2f)" % a.same_photo_cos, loo_variant(rows, emb, face_ids, face_images, {}, dup_pairs, sg_pairs + sp1_img_pairs, a.k, a.seed)),
+            ("**PRIMARY: same-photograph criteria 1 + 2 excluded** (person_aliases.csv applied: %d aliases)" % len(aliases), ev["loo"]),
+            ("primary + same-sitting excluded (adjacent exposure: cosine >= %.2f and geometry <= %.2f)" % (a.adjacent_cos, a.adjacent_geom),
+             loo_variant(rows, emb, face_ids, face_images, aliases, dup_pairs, sg_pairs + sp_img_pairs + adj_img_pairs, a.k, a.seed)),
+            ("primary + reviewer-suggested aliases applied (sensitivity only, not applied in outputs)",
              loo_variant(rows, emb, face_ids, face_images, {**rev_aliases, **aliases}, dup_pairs, sg_pairs + sp_img_pairs, a.k, a.seed))]
+    pp = L.per_person_sensitivity(ev["_loo_rows"], cap=3, seed=a.seed)
+    L.write_csv(out / "linking_per_person.csv", ["person_key", "n_queries", "top1_hits", "topk_hits", "half"],
+                [(pk, n_, h1, hk, "validation" if pk in set(split["validation"]) else "test") for pk, n_, h1, hk in pp["per_person"]])
 
     # link-graph reports
     mss = sorted({gmin} | {m for m in (0.4, 0.5, 0.6, 0.7) if m >= a.threshold})
@@ -318,6 +448,9 @@ def main(argv=None):
                n_grouped_images=n_grouped, largest_group=largest, max_stem_group=D.MAX_STEM_GROUP,
                dup_used="%d pairs" % len(dup_pairs) if dup_pairs else "absent/empty",
                sg_used="%d pairs" % len(sg_pairs) if sg_pairs else "absent/empty",
+               n_sp1=n_sp1, n_sp2=n_sp2, n_sp2_new=len(new2), n_review_sample=len(review_sample), review_dir=str(a.review_dir), pp=pp,
+               repro_cos=a.repro_cos, repro_geom=a.repro_geom, repro_aspect=a.repro_aspect, repro_phash=a.repro_phash,
+               largest_half="test" if pp["per_person"][0][0] in set(split["test"]) else "validation", n_units=len(split["units"]), n_split_units_total=len({units[p] for p in {g[1] for g in gallery}}), n_unit_people=sum(len(u) for u in split["units"]),
                n_same_photo_pairs=n_sp, n_same_photo_groups=len(set(sp_groups.values())), n_same_photo_images=len(sp_groups),
                n_adjacent_pairs=len(sp) - n_sp, sp_cos=a.same_photo_cos, sp_geom=a.same_photo_geom,
                adj_cos=a.adjacent_cos, adj_geom=a.adjacent_geom, n_conflicts=len(conflicts),
@@ -331,8 +464,9 @@ def main(argv=None):
     write_report(a.report, ctx, ev, [(nm, e) for nm, e in sens])
     cfg = dict(task="L2-build-links", args=vars(a), n_faces=len(face_ids), n_gallery=len(gallery),
                n_links=len(res["links"]), validation_threshold=ev["threshold"]["value"],
-               n_same_photo_pairs=n_sp, n_adjacent_pairs=len(sp) - n_sp,
-               note="suggestions only; weak filename-lead labels")
+               n_same_photo_pairs=n_sp, n_same_photo_criterion1=n_sp1, n_same_photo_criterion2=n_sp2,
+               n_same_photo_criterion2_new_groupings=len(new2), n_adjacent_pairs=len(sp) - n_sp,
+               n_split_units=len(split["units"]), note="suggestions only; weak filename-lead labels")
     (out / "face_links.config.json").write_text(json.dumps(cfg, indent=2, sort_keys=True, default=str))
     print(json.dumps(dict(faces=len(face_ids), gallery=len(gallery), people=ctx["n_gallery_people"],
                           grouped_images=n_grouped, largest_group=largest, links=len(res["links"]),

@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from cv_experiments import duplicates as D
+from cv_experiments import people as P
 
 # ---------------------------------------------------------------- basics
 
@@ -133,8 +134,19 @@ def read_source_groups(path):
 
 SAME_PHOTO_COS = 0.86
 SAME_PHOTO_GEOM = 0.036
-ADJACENT_COS = 0.80
-ADJACENT_GEOM = 0.08
+ADJACENT_COS = 0.70   # 'same sitting' sensitivity: adjacent exposures of one sitter (reporting only)
+ADJACENT_GEOM = 0.12
+# Second same-photograph criterion (reproductions / rescans / re-crops whose cosine is below 0.86):
+# cosine >= REPRO_COS AND geometry <= REPRO_GEOM AND aspect ratios compatible AND independent
+# evidence that the two files are the same print (filename-stem / accession match OR face-crop pHash).
+# REPRO_GEOM is deliberately tighter than SAME_PHOTO_GEOM: low cosine is tolerated only when the
+# landmark layout is almost identical, so unrelated pairs are not let in.
+REPRO_COS = 0.60
+REPRO_GEOM = 0.030
+REPRO_ASPECT_MAX = 1.30   # max ratio between the two images' width/height
+REPRO_PHASH_MAX = 10      # max Hamming distance (of 64 bits) between face-crop pHashes
+REPRO_MIN_FACE = 32       # both face boxes at least this many px on their short side (tiny faces: landmark geometry is noise)
+REPRO_STEM_MAX_FACES = 2  # a filename match counts only for images with <= this many faces (many photos of one school/group share a name)
 
 
 def landmark_geometry(lm):
@@ -177,15 +189,19 @@ def load_landmarks(det_dir, face_ids, face_images):
 
 
 def find_same_photo_pairs(emb, face_images, landmarks, cos_same=SAME_PHOTO_COS, geom_same=SAME_PHOTO_GEOM,
-                          cos_adjacent=ADJACENT_COS, geom_adjacent=ADJACENT_GEOM, block=1024):
+                          cos_adjacent=ADJACENT_COS, geom_adjacent=ADJACENT_GEOM, block=1024,
+                          cos_repro=REPRO_COS, geom_repro=REPRO_GEOM, repro_check=None):
     """Face pairs from different images that look like the SAME PHOTOGRAPH (crops/rescans):
-    cosine >= cos_same AND landmark geometry diff <= geom_same  -> kind 'same_photo'.
-    Less strict 'adjacent_exposure' (cosine >= cos_adjacent, geometry <= geom_adjacent, not
-    same_photo) is reporting-only. Returns dicts (face_a<face_b, image_a, image_b, cosine,
-    geom_diff, kind), sorted by -cosine."""
+    criterion 1: cosine >= cos_same AND landmark geometry diff <= geom_same;
+    criterion 2 (reproductions): cosine >= cos_repro AND geometry <= geom_repro AND
+    repro_check(face_a, face_b) is true (aspect ratio compatible plus a filename/accession match
+    or a small face-crop pHash distance; see ReproCheck). Without repro_check criterion 2 is off.
+    Both give kind 'same_photo' (key 'criterion' = 1 or 2). Less strict 'adjacent_exposure'
+    (cosine >= cos_adjacent, geometry <= geom_adjacent, not same_photo) is reporting-only.
+    Returns dicts (face_a<face_b, image_a, image_b, cosine, geom_diff, kind, criterion), sorted by -cosine."""
     n = len(emb)
     imgs = np.array([{x: i for i, x in enumerate(dict.fromkeys(face_images))}[x] for x in face_images])
-    low = min(cos_same, cos_adjacent)
+    low = min(cos_same, cos_adjacent) if repro_check is None else min(cos_same, cos_adjacent, cos_repro)
     out = []
     for s in range(0, n, block):
         S = emb[s:s + block] @ emb.T
@@ -197,15 +213,136 @@ def find_same_photo_pairs(emb, face_images, landmarks, cos_same=SAME_PHOTO_COS, 
             g = geometry_diff(landmarks[a], landmarks[b])
             if not np.isfinite(g):
                 continue
+            crit = 0
             if c >= cos_same and g <= geom_same:
-                kind = "same_photo"
+                kind, crit = "same_photo", 1
+            elif repro_check is not None and c >= cos_repro and g <= geom_repro and repro_check(int(a), int(b)):
+                kind, crit = "same_photo", 2
             elif c >= cos_adjacent and g <= geom_adjacent:
                 kind = "adjacent_exposure"
             else:
                 continue
             out.append(dict(face_a=int(a), face_b=int(b), image_a=face_images[a], image_b=face_images[b],
-                            cosine=c, geom_diff=g, kind=kind))
+                            cosine=c, geom_diff=g, kind=kind, criterion=crit))
     out.sort(key=lambda r: (-r["cosine"], r["face_a"], r["face_b"]))
+    return out
+
+
+def name_keys(path):
+    """(accession tokens, descriptive-name key) of one filename. The name key is the frozenset of
+    alphabetic tokens (len>=3, no titles/generic words) of the normalised stem; it is only used
+    when it has >= 2 tokens, so a bare surname never matches."""
+    stem = D.normalise_stem(path)
+    if not stem:
+        return set(), None
+    toks = stem.split()
+    acc = {t for t in toks if t.startswith("acc:")}
+    words = frozenset(t for t in toks if t.isalpha() and len(t) >= 3 and t not in P.TITLES
+                      and not D._GENERIC.match(t))
+    return acc, (words if len(words) >= 2 else None)
+
+
+def stems_match(paths_a, paths_b):
+    """True if any filename of A and any of B share an accession token or a descriptive name key."""
+    ka = [name_keys(p) for p in paths_a]
+    kb = [name_keys(p) for p in paths_b]
+    for acc_a, nm_a in ka:
+        for acc_b, nm_b in kb:
+            if (acc_a & acc_b) or (nm_a is not None and nm_a == nm_b):
+                return True
+    return False
+
+
+def face_crop_phash(path, box, margin=0.25, hash_size=8):
+    """64-bit pHash (packed int) of the face crop (box [x,y,w,h] plus margin) on the EXIF-oriented
+    grayscale image. None on failure."""
+    try:
+        import imagehash
+        from PIL import Image, ImageOps
+        im = ImageOps.exif_transpose(Image.open(path)).convert("L")
+        x, y, w, h = box
+        mx, my = w * margin, h * margin
+        c = im.crop((int(max(0, x - mx)), int(max(0, y - my)), int(min(im.width, x + w + mx)), int(min(im.height, y + h + my))))
+        return int(np.packbits(np.asarray(imagehash.phash(c, hash_size=hash_size).hash, dtype=bool).ravel()).view(">u8")[0])
+    except Exception:
+        return None
+
+
+class ReproCheck:
+    """Second-criterion evidence for a candidate face pair (callable on two face indexes):
+      1. aspect ratios (width/height from the manifest) within aspect_max of each other, AND
+      2. both face boxes have a short side >= min_face px, AND
+      3. the two images share a filename-stem / accession match (stems_match; only when both images
+         have <= stem_max_faces faces), OR their face-crop pHashes differ by <= phash_max bits
+         (pHash computed lazily, only for pairs that already passed the cosine and geometry gates).
+    Known limit: pHash cannot tell a reproduction from another exposure of the same sitting in a
+    near-identical pose; such pairs get grouped too, which errs toward excluding near-neighbours
+    (it can only lower the reported retrieval rates).
+    face_images: image id per face; rows: manifest rows (path, aliases, width, height);
+    face_boxes: [x,y,w,h] per face; hasher(path, box) -> packed int or None (injectable)."""
+
+    def __init__(self, rows, face_images, face_boxes, root=".", aspect_max=REPRO_ASPECT_MAX,
+                 phash_max=REPRO_PHASH_MAX, hasher=face_crop_phash, min_face=REPRO_MIN_FACE,
+                 stem_max_faces=REPRO_STEM_MAX_FACES):
+        self.rows = {r["image_id"]: r for r in rows}
+        self.min_face, self.stem_max_faces = min_face, stem_max_faces
+        self.n_faces = defaultdict(int)
+        for im in face_images:
+            self.n_faces[im] += 1
+        self.face_images, self.boxes, self.root = face_images, face_boxes, Path(root)
+        self.aspect_max, self.phash_max, self.hasher = aspect_max, phash_max, hasher
+        self.cache = {}
+        self.why = {}  # (face_a, face_b) -> 'stem' | 'phash'
+
+    def _paths(self, r):
+        try:
+            al = list(json.loads(r.get("aliases") or "[]"))
+        except ValueError:
+            al = []
+        return [r["path"]] + al
+
+    def _aspect(self, r):
+        try:
+            return float(r["width"]) / float(r["height"])
+        except (KeyError, ValueError, ZeroDivisionError, TypeError):
+            return None
+
+    def _hash(self, f):
+        if f not in self.cache:
+            box = self.boxes[f]
+            self.cache[f] = None if box is None else self.hasher(self.root / self.rows[self.face_images[f]]["path"], box)
+        return self.cache[f]
+
+    def __call__(self, fa, fb):
+        ra, rb = self.rows.get(self.face_images[fa]), self.rows.get(self.face_images[fb])
+        if ra is None or rb is None:
+            return False
+        ar_a, ar_b = self._aspect(ra), self._aspect(rb)
+        if ar_a is None or ar_b is None or max(ar_a / ar_b, ar_b / ar_a) > self.aspect_max:
+            return False
+        for f in (fa, fb):
+            if self.boxes[f] is None or min(self.boxes[f][2:4]) < self.min_face:
+                return False
+        if (max(self.n_faces[self.face_images[fa]], self.n_faces[self.face_images[fb]]) <= self.stem_max_faces
+                and stems_match(self._paths(ra), self._paths(rb))):
+            self.why[(fa, fb)] = "stem"
+            return True
+        ha, hb = self._hash(fa), self._hash(fb)
+        if ha is not None and hb is not None and bin(ha ^ hb).count("1") <= self.phash_max:
+            self.why[(fa, fb)] = "phash"
+            return True
+        return False
+
+
+def load_boxes(det_dir, face_ids, face_images):
+    """Face boxes [x,y,w,h] aligned with the embedding index (None where unavailable)."""
+    out = [None] * len(face_ids)
+    cache = {}
+    for i, (fid, im) in enumerate(zip(face_ids, face_images)):
+        if im not in cache:
+            p = Path(det_dir) / (im + ".json")
+            cache[im] = {f["face_id"]: f.get("box") for f in json.loads(p.read_text()).get("faces", [])} if p.exists() else {}
+        out[i] = cache[im].get(fid)
     return out
 
 
@@ -427,21 +564,79 @@ def threshold_at_far(diff_vals, far):
     return float(np.quantile(diff_vals, 1.0 - far))
 
 
-def make_split(gallery, seed=0):
-    """Seeded validation/test split of GALLERY PEOPLE (never of faces). People with >=2 gallery
-    faces (the only ones that can produce same-person pairs/queries) are dealt alternately first
-    so both halves get about the same number of them. Returns {'seed','validation','test'}."""
+def person_units(gallery, face_group, alias_pairs=()):
+    """Merge gallery people into 'person units' = connected components of
+      (a) identical person_key (trivially one node),
+      (b) alias_pairs [(key_a, key_b)] (possibly-same people: curator aliases AND unreviewed
+          suggestions). Used ONLY to keep such people on one side of the split; labels and
+          gallery keys are never changed,
+      (c) people whose gallery faces share an exclusion group (same photograph / near-duplicate /
+          same source): the same picture would sit in both halves otherwise.
+    Returns {person_key: unit_id} (unit_id = smallest person_key of the unit)."""
+    uf = UnionFind()
+    people = sorted({p for _, p in gallery})
+    for p in people:
+        uf.find(p)
+    for a, b in alias_pairs:  # keys absent from the gallery still link transitively
+        uf.union(a, b)
+    owner = {}
+    for f, p in gallery:
+        g = face_group[f]
+        if g in owner:
+            uf.union(owner[g], p)
+        else:
+            owner[g] = p
+    roots = defaultdict(list)
+    for p in people:
+        roots[uf.find(p)].append(p)
+    return {p: min(ms) for ms in roots.values() for p in ms}
+
+
+def make_split(gallery, seed=0, units=None):
+    """Seeded validation/test split of GALLERY PEOPLE (never of faces). With `units`
+    ({person_key: unit_id}, see person_units) whole units are assigned to one half, so possibly-
+    the-same people and people sharing a photograph never straddle the halves. Units containing
+    a person with >=2 gallery faces (the only ones that can produce same-person pairs/queries)
+    are placed first, each into the half that currently has fewer such people (ties alternate), so
+    both halves get about the same number of them. Returns {'seed','validation','test','units'}
+    where 'units' lists every unit that has more than one person."""
     n_faces = defaultdict(int)
     for _, p in gallery:
         n_faces[p] += 1
+    unit_of = units or {}
+    members = defaultdict(list)
+    for p in sorted(n_faces):
+        members[unit_of.get(p, p)].append(p)
     rng = np.random.default_rng(seed)
-    multi = sorted(p for p, n in n_faces.items() if n >= 2)
-    single = sorted(p for p, n in n_faces.items() if n < 2)
-    order = [multi[i] for i in rng.permutation(len(multi))] + [single[i] for i in rng.permutation(len(single))]
-    val, test = [], []
-    for i, p in enumerate(order):
-        (val if i % 2 == 0 else test).append(p)
-    return dict(seed=seed, validation=sorted(val), test=sorted(test))
+    keys = sorted(members)
+    perm = [keys[i] for i in rng.permutation(len(keys))]
+    n_multi = {u: sum(1 for p in members[u] if n_faces[p] >= 2) for u in keys}
+    order = sorted(perm, key=lambda u: -(n_multi[u] > 0))  # stable: multi units first
+    halves = ([], [])
+    mcount = [0, 0]
+    pcount = [0, 0]
+    for u in order:
+        if n_multi[u]:
+            h = 0 if mcount[0] < mcount[1] else 1 if mcount[1] < mcount[0] else (pcount[0] > pcount[1])
+        else:
+            h = 0 if pcount[0] < pcount[1] else 1 if pcount[1] < pcount[0] else 0
+        halves[int(h)].extend(members[u])
+        mcount[int(h)] += n_multi[u]
+        pcount[int(h)] += len(members[u])
+    return dict(seed=seed, validation=sorted(halves[0]), test=sorted(halves[1]),
+                units=[sorted(m) for u, m in sorted(members.items()) if len(m) > 1])
+
+
+def assert_split_respects_units(split, units):
+    """Raise AssertionError if a person unit has people in both halves, or a person is in both."""
+    val, test = set(split["validation"]), set(split["test"])
+    assert not (val & test), "person in both halves: %s" % sorted(val & test)
+    by = defaultdict(set)
+    for p in val | test:
+        by[units.get(p, p)].add("V" if p in val else "T")
+    bad = sorted(u for u, h in by.items() if len(h) > 1)
+    assert not bad, "units straddle the halves: %s" % bad
+    return True
 
 
 def threshold_validated(emb, gallery, face_group, split, far=0.01):
@@ -500,6 +695,7 @@ def evaluate_weak(emb, face_images, face_group, gallery, image_labels, k=5, seed
         res = [r[0] for r in sug[f]]
         loo.append((p, bool(res[:1] == [p]), p in res[:k]))
     out = {}
+    out["_loo_rows"] = loo
     out["loo"] = _summ(loo, seed)
     out["loo"]["n_gallery_people"] = len(n_by_person_faces)
     out["loo"]["n_gallery_faces"] = len(gallery)
@@ -597,6 +793,44 @@ def suggest_aliases(emb, gallery, face_group, min_cos=0.6):
                 keep, drop = sorted((a, b), key=lambda p: (-n_img[p], -len(p), p))[:2]
                 out.append(dict(alias_key=drop, canonical_key=keep, cosine=c, shared_tokens=" ".join(sorted(common))))
     out.sort(key=lambda r: (-r["cosine"], r["alias_key"]))
+    return out
+
+
+def per_person_sensitivity(rows, cap=3, seed=0):
+    """rows: (person, hit1, hitk) leave-one-image-out query outcomes. Returns
+      per_person: [(person, n_queries, top1_hits, topk_hits)] sorted by -n_queries then name,
+      leave_one_person_out: pooled top-1/top-k rate range (min, max) over dropping each person,
+      without_largest: _summ of the rows without the person with most queries (ties: name),
+      macro: mean of per-person top-1/top-k rates, with person bootstrap interval,
+      capped: pooled rates where each person contributes at most `cap` queries (a person with n>cap
+              queries is down-weighted by cap/n)."""
+    byp = defaultdict(lambda: [0, 0, 0])
+    for p, a, b in rows:
+        byp[p][0] += 1
+        byp[p][1] += int(a)
+        byp[p][2] += int(b)
+    per = sorted(((p, *v) for p, v in byp.items()), key=lambda t: (-t[1], t[0]))
+    n = len(rows)
+    out = dict(per_person=per, cap=cap)
+    if not per:
+        return out
+    t1, tk = sum(t[2] for t in per), sum(t[3] for t in per)
+    loo1 = [(t1 - t[2]) / (n - t[1]) for t in per if n - t[1] > 0]
+    look = [(tk - t[3]) / (n - t[1]) for t in per if n - t[1] > 0]
+    out["leave_one_person_out"] = dict(top1=(min(loo1), max(loo1)), topk=(min(look), max(look))) if loo1 else None
+    big = per[0][0]
+    out["largest_person_queries"] = per[0][1]
+    out["without_largest"] = _summ([r for r in rows if r[0] != big], seed)
+    r1 = np.array([t[2] / t[1] for t in per])
+    rk = np.array([t[3] / t[1] for t in per])
+    rng = np.random.default_rng(seed)
+    idx = [rng.integers(0, len(per), len(per)) for _ in range(1000)]
+    out["macro"] = dict(top1=float(r1.mean()), topk=float(rk.mean()),
+                        top1_boot=(float(np.percentile([r1[i].mean() for i in idx], 2.5)), float(np.percentile([r1[i].mean() for i in idx], 97.5))),
+                        topk_boot=(float(np.percentile([rk[i].mean() for i in idx], 2.5)), float(np.percentile([rk[i].mean() for i in idx], 97.5))))
+    den = sum(min(t[1], cap) for t in per)
+    out["capped"] = dict(top1=sum(t[2] * min(t[1], cap) / t[1] for t in per) / den,
+                         topk=sum(t[3] * min(t[1], cap) / t[1] for t in per) / den, n_effective=den)
     return out
 
 

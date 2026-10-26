@@ -129,6 +129,17 @@ class TestAliases(unittest.TestCase):
         _, leads = build_people_leads(rows, {"group:the smith family": "x y"})
         self.assertEqual(leads["1"].person_key, "group:the smith family")
 
+    def test_load_alias_pairs_for_split_grouping_only(self):
+        import tempfile
+        from pathlib import Path
+        from cv_experiments.people import load_alias_pairs
+        with tempfile.TemporaryDirectory() as t:
+            a, b = Path(t) / "a.csv", Path(t) / "b.csv"
+            a.write_text("alias_key,canonical_key,note\nA B,c d,\n,x y,\nq r,q r,\n")
+            b.write_text("alias_key,canonical_key,source\ne f,g h,s\n")
+            self.assertEqual(load_alias_pairs(a, b, Path(t) / "missing.csv", None), [("a b", "c d"), ("e f", "g h")])
+            self.assertEqual(load_alias_pairs(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

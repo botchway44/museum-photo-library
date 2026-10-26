@@ -184,6 +184,22 @@ def load_aliases(path) -> dict[str, str]:
     return out
 
 
+def load_alias_pairs(*paths):
+    """(alias_key, canonical_key) pairs from any number of alias-style CSVs (person_aliases.csv and
+    person_alias_suggestions.csv). Missing files are skipped. For split grouping only: nothing is
+    applied to labels. Keys are lower-cased; blank cells ignored."""
+    out = []
+    for path in paths:
+        if not path or not Path(path).exists():
+            continue
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f):
+                a, c = (r.get("alias_key") or "").strip().lower(), (r.get("canonical_key") or "").strip().lower()
+                if a and c and a != c:
+                    out.append((a, c))
+    return out
+
+
 def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None = None):
     """Returns (people_rows, image_leads). image_leads: image_id -> Lead for identified images
     with a usable name. people_rows: person_key, display_name, kind, image_ids (json list).

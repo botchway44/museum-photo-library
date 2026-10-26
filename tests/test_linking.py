@@ -326,6 +326,160 @@ class TestSplitAndThreshold(unittest.TestCase):
         self.assertNotEqual(t["test_tar"], t2["test_tar"])
 
 
+class TestPersonUnitsSplit(unittest.TestCase):
+    def gallery(self):
+        # people a1..a6 (2 faces each, each face in its own group), plus c1/c2 sharing a photo group,
+        # plus s1/s2 single-face people
+        gal, fg, f = [], [], 0
+        for p in ["a1", "a2", "a3", "a4", "a5", "a6"]:
+            for j in range(2):
+                gal.append((f, p)); fg.append("g%d" % f); f += 1
+        for p in ["c1", "c2"]:
+            gal.append((f, p)); fg.append("shared"); f += 1
+            gal.append((f, p)); fg.append("g%d" % f); f += 1
+        for p in ["s1", "s2"]:
+            gal.append((f, p)); fg.append("g%d" % f); f += 1
+        return gal, fg
+
+    def test_units_components(self):
+        gal, fg = self.gallery()
+        u = L.person_units(gal, fg, alias_pairs=[("a1", "a2"), ("a2", "zz absent"), ("zz absent", "a3")])
+        self.assertEqual(u["a1"], u["a2"]); self.assertEqual(u["a2"], u["a3"])   # alias chain via an absent key
+        self.assertEqual(u["c1"], u["c2"])                                        # shared exclusion group
+        self.assertNotEqual(u["a4"], u["a5"])
+        self.assertNotEqual(u["a1"], u["c1"])
+        self.assertEqual(set(u), {p for _, p in gal})
+
+    def test_split_never_straddles_units_and_would_without_them(self):
+        gal, fg = self.gallery()
+        pairs = [("a1", "a2"), ("a3", "a4"), ("a5", "a6")]
+        u = L.person_units(gal, fg, pairs)
+        straddled_without_units = 0
+        for seed in range(40):
+            sp = L.make_split(gal, seed, u)
+            self.assertTrue(L.assert_split_respects_units(sp, u))
+            self.assertEqual(set(sp["validation"]) | set(sp["test"]), {p for _, p in gal})
+            self.assertFalse(set(sp["validation"]) & set(sp["test"]))
+            plain = L.make_split(gal, seed)  # person-level split (the reverted behaviour)
+            try:
+                L.assert_split_respects_units(plain, u)
+            except AssertionError:
+                straddled_without_units += 1
+        # reverting to a person-level split leaks units across the halves for many seeds, so the
+        # assertion above would fail if make_split ignored `units`
+        self.assertGreater(straddled_without_units, 5)
+        self.assertEqual(sp["units"], [["a1", "a2"], ["a3", "a4"], ["a5", "a6"], ["c1", "c2"]])
+
+    def test_assert_detects_straddle(self):
+        with self.assertRaises(AssertionError):
+            L.assert_split_respects_units(dict(validation=["a"], test=["b"]), {"a": "u", "b": "u"})
+        with self.assertRaises(AssertionError):
+            L.assert_split_respects_units(dict(validation=["a"], test=["a"]), {})
+
+    def test_split_balances_multi_face_people(self):
+        gal, fg = self.gallery()
+        u = L.person_units(gal, fg, [("a1", "a2")])
+        sp = L.make_split(gal, 3, u)
+        multi = {"a%d" % i for i in range(1, 7)} | {"c1", "c2"}
+        self.assertLessEqual(abs(len(set(sp["validation"]) & multi) - len(set(sp["test"]) & multi)), 2)
+
+
+class TestSamePhotoReproduction(unittest.TestCase):
+    def world(self, geom_jitter=0.0):
+        # face0/face1: cosine 0.70 (below 0.86), geometry identical (or jittered); face2 unrelated
+        e = np.stack([unit([1, 0, 0]), unit([0.7, 0.7141428, 0]), unit([0, 0, 1])])
+        j = np.zeros((5, 2)); j[2] = [geom_jitter, 0.0]
+        lms = np.stack([geom_lm(), geom_lm(scale=70, shift=(10, 5), jitter=j), geom_lm()])
+        return e, ["A", "B", "C"], lms
+
+    def test_second_criterion_needs_check_geometry_and_cosine(self):
+        e, imgs, lms = self.world()
+        self.assertAlmostEqual(float(e[0] @ e[1]), 0.70, places=3)
+        # criterion 2 is off without a repro_check: low-cosine pair is not same_photo
+        plain = L.find_same_photo_pairs(e, imgs, lms)
+        self.assertFalse([r for r in plain if r["kind"] == "same_photo"])
+        on = L.find_same_photo_pairs(e, imgs, lms, repro_check=lambda a, b: True)
+        sp = [r for r in on if r["kind"] == "same_photo"]
+        self.assertEqual([(r["image_a"], r["image_b"], r["criterion"]) for r in sp], [("A", "B", 2)])
+        _, ip = L.same_photo_groups(on)
+        self.assertEqual(ip, [("A", "B")])
+        # check rejects -> falls back to adjacent exposure (cosine >= 0.70, geometry <= 0.12)
+        off = L.find_same_photo_pairs(e, imgs, lms, repro_check=lambda a, b: False)
+        self.assertEqual([r["kind"] for r in off], ["adjacent_exposure"])
+        # geometry above 0.030 is not criterion 2 even with the check
+        e2, i2, l2 = self.world(geom_jitter=0.3)  # mean point shift 0.06
+        g = L.geometry_diff(l2[0], l2[1])
+        self.assertTrue(0.030 < g <= 0.12, g)
+        k2 = L.find_same_photo_pairs(e2, i2, l2, repro_check=lambda a, b: True)
+        self.assertEqual([r["kind"] for r in k2], ["adjacent_exposure"])
+        # cosine below 0.60 is not criterion 2
+        e3 = np.stack([unit([1, 0, 0]), unit([0.5, 0.866, 0]), unit([0, 0, 1])])
+        self.assertEqual(L.find_same_photo_pairs(e3, imgs, lms, repro_check=lambda a, b: True), [])
+        # criterion 1 still labelled 1
+        e4 = np.stack([unit([1, 0, 0]), unit([1, 0.01, 0]), unit([0, 0, 1])])
+        self.assertEqual(L.find_same_photo_pairs(e4, imgs, lms)[0]["criterion"], 1)
+
+    def test_adjacent_defaults_documented(self):
+        self.assertEqual((L.ADJACENT_COS, L.ADJACENT_GEOM), (0.70, 0.12))
+        self.assertEqual((L.REPRO_COS, L.REPRO_GEOM), (0.60, 0.030))
+        e = np.stack([unit([1, 0, 0]), unit([0.75, 0.6614, 0])])
+        j = np.zeros((5, 2)); j[2] = [0.4, 0.0]
+        lms = np.stack([geom_lm(), geom_lm(jitter=j)])
+        r = L.find_same_photo_pairs(e, ["A", "B"], lms)
+        self.assertEqual([x["kind"] for x in r], ["adjacent_exposure"])
+
+    def test_name_keys_and_stem_match(self):
+        self.assertTrue(L.stems_match(["Identified People/2005.003.003 Mary  Wise Titcomb.jpg"], ["x/Mary Wise Titcomb.jpg"]))
+        self.assertTrue(L.stems_match(["x/Seth Bryant.jpg"], ["x/Album_80_L_88 Seth Bryant.tif"]))
+        self.assertTrue(L.stems_match(["x/1965.401 Lizzie Bourne.jpg"], ["x/65_401 Lizzie Bourne.tif"]))
+        self.assertFalse(L.stems_match(["x/Mary Wise Titcomb.jpg"], ["x/Mary Wise Moody.jpg"]))
+        self.assertFalse(L.stems_match(["x/Lord.jpg"], ["x/Lord.jpg"]))  # one-word names never match
+        self.assertFalse(L.stems_match(["x/image00022.jpg"], ["x/image00022.jpg"]))
+
+    def rows(self, wa=100, ha=100, wb=100, hb=100, pa="x/Mary Wise Titcomb.jpg", pb="y/other photo.jpg"):
+        return [dict(image_id="A", path=pa, aliases="[]", width=wa, height=ha),
+                dict(image_id="B", path=pb, aliases="[]", width=wb, height=hb)]
+
+    def test_repro_check_rules(self):
+        imgs = ["A", "B"]
+        boxes = [[0, 0, 50, 60], [0, 0, 50, 60]]
+        same_hash = lambda path, box: 0b1010
+        far_hash = lambda path, box: (0b1010 if "x/" in str(path) else (1 << 40) - 1)
+        mk = lambda rows, **kw: L.ReproCheck(rows, imgs, kw.pop("boxes", boxes), ".", hasher=kw.pop("hasher", far_hash), **kw)
+        # no stem match, far hashes -> rejected; near hashes -> accepted by pHash
+        self.assertFalse(mk(self.rows())(0, 1))
+        c = mk(self.rows(), hasher=same_hash); self.assertTrue(c(0, 1)); self.assertEqual(c.why[(0, 1)], "phash")
+        # stem match accepts even with far hashes
+        c = mk(self.rows(pb="y/2005.003 Mary Wise Titcomb.jpg")); self.assertTrue(c(0, 1)); self.assertEqual(c.why[(0, 1)], "stem")
+        # aspect ratio incompatible rejects everything
+        self.assertFalse(mk(self.rows(pb="y/Mary Wise Titcomb.jpg", wb=300), hasher=same_hash)(0, 1))
+        # tiny face rejects
+        self.assertFalse(mk(self.rows(pb="y/Mary Wise Titcomb.jpg"), boxes=[[0, 0, 20, 20], [0, 0, 50, 60]])(0, 1))
+        # stem route is disabled for crowd images (>2 faces); pHash route is not
+        crowd_imgs = ["A", "A", "A", "B"]
+        cc = L.ReproCheck(self.rows(pb="y/Mary Wise Titcomb.jpg"), crowd_imgs, [[0, 0, 50, 60]] * 4, ".", hasher=far_hash)
+        self.assertFalse(cc(0, 3))
+        cc = L.ReproCheck(self.rows(pb="y/Mary Wise Titcomb.jpg"), crowd_imgs, [[0, 0, 50, 60]] * 4, ".", hasher=same_hash)
+        self.assertTrue(cc(0, 3))
+
+
+class TestPerPersonSensitivity(unittest.TestCase):
+    def test_numbers(self):
+        rows = [("big", True, True)] * 6 + [("a", False, True), ("a", True, True), ("b", False, False), ("b", False, True)]
+        pp = L.per_person_sensitivity(rows, cap=2)
+        self.assertEqual(pp["per_person"], [("big", 6, 6, 6), ("a", 2, 1, 2), ("b", 2, 0, 1)])
+        self.assertEqual(pp["largest_person_queries"], 6)
+        self.assertEqual(pp["without_largest"]["n_queries"], 4)
+        self.assertAlmostEqual(pp["without_largest"]["top1_rate"], 0.25)
+        lo = pp["leave_one_person_out"]["top1"]
+        self.assertAlmostEqual(lo[0], 0.25, places=6)    # dropping 'big' leaves 1/4
+        self.assertAlmostEqual(lo[1], 7 / 8, places=6)   # dropping 'b' leaves 7/8
+        self.assertAlmostEqual(pp["macro"]["top1"], (1 + 0.5 + 0) / 3)
+        # capped at 2: big counts as 2 (both hits), a 2, b 2 -> (2 + 1 + 0) / 6
+        self.assertAlmostEqual(pp["capped"]["top1"], 3 / 6)
+        self.assertEqual(pp["capped"]["n_effective"], 6)
+
+
 class TestHideTheLead(unittest.TestCase):
     def test_hit_only_for_the_labelled_persons_face_and_multi_reported_separately(self):
         # people P (2 single-face images), Q (1 image). Image m has two faces: one looks like P,
@@ -346,6 +500,43 @@ class TestHideTheLead(unittest.TestCase):
         e2 = e.copy(); e2[0] = unit([0, 1, 0.01])
         ev2 = L.evaluate_weak(e2, imgs, imgs, gal, labels, k=1)
         self.assertEqual(ev2["hide_single"]["top1"], 0)
+
+    def test_best_face_reads_only_the_highest_scoring_face_not_any_face(self):
+        # P: i1, i2 (single-face). Q: i3, i4. Image m (labelled P) has two faces: m_0 weakly looks like
+        # P (cos 0.6, P is its top-1), m_1 strongly looks like Q (cos ~1, Q is its top-1).
+        e = np.stack([unit([1, 0, 0]), unit([1, 0.05, 0]), unit([0, 1, 0]), unit([0, 1, 0.05]),
+                      unit([0.6, 0, 0.8]), unit([0, 1, 0.01])])
+        fids = ["i1_0", "i2_0", "i3_0", "i4_0", "m_0", "m_1"]
+        imgs = ["i1", "i2", "i3", "i4", "m", "m"]
+        leads = {"i1": Lead("p x", "P X", "single"), "i2": Lead("p x", "P X", "single"),
+                 "i3": Lead("q y", "Q Y", "single"), "i4": Lead("q y", "Q Y", "single"),
+                 "m": Lead("p x", "P X", "single")}
+        gal, _ = L.build_gallery(fids, imgs, leads)
+        labels = {k: v.person_key for k, v in leads.items()}
+        ev = L.evaluate_weak(e, imgs, imgs, gal, labels, k=1)
+        self.assertEqual(ev["hide_multi_any"]["n_queries"], 1)
+        self.assertEqual(ev["hide_multi_any"]["top1"], 1)    # some face has P as its top-1
+        self.assertEqual(ev["hide_multi_best"]["top1"], 0)   # the highest-scoring face (m_1) says Q
+        self.assertEqual(ev["hide_multi_best"]["topk"], 0)
+        # flip: now the strongest face is the P-looking one -> best face hits
+        e2 = e.copy(); e2[4] = unit([1, 0.01, 0]); e2[5] = unit([0, 0.6, 0.8])
+        ev2 = L.evaluate_weak(e2, imgs, imgs, gal, labels, k=1)
+        self.assertEqual((ev2["hide_multi_any"]["top1"], ev2["hide_multi_best"]["top1"]), (1, 1))
+
+    def test_queries_require_another_gallery_face_outside_the_query_group(self):
+        # P: two faces in different groups (queryable). R: one face. S: two faces in ONE group
+        # (same photograph). T, U: distractors. Only P's two faces may count as leave-one-out queries.
+        e = np.stack([unit([1, 0, 0, 0, 0, 0]), unit([1, 0.05, 0, 0, 0, 0]), unit([0, 1, 0, 0, 0, 0]),
+                      unit([0, 0, 1, 0, 0, 0]), unit([0, 0, 1, 0.02, 0, 0]), unit([0, 0, 0, 1, 0, 0]), unit([0, 0, 0, 0, 1, 0])])
+        imgs = ["i%d" % i for i in range(7)]
+        fg = ["g0", "g1", "g2", "gS", "gS", "g5", "g6"]
+        gal = [(0, "P"), (1, "P"), (2, "R"), (3, "S"), (4, "S"), (5, "T"), (6, "U")]
+        labels = dict(zip(imgs, ["P", "P", "R", "S", "S", "T", "U"]))
+        ev = L.evaluate_weak(e, imgs, fg, gal, labels, k=1)
+        self.assertEqual(ev["loo"]["n_queries"], 2)
+        self.assertEqual(ev["loo"]["n_people"], 1)
+        self.assertEqual(ev["loo"]["top1"], 2)
+        self.assertEqual(ev["hide_single"]["n_queries"], 2)  # same condition for the hide-the-lead test
 
 
 class TestLabelQuality(unittest.TestCase):
@@ -428,6 +619,9 @@ class TestScripts(unittest.TestCase):
             self.assertEqual(set(sug[0]), {"face_id", "rank", "person_key", "score", "supporting_face_id", "supporting_image_id"})
             split = json.loads((t / "out" / "linking_split.json").read_text())
             self.assertFalse(set(split["validation"]) & set(split["test"]))
+            self.assertIn("units", split)
+            self.assertTrue(L.assert_split_respects_units(split, {p: u[0] for u in split["units"] for p in u}))
+            self.assertTrue((t / "out" / "linking_per_person.csv").exists())
             self.assertEqual((t / "out" / "person_aliases.csv").read_text().strip(), "alias_key,canonical_key,note") if (t / "out" / "person_aliases.csv").exists() else None
             rep = (t / "rep.md").read_text()
             self.assertIn("Before / after", rep); self.assertIn("weak-label numbers", rep.replace("WEAK-LABEL EVALUATION", "weak-label numbers"))
