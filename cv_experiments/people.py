@@ -41,6 +41,8 @@ class Lead:
     display_name: str
     kind: str
     base_key: str = ""
+    source: str = "identified"  # identified | album
+    album: str = ""
 
 
 def _tokens_clean(s: str) -> list[str]:
@@ -200,24 +202,41 @@ def load_alias_pairs(*paths):
     return out
 
 
+def _album_adjust(lead: Lead, unc_flag: int, album: str) -> Lead:
+    """Album captions: 4+ name tokens (several first names + surname) are group captions, not one
+    person ('Will Annie Mary Hackett'). Explicitly uncertain ('maybe') leads stay uncertain."""
+    lead = replace(lead, source="album", album=album)
+    n_name = len([t for t in lead.base_key.split() if t not in TITLES])
+    if lead.kind in ("single", "uncertain") and not unc_flag and n_name >= 4:
+        lead = replace(lead, kind="group", person_key="group:" + lead.base_key)
+    return lead
+
+
 def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None = None):
     """Returns (people_rows, image_leads). image_leads: image_id -> Lead for identified images
-    with a usable name. people_rows: person_key, display_name, kind, image_ids (json list).
+    with a usable name (category identified, or album when the manifest carries a lead). people_rows: person_key, display_name, kind, image_ids (json list).
     aliases (alias_key -> canonical_key, curator-supplied) rewrite person_key of 'single' leads
     only; the display name of the canonical key is kept where it occurs."""
     aliases = aliases or {}
     image_leads: dict[str, Lead] = OrderedDict()
     groups: dict[str, dict] = OrderedDict()
     for r in manifest_rows:
-        if r.get("category") != "identified" or not r.get("name_lead"):
+        cat = r.get("category")
+        if cat not in ("identified", "album") or not r.get("name_lead"):
             continue
-        lead = normalize_lead(r["name_lead"], int(r.get("name_lead_uncertain") or 0))
+        unc_flag = int(r.get("name_lead_uncertain") or 0)
+        lead = normalize_lead(r["name_lead"], unc_flag)
         if lead.kind == "none":
             continue
+        if cat == "album":
+            lead = _album_adjust(lead, unc_flag, r.get("album", ""))
         if lead.kind == "single" and lead.person_key in aliases:
             lead = replace(lead, person_key=aliases[lead.person_key])
         image_leads[r["image_id"]] = lead
-        g = groups.setdefault(lead.person_key, dict(kind=lead.kind, names=Counter(), images=[]))
+        g = groups.setdefault(lead.person_key, dict(kind=lead.kind, names=Counter(), images=[], sources=set(), albums=set()))
+        g["sources"].add(lead.source)
+        if lead.album:
+            g["albums"].add(lead.album)
         g["names"][lead.display_name] += 1
         g["images"].append(r["image_id"])
     rows = []
@@ -225,9 +244,32 @@ def build_people_leads(manifest_rows: list[dict], aliases: dict[str, str] | None
         # display: most common surface form; tie -> more capitals (proper case)
         best = sorted(g["names"].items(), key=lambda kv: (-kv[1], -sum(c.isupper() for c in kv[0]), kv[0]))[0][0]
         rows.append(dict(person_key=key, display_name=best, kind=g["kind"],
-                         image_ids=json.dumps(sorted(set(g["images"])))))
+                         image_ids=json.dumps(sorted(set(g["images"]))),
+                         source="+".join(sorted(g["sources"])), album="; ".join(sorted(g["albums"]))))
     rows.sort(key=lambda r: (r["kind"], r["person_key"]))
     return rows, image_leads
+
+
+REVIEW_COLUMNS = ["album", "file", "name_lead", "name_lead_uncertain", "name_lead_note", "kind", "person_key"]
+
+
+def album_review_rows(manifest_rows, image_leads):
+    """One row per album image (every album, leads or not) for eyeballing: file -> lead -> kind."""
+    out = []
+    for r in manifest_rows:
+        if r.get("category") != "album":
+            continue
+        lead = image_leads.get(r["image_id"])
+        out.append(dict(album=r.get("album", ""), file=Path(r["path"]).name, name_lead=r.get("name_lead", ""),
+                        name_lead_uncertain=r.get("name_lead_uncertain", ""), name_lead_note=r.get("name_lead_note", ""),
+                        kind=lead.kind if lead else "none", person_key=lead.person_key if lead else ""))
+    out.sort(key=lambda d: (d["album"], d["file"]))
+    return out
+
+
+def cross_folder_keys(people_rows):
+    """single keys that occur in both the identified folder and an album."""
+    return sorted(r["person_key"] for r in people_rows if r["kind"] == "single" and r.get("source") == "album+identified")
 
 
 def summarize(people_rows, n_none=0):
@@ -240,6 +282,6 @@ def summarize(people_rows, n_none=0):
 
 def write_people_csv(path, rows):
     with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, ["person_key", "display_name", "kind", "image_ids"])
+        w = csv.DictWriter(f, ["person_key", "display_name", "kind", "image_ids", "source", "album"])
         w.writeheader()
         w.writerows(rows)

@@ -21,7 +21,10 @@ CATEGORY_DIRS = {
     "named family albums": "album",
 }
 COLUMNS = ["image_id", "sha256", "path", "aliases", "category", "album", "width",
-           "height", "format", "frames", "name_lead", "name_lead_uncertain"]
+           "height", "format", "frames", "name_lead", "name_lead_uncertain", "name_lead_note"]
+# Albums whose filenames carry person names (user decision, L4). Every other album has scanner
+# names ('image00001', 'Dudley Family album (9)') and gets no lead. Weak labels, never ground truth.
+ALBUM_NAME_LEAD_ALBUMS = {"Lord Thompson Hacket Warren", "Lord Family 5465"}
 
 _RES_SUFFIX = re.compile(r"\s*\(\d+\s*x\s*\d+\)\s*$", re.I)
 _ALBUM_PREFIX = re.compile(r"^Album_\d+_[A-Za-z]_\d+[_\s-]*")
@@ -78,6 +81,52 @@ def parse_name_lead(filename: str):
     return lead, uncertain
 
 
+KIN_TERMS = {"aunt", "auntie", "uncle", "grampa", "grandma", "grandpa", "grandmother", "grandfather",
+             "mother", "father", "cousin"}
+_ALBUM_FLAGS = {"maybe", "possibly", "probably", "?"}
+_NOT_PERSON_WORDS = {"church", "parish", "unitarian", "house", "school", "hall", "street", "store", "building"}
+_NOT_PERSON_PREFIX = (("unknown",), ("old", "gray"), ("old", "grey"))
+
+
+def parse_album_lead(filename: str):
+    """Return (name_lead, uncertain, note) for a file of a named family album. NOT ground truth.
+
+    Reuses parse_name_lead cleaning, then: generic scanner names (duplicates.normalise_stem == ''
+    or the word 'album') -> empty; 'unknown...', 'old gray', place words -> empty (note says why);
+    maybe/possibly/? removed and uncertain=1; leading kin term (Aunt, Uncle, Grampa...) removed and
+    recorded as note 'kin:Aunt'; trailing digit tokens ('Nathaniel Thompson 2') removed, note 'number:2'.
+    """
+    from cv_experiments.duplicates import normalise_stem
+    if not normalise_stem(filename):
+        return "", 0, ""
+    lead, _ = parse_name_lead(filename)
+    toks = lead.replace("?", " ? ").split()
+    low = [t.lower().strip(".,") for t in toks]
+    if not toks or "album" in low:
+        return "", 0, ""
+    for pre in _NOT_PERSON_PREFIX:
+        if tuple(low[:len(pre)]) == pre:
+            return "", 0, "not_a_name:" + " ".join(pre)
+    if any(t in _NOT_PERSON_WORDS for t in low):
+        return "", 0, "not_a_name:place_or_object"
+    notes, unc = [], 0
+    keep = [(t, l) for t, l in zip(toks, low) if l not in _ALBUM_FLAGS]
+    if len(keep) != len(toks):
+        unc = 1
+        notes.append("maybe")
+    toks = [t for t, _ in keep]
+    nums = []
+    while toks and re.fullmatch(r"\(?\d+\)?", toks[-1]):
+        nums.append(toks.pop().strip("()"))
+    if nums:
+        notes.append("number:" + ",".join(reversed(nums)))
+    if toks and toks[0].lower().strip(".,") in KIN_TERMS:
+        notes.insert(0, "kin:" + toks.pop(0))
+        if not toks:
+            return "", 0, "kin_only"
+    return " ".join(toks), unc, ";".join(notes)
+
+
 def sha256_file(path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -119,17 +168,20 @@ def build(root, base=None, progress=None):
         w, h, fmt, frames = image_info(base / rel)
         if fmt == "":
             errors.append(rel)
-        lead, unc = ("", 0)
+        lead, unc, note = "", 0, ""
         if category == "identified":
             lead, unc = parse_name_lead(Path(rel).name)
             if not lead:
                 unc = 1
+        elif category == "album" and album in ALBUM_NAME_LEAD_ALBUMS:
+            lead, unc, note = parse_album_lead(Path(rel).name)
         rows.append({
             "image_id": sha[:16], "sha256": sha, "path": rel,
             "aliases": json.dumps([i[0] for i in items], ensure_ascii=False),
             "category": category, "album": album, "width": w, "height": h,
             "format": fmt, "frames": frames, "name_lead": lead,
             "name_lead_uncertain": unc,
+            "name_lead_note": note,
         })
         if progress:
             progress(len(rows))

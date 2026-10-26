@@ -95,6 +95,29 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(s["keys_per_kind"]["uncertain"], 1)
 
 
+class TestAlbumLeads(unittest.TestCase):
+    def test_album_leads(self):
+        def row(i, lead, unc=0, cat="album", alb="A1"):
+            return dict(image_id=i, category=cat, album=alb, name_lead=lead, name_lead_uncertain=unc)
+        rows = [row("1", "Will Hackett"), row("2", "Will Hackett", alb="A2"), row("3", "Will Hackett", cat="identified", alb=""),
+                row("4", "Gracie Thompson"), row("5", "Gracie Thompson"),
+                row("6", "Will Annie Mary Hackett"), row("7", "Carrie Remich Mary Thompson Margaret Thompson Grace Thompson"),
+                row("8", "Alexander Warren and Family"), row("9", "Anna Mendum", 1), row("10", "")]
+        people, leads = build_people_leads(rows)
+        self.assertEqual(leads["6"].kind, "group")
+        self.assertEqual(leads["7"].kind, "group")
+        self.assertEqual(leads["8"].kind, "group")
+        self.assertEqual(leads["9"].kind, "uncertain")
+        self.assertNotIn("10", leads)
+        wh = [p for p in people if p["person_key"] == "will hackett"][0]
+        self.assertEqual(wh["source"], "album+identified")
+        self.assertEqual(wh["album"], "A1; A2")
+        self.assertEqual(len(json.loads(wh["image_ids"])), 3)
+        gt = [p for p in people if p["person_key"] == "gracie thompson"][0]
+        self.assertEqual((gt["source"], gt["album"]), ("album", "A1"))
+        self.assertEqual(summarize(people)["single_keys_in_2plus_images"], ["gracie thompson", "will hackett"])
+
+
 class TestAliases(unittest.TestCase):
     def rows(self):
         return [dict(image_id="1", category="identified", name_lead="Capt Wm Symonds", name_lead_uncertain="0"),

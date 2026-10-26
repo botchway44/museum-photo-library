@@ -20,19 +20,30 @@ def main(argv=None):
     ap.add_argument("--out", default=str(ROOT / "data/private/people_leads.csv"))
     ap.add_argument("--aliases", default=str(ROOT / "data/private/person_aliases.csv"),
                     help="curator-edited alias_key,canonical_key,note (optional)")
+    ap.add_argument("--album-review", default=str(ROOT / "var/outputs/album_leads_review.csv"),
+                    help="every album file -> lead -> kind, for eyeballing (git-ignored)")
     a = ap.parse_args(argv)
     with open(a.manifest, newline="") as f:
         rows = list(csv.DictReader(f))
     people, leads = P.build_people_leads(rows, P.load_aliases(a.aliases))
-    n_ident = sum(1 for r in rows if r["category"] == "identified" and r["name_lead"])
+    n_ident = sum(1 for r in rows if r["category"] in ("identified", "album") and r["name_lead"])
     P.write_people_csv(a.out, people)
     summ = P.summarize(people, n_none=n_ident - len(leads))
     images_per_kind = Counter(l.kind for l in leads.values())
     summ["images_per_kind"] = dict(images_per_kind)
     summ["n_lead_images"] = len(leads)
+    review = P.album_review_rows(rows, leads)
+    Path(a.album_review).parent.mkdir(parents=True, exist_ok=True)
+    with open(a.album_review, "w", newline="") as f:
+        w = csv.DictWriter(f, P.REVIEW_COLUMNS)
+        w.writeheader()
+        w.writerows(review)
+    summ["album_images_per_kind"] = dict(Counter(r["kind"] for r in review if r["name_lead"]))
+    summ["album_lead_images_per_album_kind"] = {"%s | %s" % k: v for k, v in sorted(Counter((r["album"], r["kind"]) for r in review if r["name_lead"]).items())}
+    summ["cross_folder_single_keys"] = P.cross_folder_keys(people)
     cfg = dict(task="L2-normalize", manifest=a.manifest, aliases=a.aliases, n_aliases=len(P.load_aliases(a.aliases)), summary=summ)
     Path(a.out).with_suffix(".config.json").write_text(json.dumps(cfg, indent=2, sort_keys=True))
-    print(json.dumps({k: v for k, v in summ.items() if k != "single_keys_in_2plus_images"}))
+    print(json.dumps({k: v for k, v in summ.items() if k != "single_keys_in_2plus_images"}, indent=1))
     print("single keys in 2+ images (%d):" % len(summ["single_keys_in_2plus_images"]))
     for k in summ["single_keys_in_2plus_images"]:
         print("  ", k)

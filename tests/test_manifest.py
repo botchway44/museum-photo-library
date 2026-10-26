@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from cv_experiments.manifest import build, parse_name_lead, scan
+from cv_experiments.manifest import ALBUM_NAME_LEAD_ALBUMS, build, parse_album_lead, parse_name_lead, scan
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +32,63 @@ class ParseNameLead(unittest.TestCase):
         }
         for name, expected in cases.items():
             self.assertEqual(parse_name_lead(name), expected, name)
+
+
+class AlbumLeads(unittest.TestCase):
+    def test_cases(self):
+        cases = {
+            "Aunt Mary Coleman.tif": ("Mary Coleman", 0, "kin:Aunt"),
+            "Uncle Will Hackett.tif": ("Will Hackett", 0, "kin:Uncle"),
+            "Grampa Warren Alexander.tif": ("Warren Alexander", 0, "kin:Grampa"),
+            "Cousin Ida Barry.tif": ("Ida Barry", 0, "kin:Cousin"),
+            "Auntie.tif": ("", 0, "kin_only"),
+            "Anna Mendum maybe.tif": ("Anna Mendum", 1, "maybe"),
+            "Nathaniel Thompson 2.tif": ("Nathaniel Thompson", 0, "number:2"),
+            "Gracie Thompson 3.tif": ("Gracie Thompson", 0, "number:3"),
+            "Old Gray.tif": ("", 0, "not_a_name:old gray"),
+            "Unknown Child person hidden behind.tif": ("", 0, "not_a_name:unknown"),
+            "Unknown (2).tif": ("", 0, ""),
+            "First Parish Unitarian Church.tif": ("", 0, "not_a_name:place_or_object"),
+            "Will Annie Mary Hackett.tif": ("Will Annie Mary Hackett", 0, ""),
+            "image00001.tif": ("", 0, ""),
+            "Dudley Family album (9).tif": ("", 0, ""),
+            "Bourne Family album (17).tif": ("", 0, ""),
+            "Coleman Deering Album 2 (3).jpg": ("", 0, ""),
+            "1978.M.e.6 (445) (800x630).jpg": ("", 0, ""),
+            "002.jpg": ("", 0, ""),
+        }
+        for name, expected in cases.items():
+            self.assertEqual(parse_album_lead(name), expected, name)
+
+    def test_only_name_albums_get_leads_in_build(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t) / "Coll"
+            for alb, fn, c in (("Lord Family 5465", "Aunt Sue Hackett.png", "red"),
+                               ("Other Family", "Sue Hackett.png", "blue")):
+                d = root / "Named Family Albums" / alb
+                d.mkdir(parents=True)
+                Image.new("RGB", (6, 6), c).save(d / fn)
+            rows, _ = build(root)
+            by = {r["album"]: r for r in rows}
+            self.assertEqual((by["Lord Family 5465"]["name_lead"], by["Lord Family 5465"]["name_lead_note"]), ("Sue Hackett", "kin:Aunt"))
+            self.assertEqual(by["Other Family"]["name_lead"], "")
+
+    def test_real_other_albums_have_no_lead(self):
+        mp = ROOT / "data/private/manifest.csv"
+        if not mp.exists():
+            self.skipTest("no manifest")
+        with open(mp, newline="") as f:
+            rows = [r for r in csv.DictReader(f) if r["category"] == "album" and r["album"] not in ALBUM_NAME_LEAD_ALBUMS]
+        if not rows:
+            self.skipTest("no album rows")
+        for r in rows:
+            self.assertEqual(r["name_lead"], "", r["path"])
+            for alias in json.loads(r["aliases"]):
+                lead = parse_album_lead(Path(alias).name)[0]
+                # the parser itself would only name these (hand-checked, kept out by the album allowlist)
+                if lead:
+                    self.assertEqual(r["album"], "Titcomb Family", alias)
+                    self.assertIn(lead, {"Joseph and Mary Titcomb", "Joseph Titcomb", "Mary Wise Titcomb"})
 
 
 class ManifestBuild(unittest.TestCase):
