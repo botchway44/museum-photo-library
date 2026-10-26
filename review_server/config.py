@@ -6,6 +6,7 @@ REVIEW_SECRET_KEY      required in prod (>= 32 chars); keys the session-token HM
 REVIEW_INSECURE_COOKIES=1  dev only: drop the Secure cookie flag (plain http://localhost); refused in prod
 REVIEW_ALLOWED_ORIGINS comma list of extra allowed Origin values (same-origin is always allowed)
 REVIEW_MAX_PACKAGE_MB  upload limit for the package import route (default 600)
+REVIEW_MEDIA_MAX_AGE_S browser cache lifetime for photos, seconds (default 3600; 0 = no-store)
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ class Settings:
     session_idle_s: int = 2 * 3600
     json_limit_bytes: int = 64 * 1024
     max_package_bytes: int = 600 * 1024 * 1024
+    media_max_age_s: int = 3600
     # login throttling: failures inside window_s; lockout grows 30 s * 2^(excess) up to max_lockout_s
     lockout_window_s: int = 15 * 60
     lockout_user_ip: int = 5
@@ -81,6 +83,8 @@ class Settings:
         s.allowed_origins = tuple(o.strip().rstrip("/") for o in (e.get("REVIEW_ALLOWED_ORIGINS") or "").split(",") if o.strip())
         if e.get("REVIEW_MAX_PACKAGE_MB"):
             s.max_package_bytes = int(float(e["REVIEW_MAX_PACKAGE_MB"]) * 1024 * 1024)
+        if e.get("REVIEW_MEDIA_MAX_AGE_S"):
+            s.media_max_age_s = max(0, int(e["REVIEW_MEDIA_MAX_AGE_S"]))
         for k, v in overrides.items():
             if v is not None:
                 setattr(s, k, v)

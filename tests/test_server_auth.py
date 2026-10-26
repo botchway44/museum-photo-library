@@ -72,7 +72,9 @@ class TestAuth(ServerCase):
     def test_logout_revokes(self):
         a = self.client_for("alice")
         token = a.cookies.get("__Host-session")
-        self.assertEqual(a.post("/api/logout", headers=a.h).status_code, 200)
+        out = a.post("/api/logout", headers=a.h)
+        self.assertEqual(out.status_code, 200)
+        self.assertEqual(out.headers["clear-site-data"], '"cache"')  # browser drops cached photos on sign-out
         b = self.new_client()
         b.cookies.set("__Host-session", token)
         self.assertEqual(b.get("/api/me").status_code, 401)
@@ -252,7 +254,11 @@ class TestAuth(ServerCase):
             self.assertEqual(h["x-frame-options"], "DENY")
             self.assertNotIn("strict-transport-security", h)  # dev
         self.assertIn("no-store", c.get("/api/me").headers["cache-control"])
-        self.assertIn("no-store", c.get("/media/thumb/img01").headers["cache-control"])
+        mh = c.get("/media/thumb/img01").headers
+        self.assertIn("private", mh["cache-control"])
+        self.assertIn("max-age=3600", mh["cache-control"])
+        self.assertNotIn("public", mh["cache-control"])
+        self.assertEqual(mh["vary"], "Cookie")
 
     def test_hsts_in_prod(self):
         from review_server.app import create_app

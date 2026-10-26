@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import Field, StrictBool
 
 from review_server import repo, tasks
@@ -263,5 +263,14 @@ def media(request: Request, kind: str, key: str, conn=Depends(get_conn), auth: A
     path = (request.app.state.settings.data_dir / row["path"]).resolve()
     if root not in path.parents or not path.is_file():
         raise ApiError(404)
-    # no-store: photos are private; a shared or logged-out browser must not keep them. The page loads each photo once per view.
-    return FileResponse(path, media_type=row["content_type"], headers={"Cache-Control": "private, no-store"})
+    # private: only the signed-in reviewer's own browser may keep a photo (never a shared cache such as a proxy). FileResponse adds
+    # ETag/Last-Modified, so revalidation after max-age is cheap. Logout sends Clear-Site-Data (see routes_auth.logout).
+    age = request.app.state.settings.media_max_age_s
+    cache = f"private, max-age={age}" if age > 0 else "private, no-store"
+    st = path.stat()
+    etag = '"%x-%x"' % (st.st_mtime_ns, st.st_size)
+    headers = {"Cache-Control": cache, "Vary": "Cookie", "ETag": etag}
+    # Starlette's FileResponse does not answer conditional requests; do it here so revalidation sends no body.
+    if etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return FileResponse(path, media_type=row["content_type"], headers=headers)

@@ -78,7 +78,8 @@ def login(request: Request, conn=Depends(get_conn), data: LoginIn = Depends(body
 def logout(request: Request, conn=Depends(get_conn), auth: Auth = Depends(account)):
     conn.execute("DELETE FROM sessions WHERE id=?", (auth.session_id,))
     repo.audit(conn, auth.clock, auth.username, "logout", {}, auth.ip)
-    resp = JSONResponse({"ok": True})
+    # Clear-Site-Data empties the browser's cached photos for this origin when someone signs out (honoured over https and on localhost).
+    resp = JSONResponse({"ok": True}, headers={"Clear-Site-Data": '"cache"'})
     resp.delete_cookie(cookie_name(request.app.state.settings), path="/", httponly=True,
                        secure=request.app.state.settings.secure_cookies, samesite="strict")
     return resp

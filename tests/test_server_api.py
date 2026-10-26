@@ -261,13 +261,35 @@ class TestTasks(ServerCase):
         self.assertEqual(a.get("/api/browse/images/img03").json()["image"]["id"], "img03")
         self.assertEqual(a.get("/api/browse/images/zzz").status_code, 404)
 
+    def test_media_cache_setting_and_anonymous(self):
+        a = self.client_for("alice")
+        self.assertEqual(a.get("/media/thumb/img01").headers["cache-control"], "private, max-age=3600")
+        # validators let the browser revalidate cheaply once max-age passes
+        etag = a.get("/media/thumb/img01").headers["etag"]
+        self.assertEqual(a.get("/media/thumb/img01", headers={"If-None-Match": etag}).status_code, 304)
+        self.app.state.settings.media_max_age_s = 0  # REVIEW_MEDIA_MAX_AGE_S=0 turns caching off
+        self.assertEqual(a.get("/media/thumb/img01").headers["cache-control"], "private, no-store")
+        self.app.state.settings.media_max_age_s = 3600
+        # an anonymous request is refused and the refusal itself is never cached
+        r = self.new_client().get("/media/thumb/img01")
+        self.assertEqual(r.status_code, 401)
+        self.assertIn("no-store", r.headers["cache-control"])
+
+    def test_media_max_age_from_env(self):
+        from review_server.config import Settings
+        s = Settings.from_env({"REVIEW_MEDIA_MAX_AGE_S": "60", "REVIEW_DATA_DIR": str(self.tmp / "e")})
+        self.assertEqual(s.media_max_age_s, 60)
+        self.assertEqual(Settings.from_env({"REVIEW_MEDIA_MAX_AGE_S": "-5"}).media_max_age_s, 0)
+        self.assertEqual(Settings.from_env({}).media_max_age_s, 3600)
+
     def test_media(self):
         a = self.client_for("alice")
         r = a.get("/media/thumb/img01")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.headers["content-type"], "image/jpeg")
         self.assertEqual(r.content[:3], b"\xff\xd8\xff")
-        self.assertIn("no-store", r.headers["cache-control"])
+        self.assertEqual(r.headers["cache-control"], "private, max-age=3600")
+        self.assertIn("etag", r.headers)
         self.assertEqual(a.get("/media/crop/img01_0").status_code, 200)
         self.assertEqual(a.get("/media/crop/img01").status_code, 404)  # a crop key is not a thumb key
         for url in ("/media/thumb/nope", "/media/other/img01", "/media/thumb/..%2f..%2freview.sqlite3", "/media/thumb/%2e%2e",
