@@ -1,0 +1,17 @@
+# Local test only (no domain, plain HTTP on localhost:18080, REVIEW_ENV=dev). NEVER use on a server.
+# Run from deploy/ :
+#   docker compose -p museum-review-local -f docker-compose.yml -f docker-compose.local.yml --env-file .env.local up -d --build
+name: museum-review-local
+services:
+  app:
+    env_file: !override
+      - .env.local
+    environment:
+      REVIEW_ENV: dev
+      REVIEW_INSECURE_COOKIES: "1"   # plain http on localhost only; the app refuses this in prod
+  caddy:
+    environment:
+      SITE_ADDRESS: "http://localhost"
+    ports: !override
+      - "127.0.0.1:18080:80"
+# .env.local needs at least: REVIEW_ENV=dev, ACME_EMAIL=local@example.test, REVIEW_SECRET_KEY=<any throwaway>, DOMAIN=localhost

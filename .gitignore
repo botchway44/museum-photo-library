@@ -29,3 +29,8 @@ data/private/
 desktop/dist/
 # placeholder app icon is the only png we track
 !desktop/build/icon.png
+
+# Secrets
+.env
+.env.*
+!.env.example

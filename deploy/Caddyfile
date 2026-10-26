@@ -1,0 +1,44 @@
+{
+	email {$ACME_EMAIL}
+	servers {
+		# Keep client IPs: Caddy is the only thing that talks to the app.
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Access log: one JSON line per request, with credentials stripped.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>X-Csrf-Token delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+
+	# Default small body limit; the package import endpoint gets a larger one below.
+	request_body {
+		max_size 2MB
+	}
+	@package path /api/admin/package
+	handle @package {
+		request_body {
+			max_size 1GB
+		}
+		reverse_proxy app:8000
+	}
+
+	handle {
+		reverse_proxy app:8000 {
+			# Security headers (CSP, nosniff, referrer, frame, HSTS) come from the app and pass through.
+			header_down -Server
+		}
+	}
+}
