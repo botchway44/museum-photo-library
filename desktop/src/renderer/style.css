@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; --bg:#f6f4ef; --fg:#222; --card:#fff; --accent:#8a3b12; --muted:#666; --err:#a11; }
+@media (prefers-color-scheme: dark) { :root { --bg:#1d1b19; --fg:#eee; --card:#2a2724; --accent:#e0905f; --muted:#aaa; --err:#ff8a8a; } }
+body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); display:grid; min-height:100vh; place-items:center; }
+main { background:var(--card); max-width:34rem; width:calc(100% - 32px); padding:28px; border-radius:10px; box-shadow:0 2px 12px #0003; }
+h1 { font-size:1.3rem; margin:0 0 .5rem; }
+label { display:block; margin:1rem 0 .3rem; font-weight:600; }
+input { width:100%; box-sizing:border-box; padding:.55rem; font:inherit; border:1px solid var(--muted); border-radius:6px; background:transparent; color:inherit; }
+button { font:inherit; padding:.5rem 1rem; margin:1rem .5rem 0 0; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; }
+button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+.err { color:var(--err); min-height:1.4em; }
+.muted { color:var(--muted); font-size:.85rem; margin-top:1.5rem; }

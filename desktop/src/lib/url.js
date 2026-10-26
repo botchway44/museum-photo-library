@@ -1,0 +1,46 @@
+'use strict';
+// Pure helpers: server URL validation. No Electron imports so they are unit-testable.
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+const MAX_LEN = 2048;
+
+/**
+ * Validate a user-entered server URL.
+ * Rules: https required, except http for localhost / 127.0.0.1 (development).
+ * No credentials in the URL; query and fragment are dropped.
+ * @returns {{ok:true,url:string,origin:string}|{ok:false,error:string}}
+ */
+function validateServerUrl(input) {
+  if (typeof input !== 'string') return { ok: false, error: 'Enter the server address.' };
+  const text = input.trim();
+  if (!text) return { ok: false, error: 'Enter the server address.' };
+  if (text.length > MAX_LEN) return { ok: false, error: 'That address is too long.' };
+  if (/[\s\u0000-\u001f\u007f]/.test(text)) return { ok: false, error: 'The address must not contain spaces.' };
+  let u;
+  try {
+    u = new URL(text);
+  } catch {
+    return { ok: false, error: 'That is not a valid web address (example: https://review.example.org).' };
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+    return { ok: false, error: 'Only https:// addresses are allowed.' };
+  }
+  if (u.username || u.password) return { ok: false, error: 'Do not put a username or password in the address.' };
+  if (!u.hostname) return { ok: false, error: 'The address has no host name.' };
+  if (u.protocol === 'http:' && !LOCAL_HOSTS.has(u.hostname)) {
+    return { ok: false, error: 'http:// is only allowed for localhost or 127.0.0.1. Use https://.' };
+  }
+  u.search = '';
+  u.hash = '';
+  return { ok: true, url: u.href, origin: u.origin };
+}
+
+/** https URL that may be handed to the default browser. */
+function isExternalOpenable(input) {
+  if (typeof input !== 'string' || input.length > MAX_LEN) return false;
+  let u;
+  try { u = new URL(input); } catch { return false; }
+  return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname;
+}
+
+module.exports = { validateServerUrl, isExternalOpenable, LOCAL_HOSTS };

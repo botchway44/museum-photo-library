@@ -24,3 +24,8 @@ Brick Store Museum--Experiential Project Fall _26/
 
 # Manifests, annotations, splits and per-image results contain collection paths and names.
 data/private/
+
+# Electron shell
+desktop/dist/
+# placeholder app icon is the only png we track
+!desktop/build/icon.png
