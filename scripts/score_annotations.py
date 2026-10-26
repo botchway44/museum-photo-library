@@ -29,12 +29,14 @@ def main(argv=None):
     d = ROOT / "data" / "private"
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("annotations", nargs="+", help="CSV(s) exported from index.html and/or blind.html")
-    ap.add_argument("--detections", default=ROOT / "var" / "outputs" / "detections")
+    ap.add_argument("--detections-dir", "--detections", dest="detections", default=ROOT / "var" / "outputs" / "detections",
+                    help="detections directory to score (default: the baseline; or a variant dir under var/outputs/detections_variants/)")
     ap.add_argument("--manifest", default=d / "manifest.csv")
     ap.add_argument("--pilot", default=None, help="pilot CSV (default: the frozen pilot, else pilot.csv)")
     ap.add_argument("--blind-file", default=d / "blind_subset.csv")
     ap.add_argument("--policy", default=annotate.POLICY_PATH)
-    ap.add_argument("--out", default=ROOT / "docs" / "results" / "detection_baseline.md")
+    ap.add_argument("--out", default=None, help="default: docs/results/detection_baseline.md for the baseline directory, "
+                    "docs/results/detection_baseline_<dirname>.md for any other (never overwrites the baseline report)")
     ap.add_argument("--min-done", type=int, default=20)
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
@@ -66,12 +68,10 @@ def main(argv=None):
         if not pilot_path.exists():
             problems.append(f"cannot verify the detection fingerprint: pilot file {pilot_path} not found")
         else:
-            now = annotate.fingerprint_from_detection_dir(a.detections, read_ids(pilot_path))
-            if now != want:
-                problems.append("the detections in " + str(a.detections) + " differ from the boxes the annotator saw "
-                                f"(CSV fingerprint {want[:12]}..., current {now[:12]}...). The annotations were made against "
-                                "different model boxes (a re-run of detection or a changed pilot); scores would silently mix the two. "
-                                "Rebuild the page and re-annotate, or pass --force to score anyway.")
+            msg = detscore.stale_detection_problem(a.detections, want,
+                                                   lambda dd: annotate.fingerprint_from_detection_dir(dd, read_ids(pilot_path)))
+            if msg:
+                problems.append(msg)
     if "blind" in files and files["blind"]["meta"].get("box_set_sha256"):
         bids = read_ids(a.blind_file) if Path(a.blind_file).exists() else None
         if bids is None:
@@ -105,6 +105,14 @@ def main(argv=None):
             det_cache[iid] = json.loads((Path(a.detections) / f"{iid}.json").read_text())
         return det_cache[iid]
 
+    default_dir = (ROOT / "var" / "outputs" / "detections").resolve()
+    is_baseline = Path(a.detections).resolve() == default_dir
+    missing = [i for i, v in ann[("assisted" if "assisted" in ann else "blind")].items()
+               if v["decision"] == "done" and not (Path(a.detections) / f"{i}.json").exists()]
+    if missing:
+        print(f"ERROR: {len(missing)} finished image(s) have no detection JSON in {a.detections} "
+              f"({detscore.describe_detections_dir(a.detections)}); cannot score a directory that does not cover them.", file=sys.stderr)
+        return 2
     blind_ids = set(read_ids(a.blind_file)) if Path(a.blind_file).exists() else set()
     if "blind" in ann:
         blind_ids |= set(ann["blind"])
@@ -169,7 +177,9 @@ def main(argv=None):
     if unassigned:
         warnings.append(f"{unassigned} skipped image(s) have no skip reason")
 
-    meta = {"model": model, "det_size": det_size, "iou": a.iou, "n_annotated_images": len(prim),
+    label = "baseline" if is_baseline else Path(a.detections).name
+    meta = {"label": label, "detections_dir": str(a.detections), "source": detscore.describe_detections_dir(a.detections),
+            "model": model, "det_size": det_size, "iou": a.iou, "n_annotated_images": len(prim),
             "n_boot": a.n_boot, "seed": a.seed}
     text = detscore.render_markdown(res, meta) + detscore.render_extras(ex)
     print(text)
@@ -178,7 +188,7 @@ def main(argv=None):
     if len(done) < a.min_done:
         print(f"REFUSING to write report: only {len(done)} images marked done (< {a.min_done}).", file=sys.stderr)
         return 2
-    out = Path(a.out)
+    out = Path(a.out) if a.out else ROOT / "docs" / "results" / ("detection_baseline.md" if is_baseline else f"detection_baseline_{label}.md")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text)
     print(f"wrote {out}")
