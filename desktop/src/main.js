@@ -2,6 +2,7 @@
 const path = require('node:path');
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
 const { validateServerUrl, isExternalOpenable } = require('./lib/url');
+const { handleExternal } = require('./lib/external');
 const guard = require('./lib/guard');
 const { loadConfig, saveConfig } = require('./lib/config');
 const { selfTestEnabled, serverFromArgv } = require('./lib/selftest');
@@ -16,6 +17,13 @@ let win = null;
 let serverUrl = null;      // validated URL (string) or null
 let allowedOrigin = null;
 let sessionRef = null;
+let serverHost = null;
+let serverIsLocal = false;   // http://localhost / 127.0.0.1 (developer mode)
+let cfg = { serverUrl: null, externalAllowHosts: [], devAllowLocalhost: false };
+const promptBusy = { v: false };
+const TITLE = 'Museum Review';
+const windowTitle = () => (serverIsLocal ? `DEV WARNING - local insecure server - ${TITLE}` : TITLE);
+const allowLocal = () => !app.isPackaged || cfg.devAllowLocalhost;
 const events = [];         // guard decisions, exposed only in self-test mode
 const log = (type, detail) => { if (SELFTEST) events.push({ type, detail }); };
 
@@ -29,6 +37,24 @@ app.on('select-client-certificate', (event) => event.preventDefault());
 function setServer(v) {
   serverUrl = v ? v.url : null;
   allowedOrigin = v ? v.origin : null;
+  serverHost = v ? v.host : null;
+  serverIsLocal = !!(v && v.local);
+  if (win) win.setTitle(windowTitle());
+}
+
+/** Single path to the default browser for window.open and the bridge. */
+async function openExternalChecked(url, source) {
+  const result = await handleExternal(url, { serverHost, allowHosts: cfg.externalAllowHosts }, {
+    busy: promptBusy,
+    confirm: async (opts) => {
+      if (SELFTEST) return 0;  // never show a dialog in automated runs
+      const r = await dialog.showMessageBox(win || undefined, opts);
+      return r.response;
+    },
+    open: async (u) => { if (!SELFTEST) await shell.openExternal(u); },
+  });
+  log('external', { url, source, result });
+  return result === 'opened';
 }
 
 function showLocal(file, query) {
@@ -75,7 +101,7 @@ function guardContents(contents) {
   contents.setWindowOpenHandler(({ url }) => {
     const d = guard.decideWindowOpen(url, { allowedOrigin });
     log('window-open', { url, external: d.external });
-    if (d.external && !SELFTEST) shell.openExternal(url).catch(() => {});
+    if (d.external) openExternalChecked(url, 'window-open').catch(() => {});
     return { action: 'deny' };
   });
   const onNav = (event, url) => {
@@ -94,7 +120,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 800, minHeight: 600,
     show: !SELFTEST,
-    title: 'Museum Review',
+    title: windowTitle(),
     webPreferences: {
       partition: PARTITION,
       preload: path.join(__dirname, 'preload.js'),
@@ -118,12 +144,15 @@ function createWindow() {
     log('load-failed', { code, desc });
     showLocal('error.html', { code: String(desc || code) });
   });
+  // The page must not rewrite the window title (it carries the DEV warning).
+  win.on('page-title-updated', (e) => { e.preventDefault(); win.setTitle(windowTitle()); });
   win.on('closed', () => { win = null; });
   connect();
 }
 
 function aboutText() {
-  return `Museum Review ${app.getVersion()}\n\nServer: ${serverUrl || '(not set)'}\n\n${PRIVACY}`;
+  const dev = serverIsLocal ? '\n\nDEV WARNING: this server address is local and not encrypted.' : '';
+  return `Museum Review ${app.getVersion()}\n\nServer: ${serverUrl || '(not set)'}${dev}\n\n${PRIVACY}`;
 }
 
 function buildMenu() {
@@ -155,10 +184,10 @@ function registerIpc() {
   ipcMain.handle('shell:getServerUrl', (e) => (senderIsLocal(e) ? serverUrl : null));
   ipcMain.handle('shell:setServerUrl', async (e, input) => {
     if (!senderIsLocal(e)) return { ok: false, error: 'Not allowed.' };
-    const v = validateServerUrl(input);
+    const v = validateServerUrl(input, { allowLocal: allowLocal() });
     if (!v.ok) return v;
     const changedOrigin = v.origin !== allowedOrigin;
-    const saved = saveConfig(app.getPath('userData'), v.url);
+    const saved = saveConfig(app.getPath('userData'), v.url, { packaged: app.isPackaged });
     if (!saved.ok) return saved;
     setServer(v);
     if (changedOrigin) await clearAllData();
@@ -169,8 +198,7 @@ function registerIpc() {
     const frameUrl = e.senderFrame && e.senderFrame.url;
     const fromOk = guard.isSameOrigin(frameUrl || '', allowedOrigin) || guard.isLocalPage(frameUrl || '', RENDERER_DIR);
     if (!fromOk || !isExternalOpenable(url) || guard.isSameOrigin(url, allowedOrigin)) return false;
-    if (!SELFTEST) await shell.openExternal(url);
-    return true;
+    return openExternalChecked(url, 'bridge');
   });
   ipcMain.handle('shell:retry', (e) => { if (senderIsLocal(e)) connect(); });
   ipcMain.handle('shell:changeServer', (e) => { if (senderIsLocal(e) && win) showLocal('setup.html'); });
@@ -189,7 +217,7 @@ async function runSelfTest() {
     return {
       page, ready, events, finalUrl: wc.getURL(), windowCount: BrowserWindow.getAllWindows().length,
       prefs: { contextIsolation: prefs.contextIsolation, sandbox: prefs.sandbox, nodeIntegration: prefs.nodeIntegration, webSecurity: prefs.webSecurity, devTools: prefs.devTools },
-      userData: app.getPath('userData'), serverUrl,
+      userData: app.getPath('userData'), serverUrl, title: win.getTitle(),
     };
   })();
   const result = await done;
@@ -198,9 +226,9 @@ async function runSelfTest() {
 }
 
 app.whenReady().then(() => {
-  const cfg = loadConfig(app.getPath('userData'));
+  cfg = loadConfig(app.getPath('userData'), { packaged: app.isPackaged });
   const override = serverFromArgv(process.argv, app.isPackaged);
-  const v = validateServerUrl(override || cfg.serverUrl);
+  const v = validateServerUrl(override || cfg.serverUrl, { allowLocal: allowLocal() });
   setServer(v.ok ? v : null);
   sessionRef = session.fromPartition(PARTITION);
   configureSession(sessionRef);

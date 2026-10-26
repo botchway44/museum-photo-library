@@ -18,11 +18,14 @@
     "icons": "electron scripts/make-icons.js",
     "pack": "electron-builder --dir --mac --arm64",
     "dist:mac": "electron-builder --mac dmg --arm64 --x64",
-    "dist:win": "electron-builder --win nsis --x64"
+    "dist:win": "electron-builder --win nsis --x64",
+    "check:electron": "npm view electron dist-tags --json",
+    "verify:fuses": "node scripts/verify-packaged.js"
   },
   "devDependencies": {
     "electron": "45.0.0",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "@electron/fuses": "1.8.0"
   },
   "build": {
     "appId": "org.example.museumreview",
@@ -51,7 +54,10 @@
       ],
       "icon": "build/icon.png",
       "identity": null,
-      "hardenedRuntime": false
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
     },
     "dmg": {
       "sign": false
@@ -70,6 +76,15 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeCliInspectArguments": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "grantFileProtocolExtraPrivileges": true,
+      "resetAdHocDarwinSignature": true
     }
   }
 }

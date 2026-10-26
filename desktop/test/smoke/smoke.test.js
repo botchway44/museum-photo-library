@@ -25,6 +25,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   R.openSame = (window.open(location.origin + '/x') || null) === null;
   R.openOther = (window.open(R.other + '/popup') || null) === null;
   R.openExternalHttps = (window.open('https://example.org/') || null) === null;
+  R.bridgeExt = await window.museumShell.openExternal('https://example.org/b');
+  R.bridgeHttp = await window.museumShell.openExternal('http://example.org/b');
+  R.bridgeCreds = await window.museumShell.openExternal('https://u:p@example.org/b');
   try { await fetch(R.other + '/fetch'); R.fetchOther = 'allowed'; } catch { R.fetchOther = 'blocked'; }
   const perms = {};
   perms.geolocation = await new Promise((res) => navigator.geolocation.getCurrentPosition(() => res('granted'), (e) => res('denied:' + e.code), { timeout: 3000 }));
@@ -88,6 +91,14 @@ test('navigation lock and permission denial in a real Electron window', async (t
   assert.deepEqual(page.perms.notifications, 'denied');
   assert.match(page.perms.geolocation, /^denied/);
   assert.match(page.perms.media, /^denied/);
+  assert.equal(page.bridgeExt, false, 'untrusted https link is not opened (auto-cancelled in self-test)');
+  assert.equal(page.bridgeHttp, false);
+  assert.equal(page.bridgeCreds, false);
+  const ext = r.events.filter((e) => e.type === 'external').map((e) => `${e.detail.source}:${e.detail.url}:${e.detail.result}`);
+  assert.ok(ext.includes('bridge:https://example.org/b:cancelled'), ext.join('|'));
+  assert.ok(ext.includes('window-open:https://example.org/:cancelled'), ext.join('|'));
+  assert.ok(!ext.some((e) => e.includes('http://example.org') || e.includes('u:p@')), 'rejected URLs never reach the policy: ' + ext);
+  assert.match(r.title, /^DEV WARNING/, 'local http server shows the DEV warning in the title');
   assert.equal(r.windowCount, 1, 'no extra windows');
   assert.deepEqual(hits.other, [], 'other origin must never receive a request: ' + hits.other);
   assert.ok(r.finalUrl.startsWith(`http://127.0.0.1:${mainPort}/`), 'still on server origin: ' + r.finalUrl);

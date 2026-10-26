@@ -10,10 +10,19 @@ test('accepts https and normalises', () => {
   assert.equal(r.origin, 'https://review.example.org');
 });
 test('http only for localhost / 127.0.0.1', () => {
-  assert.equal(validateServerUrl('http://127.0.0.1:8000').ok, true);
-  assert.equal(validateServerUrl('http://localhost:8000/app').ok, true);
+  const dev = { allowLocal: true };
+  assert.equal(validateServerUrl('http://127.0.0.1:8000', dev).ok, true);
+  assert.equal(validateServerUrl('http://localhost:8000/app', dev).ok, true);
+  assert.equal(validateServerUrl('http://127.0.0.1:8000', dev).local, true);
+  assert.equal(validateServerUrl('https://example.org', dev).local, false);
   for (const bad of ['http://example.org', 'http://localhost.evil.com', 'http://127.0.0.1.evil.com', 'http://10.0.0.5'])
-    assert.equal(validateServerUrl(bad).ok, false, bad);
+    assert.equal(validateServerUrl(bad, dev).ok, false, bad);
+});
+test('local http is refused by default (packaged builds) without the developer flag', () => {
+  for (const u of ['http://127.0.0.1:8000', 'http://localhost:8000/app'])
+    for (const opts of [undefined, {}, { allowLocal: false }])
+      assert.equal(validateServerUrl(u, opts).ok, false, u);
+  assert.equal(validateServerUrl('https://localhost:8443').ok, true);
 });
 test('rejects invalid input', () => {
   for (const bad of ['', '   ', 'not a url', 'example.org', 'ftp://x.org', 'file:///etc/passwd', 'javascript:alert(1)',
