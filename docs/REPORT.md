@@ -33,7 +33,7 @@ Engineering checks: 637 Python tests, 72 JavaScript tests and 28 desktop tests p
 
 ### Detection (not scored)
 
-All 2,140 images were processed in about four minutes with no failures. The detector found 4,050 faces in 2,077 images; 63 images have none. Median face width is 75 px, and the smallest 5% are under 35 px. Alternative settings (larger input, tiling, lower threshold) add 100 to 120 candidate faces, but nobody has checked whether they are real: this is a count of candidates, not accuracy. Detection precision and recall cannot be reported until faces are annotated (the pilot of 80 images, 20 of them blind, is ready).
+All 2,140 images were processed in about four minutes with no failures. The detector found 4,050 faces in 2,077 images; 63 images have none. Median face width is 75 px, and the smallest 5% are under 35 px. Alternative settings (larger input, tiling, lower threshold) add 100 to 120 candidate faces, but nobody has checked whether they are real: this is a count of candidates, not accuracy. Blind check (20 images, 43 faces annotated blind): the annotator boxed whole heads, so the standard overlap score (IoU 0.5) is unusable (recall 0.02). A looser, post-hoc rule (detector box centre inside the annotated box) finds 43 of 43 faces (interval 0.92 to 1.00); 34 of the 77 detector boxes fall outside every annotated box and are unchecked, so precision is between 0.56 and 1.00. Details in `docs/results/detection_blind_headlevel.md`. Box tightness and the remaining 60 pilot images are not yet measured.
 
 ### Recognition against filename labels (weak labels)
 

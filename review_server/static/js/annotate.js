@@ -48,6 +48,13 @@
     var e = BYID[id], st = e && (mode === 'blind' ? e.blind_status : e.assisted_status);
     return st ? st.decision : '';
   }
+  // boxes that carry work: manual boxes and model boxes the reviewer has answered (a saved record counts by its face count)
+  function facesOf(id, mode) {
+    var im = S[mode].images[id];
+    if (im) return im.faces.filter(function (f) { return f.source === 'manual' || f.status !== 'pending'; }).length;
+    var e = BYID[id], st = e && (mode === 'blind' ? e.blind_status : e.assisted_status);
+    return st ? st.n_faces || 0 : 0;
+  }
   function blocked() {
     var e = entry();
     if (!e || !meta() || !LOADED[curKey()]) return true;
@@ -56,7 +63,7 @@
   function opts() { return { history: H[curMode()], now: NOW(), reviewer: me ? me.user.username : '' }; }
 
   function rebuildOrder(keepId) {
-    order = ENTRIES.filter(function (e) { return AC.matchesFilter(decisionOf(e.id, activeMode(e)), filter) || e.id === keepId; });
+    order = ENTRIES.filter(function (e) { return AC.matchesFilter(decisionOf(e.id, activeMode(e)), filter, facesOf(e.id, activeMode(e))) || e.id === keepId; });
     cur = Math.max(0, order.findIndex(function (e) { return e.id === keepId; }));
   }
 
@@ -148,6 +155,7 @@
     var v = AC.saveText(WC.saveView(st, navigator.onLine !== false, Date.now()), n, dirty), box = $('#savebox');
     if (box) { box.textContent = v.text; box.className = 'savebox ' + v.cls; }
     var off = $('#offline'); if (off) off.classList.toggle('hidden', navigator.onLine !== false && !(st.state === 'retrying' && st.netdown));
+    var sf = $('#savefail'); if (sf) { var ft = AC.failureText(st.failed); sf.classList.toggle('hidden', !ft && st.state !== 'retrying'); $('#savefail-text').textContent = ft || (st.state === 'retrying' ? 'NOT SAVED YET: ' + st.pending + ' change(s) waiting for the server. Trying again automatically; press Retry to try now. ' + (st.lastError || '') : ''); }
     var aw = $('#authwarn'); if (aw) aw.classList.toggle('hidden', st.state !== 'paused');
     if (st.state === 'retrying' && !tickTimer) tickTimer = setInterval(function () { onSaveStatus(SQ.status()); }, 1000);
     if (st.state !== 'retrying' && tickTimer) { clearInterval(tickTimer); tickTimer = null; }
@@ -249,14 +257,32 @@
     $('#info').textContent = m.id + '  |  ' + (e.blind ? 'BLIND-SUBSET IMAGE  |  ' : '') + (SET === 'groups' ? 'GROUPS SET (chosen by rule, not random)  |  ' : '') + m.category + (m.album ? ' / Album folder: ' + m.album : '') + '  |  ' + m.w + 'x' + m.h +
       ' px original (display scale ' + m.scale.toFixed(3) + ')' + (mode === 'assisted' ? '  |  ' + m.faces.length + ' model box(es)' : '') +
       '  |  zoom ' + (vs && vsId === m.id ? vs.zoom.toFixed(2) : '1.00') + 'x';
-    $('#decision').textContent = 'Image: ' + (img.decision || 'not finished') + (img.decision === 'skip' && img.skip_reason ? ' (' + img.skip_reason + ')' : '');
-    $('#decision').className = img.decision || '';
+    var started = AC.isStarted(img.decision, img.faces.filter(function (f) { return f.source === 'manual' || f.status !== 'pending'; }).length);
+    $('#decision').textContent = 'Image: ' + (img.decision || 'not finished') + (img.decision === 'skip' && img.skip_reason ? ' (' + img.skip_reason + ')' : '') +
+      (started ? ' - has boxes: press d (done) or k (skip)' : '');
+    $('#decision').className = (img.decision || '') + (started ? ' started' : '');
     $('#pos').textContent = (cur + 1) + ' / ' + order.length + (e.blind ? ' (blind)' : '');
     $('#skip-reason').value = img.decision === 'skip' ? (img.skip_reason || '') : $('#skip-reason').value;
   }
   function renderProgress() {
-    var p = AC.localProgress(ENTRIES, decisionOf);
+    var p = AC.localProgress(ENTRIES, decisionOf, facesOf);
     $('#progress').textContent = AC.progressText(p, SET);
+    renderStarted();
+  }
+  // the images that have boxes but no done/skip decision, as a clickable list (the only image list in this page is Prev/Next and the filter)
+  function renderStarted() {
+    var box = $('#started'), ul = $('#started-list');
+    if (!box) return;
+    var ids = ENTRIES.filter(function (e) { return AC.isStarted(decisionOf(e.id, activeMode(e)), facesOf(e.id, activeMode(e))); });
+    box.hidden = !ids.length;
+    $('#started-title').textContent = ids.length + ' image' + (ids.length === 1 ? '' : 's') + ' with boxes not marked done or skipped';
+    C.clear(ul);
+    ids.slice(0, 40).forEach(function (e) {
+      var li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button'; b.className = 'b ghost'; b.textContent = e.id.slice(0, 10) + ' (' + facesOf(e.id, activeMode(e)) + ' box' + (facesOf(e.id, activeMode(e)) === 1 ? '' : 'es') + ')';
+      b.addEventListener('click', function () { flushDirty(); gotoId(e.id); });
+      li.appendChild(b); ul.appendChild(li);
+    });
   }
   function renderList() {
     var img = curImg(), ul = $('#facelist');
@@ -439,6 +465,7 @@
   function go(delta) {
     if (!order.length) return;
     flushDirty();
+    if (entry() && LOADED[curKey()] && AC.isStarted(decisionOf(entry().id, curMode()), facesOf(entry().id, curMode()))) toast('Left an image that has boxes but is not marked done or skipped (see the list on the right)', 3500);
     var keep = entry() ? entry().id : null;
     rebuildOrder(keep);
     cur = Math.min(Math.max(cur + delta, 0), order.length - 1);
@@ -599,6 +626,14 @@
     else return;
     e.preventDefault();
   }
+  // re-send every image the server refused (the queue forgets a refused answer, so it is rebuilt from the current local state), and
+  // nudge the retrying ones
+  function retryFailed() {
+    if (!SQ) return;
+    SQ.status().failed.forEach(function (f) { if (META[f.key]) enqueueNow(f.key); });
+    SQ.clearFailed(); SQ.flush(); onSaveStatus(SQ.status());
+    toast('Retrying...');
+  }
   function saveNow() {
     flushDirty();
     if (SQ) SQ.flush();
@@ -653,8 +688,10 @@
     document.addEventListener('keyup', function (e) { if (e.key === ' ') { spaceDown = false; $('#overlay').style.cursor = 'crosshair'; } });
     window.addEventListener('beforeunload', function (e) {
       flushDirty();
-      if (SQ && (SQ.status().pending || Object.keys(CONFLICTS).length)) { e.preventDefault(); e.returnValue = ''; }
+      if (SQ && (SQ.status().pending || SQ.status().failed.length || Object.keys(CONFLICTS).length)) { e.preventDefault(); e.returnValue = ''; }
     });
+    window.addEventListener('pagehide', flushDirty);
+    $('#b-retry').addEventListener('click', retryFailed);
     $('#btn-logout').addEventListener('click', function () {
       flushDirty();
       $('#btn-logout').disabled = true;

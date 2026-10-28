@@ -63,10 +63,23 @@
   function saveText(sv, conflicts, dirty) {
     if (conflicts) return { cls: 'failed', text: conflicts + ' image' + (conflicts === 1 ? '' : 's') + ' saved elsewhere: choose a version' };
     if (sv.cls === 'saved' && dirty) return { cls: 'saving', text: 'Saving...' };
+    if (sv.cls === 'failed') return { cls: 'failed', text: 'Failed - ' + sv.text + ' (press Retry)' };
     return sv;
   }
 
+  // an image with boxes (or any saved work) but no done/skip decision: easy to leave behind, so it is flagged everywhere
+  function isStarted(decision, nFaces) { return !decision && nFaces > 0; }
+  // failed = SaveQueue status().failed ([{key:'mode|id', message}]) -> what the retry bar shows, '' when nothing failed
+  function failureText(failed) {
+    if (!failed || !failed.length) return '';
+    var n = failed.length;
+    return 'NOT SAVED: ' + n + ' image' + (n === 1 ? ' was' : 's were') + ' refused by the server (' + (failed[0].message || 'unknown reason') + '). Press Retry; if it keeps failing, tell the team before closing this page.';
+  }
   function progressText(p, set) {
+    var t = progressTextBase(p, set);
+    return p.started ? t + ' | ' + p.started + ' with boxes not marked done' : t;
+  }
+  function progressTextBase(p, set) {
     var b = p.blind, a = p.assisted;
     var as = 'Assisted ' + a.done + '/' + a.total + (a.skipped ? ' (skipped ' + a.skipped + ')' : '');
     if (set === 'groups' || !b.total) return (set === 'groups' ? 'Groups set: ' : '') + as;
@@ -144,9 +157,10 @@
     return 'You skipped the suggestions for this face';
   }
   // progress recomputed from the local view of the decisions (so the header updates before the server answers)
-  function localProgress(entries, stateOf) {
-    var p = { blind: { total: 0, done: 0, skipped: 0 }, assisted: { total: 0, done: 0, skipped: 0 } };
+  function localProgress(entries, stateOf, facesOf) {
+    var p = { blind: { total: 0, done: 0, skipped: 0 }, assisted: { total: 0, done: 0, skipped: 0 }, started: 0 };
     entries.forEach(function (e) {
+      if (facesOf) { var am = e.blind && !e.unlocked ? 'blind' : 'assisted'; if (isStarted(stateOf(e.id, am), facesOf(e.id, am))) p.started++; }
       var b = stateOf(e.id, 'blind'), a = stateOf(e.id, 'assisted');
       if (e.blind) {
         p.blind.total++;
@@ -160,7 +174,8 @@
     return p;
   }
 
-  function matchesFilter(decision, filter) {
+  function matchesFilter(decision, filter, nFaces) {
+    if (filter === 'started') return isStarted(decision, nFaces || 0);
     if (filter === 'unannotated') return !decision;
     if (filter === 'done') return decision === 'done';
     if (filter === 'skip') return decision === 'skip';
@@ -169,6 +184,6 @@
 
   var exp = { suggestEntry: suggestEntry, hasSuggestions: hasSuggestions, hasCaption: hasCaption, captionNote: captionNote, answerSuggestion: answerSuggestion, nameFieldEdited: nameFieldEdited, nameOfAnswer: nameOfAnswer,
     describeAnswer: describeAnswer, recordToImage: recordToImage, imageToBody: imageToBody, viewMode: viewMode, readOnly: readOnly, metaFor: metaFor, describe: describe,
-    describeLocal: describeLocal, saveText: saveText, progressText: progressText, localProgress: localProgress, matchesFilter: matchesFilter };
+    describeLocal: describeLocal, isStarted: isStarted, failureText: failureText, saveText: saveText, progressText: progressText, localProgress: localProgress, matchesFilter: matchesFilter };
   if (typeof module !== 'undefined' && module.exports) module.exports = exp; else root.AnnotateCore = exp;
 })(typeof window !== 'undefined' ? window : this);

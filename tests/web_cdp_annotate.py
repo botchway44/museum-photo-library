@@ -58,6 +58,39 @@ def set_select(c, sel, value):
     c.ev("(function(){var e=document.querySelector(%s);e.value=%s;e.dispatchEvent(new Event('change',{bubbles:true}));})()" % (js(sel), js(value)))
 
 
+def intercept_puts(c, status, message, seconds=1.5, enable=True):
+    """Answer every PUT /api/annotate/images/* with `status` for a short while (Chrome's Fetch domain); everything else passes through.
+    status=None: let the PUTs through and only count them. Returns the number of PUTs seen."""
+    import base64
+    if enable:
+        c.send("Fetch.enable", patterns=[{"urlPattern": "*/api/annotate/images/*", "requestStage": "Request"}])
+    refused = 0
+    t0 = time.time()
+    while time.time() - t0 < seconds:
+        c.pump(0.2)
+        evs, c.events = c.events, []
+        for e in evs:
+            if e.get("method") != "Fetch.requestPaused":
+                c.events.append(e)
+                continue
+            rid = e["params"]["requestId"]
+            if e["params"]["request"]["method"] == "PUT" and status is None:
+                refused += 1
+                c.send("Fetch.continueRequest", requestId=rid)
+            elif e["params"]["request"]["method"] == "PUT":
+                body = json.dumps({"error": {"code": "invalid_input", "message": message}}).encode()
+                c.send("Fetch.fulfillRequest", requestId=rid, responseCode=status, responseHeaders=[{"name": "Content-Type", "value": "application/json"}],
+                       body=base64.b64encode(body).decode())
+                refused += 1
+            else:
+                c.send("Fetch.continueRequest", requestId=rid)
+    return refused
+
+
+def stop_intercept(c):
+    c.send("Fetch.disable")
+
+
 def run(c, base, cfg, check):
     """cfg: r1=(user, pw), newpw, hostile (name text), blind (ids), plain (ids), M0/M1 model boxes of every image (original px). Returns a summary."""
     R1 = cfg["r1"]
@@ -207,6 +240,43 @@ def run(c, base, cfg, check):
     saved(c, 30)
     r = record(c, p2, "assisted")
     check("offline: work saved after the connection returned", r["image_decision"] == "done" and [f["status"] for f in r["faces"]] == ["accepted", "accepted"], json.dumps(r)[:200])
+
+    # ---------------------------------------------------------------- never lose work: flag, loud failure with Retry, bounded request rate
+    goto(c, p2)
+    check("flag: a finished image is not flagged", c.ev("document.getElementById('started').hidden") and "not marked done" not in c.ev("document.getElementById('progress').textContent"))
+    c.ev("document.activeElement.blur()")
+    c.key("o")                                                                      # re-open: boxes remain, decision gone
+    saved(c)
+    check("flag: boxes without done are flagged in the progress line, the list and the decision text",
+          "with boxes not marked done" in c.ev("document.getElementById('progress').textContent") and not c.ev("document.getElementById('started').hidden")
+          and p2[:10] in c.ev("document.getElementById('started-list').textContent") and "has boxes" in c.ev("document.getElementById('decision').textContent"),
+          c.ev("document.getElementById('started').textContent"))
+    set_select(c, "#filter", "started")
+    check("flag: the 'Boxes, not marked done' filter lists it", c.ev("__annotate.current()") == p2)
+    set_select(c, "#filter", "all")
+    # a refused save is loud, Retry sends it again
+    c.ev("document.activeElement.blur()")
+    c.key("d")
+    refused = intercept_puts(c, 422, "Refused for the test")
+    check("failure: the server refusal reached the page", refused >= 1, str(refused))
+    check("failure: indicator says Failed - retry", c.ev("document.getElementById('savebox').textContent").startswith("Failed - ") and c.ev("document.getElementById('savebox').className").endswith("failed"), c.ev("document.getElementById('savebox').textContent"))
+    check("failure: loud red bar with the Retry button", not c.ev("document.getElementById('savefail').classList.contains('hidden')") and "NOT SAVED" in c.ev("document.getElementById('savefail-text').textContent"))
+    check("failure: leaving the page is warned about", c.ev("(function(){var e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented})()"))
+    stop_intercept(c)
+    c.click("#b-retry")
+    saved(c, 20)
+    check("failure: Retry saved the image", record(c, p2, "assisted")["image_decision"] == "done")
+    check("failure: bar hidden again and leaving is no longer blocked", c.ev("document.getElementById('savefail').classList.contains('hidden')") and not c.ev("(function(){var e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented})()"))
+    # typing is debounced: 60 keystrokes in about a second must not become 60 requests (the server allows 240 writes a minute per user)
+    select_face(c, 0)
+    c.send("Fetch.enable", patterns=[{"urlPattern": "*/api/annotate/images/*", "requestStage": "Request"}])
+    c.ev("(function(){var e=document.getElementById('f-name');e.focus();var i=0;window.__typed=0;var t=setInterval(function(){e.value='Typing Person '+i;e.dispatchEvent(new Event('input',{bubbles:true}));i++;window.__typed=i;if(i>=60)clearInterval(t)},20)})()")
+    puts = intercept_puts(c, None, "", seconds=3, enable=False)
+    stop_intercept(c)
+    c.ev("document.activeElement.blur()")
+    saved(c, 20)
+    check("debounce: the typed name was saved", record(c, p2, "assisted")["faces"][0]["person_name"] == "Typing Person 59")
+    check("debounce: 60 keystrokes in ~1.2 s caused at most 4 save requests (limit is 240 a minute)", 1 <= puts <= 4, str(puts))
     diag = [x for x in c.diag() if x.startswith("csp")]
     check("no CSP violations on the annotate page", diag == [], str(diag))
     c.ev("sessionStorage.removeItem('__diag')")

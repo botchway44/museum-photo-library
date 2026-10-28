@@ -509,6 +509,54 @@
     return ids;
   }
 
+  // ---------- export guard (local page): which images have no final decision, and why ----------
+  // Buckets for every UNLOCKED image that is not done/skipped (locked blind-subset images cannot be finished here and are only counted):
+  //   unvisited  never opened (no record in state): never changed by a bulk action
+  //   unresolved model boxes still pending (cannot be marked done until accepted/rejected/unassessable)
+  //   withBoxes  opened, nothing pending, at least one real box (manual, accepted or unassessable): can be marked done
+  //   noBoxes    opened, nothing pending, no real box (none drawn, or every model box rejected): needs an explicit choice
+  //              between 'done, no faces' and 'skip: no-faces-visible'
+  function guardSummary(state, metas) {
+    var s = { total: 0, locked: 0, finished: 0, notFinished: 0, unvisited: [], unresolved: [], withBoxes: [], noBoxes: [] };
+    metas.forEach(function (m) {
+      if (isLocked(state, m)) { s.locked++; return; }
+      s.total++;
+      var img = state.images[m.id];
+      if (img && (img.decision === 'done' || img.decision === 'skip')) { s.finished++; return; }
+      s.notFinished++;
+      if (!img) { s.unvisited.push(m.id); return; }
+      if (pendingCount(img)) { s.unresolved.push(m.id); return; }
+      var real = img.faces.some(function (f) { return f.source === 'manual' || f.status === 'accepted' || f.status === 'unassessable'; });
+      (real ? s.withBoxes : s.noBoxes).push(m.id);
+    });
+    return s;
+  }
+  // kind: 'boxes-done' (withBoxes -> done) | 'nobox-done' (noBoxes -> done, no faces) | 'nobox-skip' (noBoxes -> skip, no-faces-visible).
+  // Only the images of that bucket are touched, one setDecision each (no undo snapshots: a bulk action must not flush the 50-step history).
+  function applyGuardChoice(state, metas, kind, now, reviewer) {
+    var s = guardSummary(state, metas), ids = kind === 'boxes-done' ? s.withBoxes : (kind === 'nobox-done' || kind === 'nobox-skip') ? s.noBoxes : null;
+    if (!ids) return { ok: false, changed: 0, msg: 'bad choice' };
+    var dec = kind === 'nobox-skip' ? 'skip' : 'done', n = 0;
+    metas.forEach(function (m) {
+      if (ids.indexOf(m.id) < 0) return;
+      var r = setDecision(state, m, dec, { now: now, reviewer: reviewer, reason: dec === 'skip' ? 'no-faces-visible' : '' });
+      if (r.ok) n++;
+    });
+    return { ok: true, changed: n };
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  // banner lines. exp = {at: ISO string or '', changes: count of edits since that export (or since the page was opened)}
+  function bannerView(sum, exp, nowMs) {
+    var lines = [], level = 'ok';
+    lines.push(sum.notFinished + ' of ' + sum.total + ' images not marked done or skipped' + (sum.locked ? ' (' + sum.locked + ' locked blind-subset images not counted)' : ''));
+    var last = exp && exp.at ? new Date(exp.at) : null, ch = (exp && exp.changes) || 0;
+    if (last && !isNaN(last.getTime())) lines.push('Last exported: ' + pad2(last.getHours()) + ':' + pad2(last.getMinutes()) + ', ' + ch + ' change' + (ch === 1 ? '' : 's') + ' since export');
+    else lines.push('Last exported: never' + (ch ? ', ' + ch + ' change' + (ch === 1 ? '' : 's') + ' not exported' : ''));
+    if (sum.notFinished) level = 'warn';
+    if (ch > 0) level = ch >= 20 || !(last && !isNaN(last.getTime())) ? 'alert' : 'warn';
+    return { lines: lines, level: level, text: lines.join('  |  ') };
+  }
+
   var api = { FIELDS: FIELDS, REQUIRED_FIELDS: REQUIRED_FIELDS, SKIP_REASONS: SKIP_REASONS, CSV_VERSION: CSV_VERSION,
     MIN_SIZE: MIN_SIZE, MAX_UNDO: MAX_UNDO, SMALL_PX: SMALL_PX, MIN_ZOOM: MIN_ZOOM, MAX_ZOOM: MAX_ZOOM,
     round2: round2, clamp: clamp, viewScale: viewScale,
@@ -522,6 +570,7 @@
     setFaceStatus: setFaceStatus, setDecision: setDecision, setSkipReason: setSkipReason, deleteManual: deleteManual,
     resetBox: resetBox, shouldIgnoreKey: shouldIgnoreKey, matchesFilter: matchesFilter, progress: progress,
     acceptStats: acceptStats, modelFaces: modelFaces, checkCompat: checkCompat, planMerge: planMerge,
-    applyMerge: applyMerge, unlockFromBlind: unlockFromBlind };
+    applyMerge: applyMerge, unlockFromBlind: unlockFromBlind,
+    guardSummary: guardSummary, applyGuardChoice: applyGuardChoice, bannerView: bannerView };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AnnMath = api;
 })(typeof window !== 'undefined' ? window : this);

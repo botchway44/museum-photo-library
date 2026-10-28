@@ -16,6 +16,8 @@
   var NS = 'http://www.w3.org/2000/svg';
 
   var state = M.newState(), history = M.newHistory(), storageOK = true, dirtySinceExport = false;
+  // export bookkeeping: time of the last export and the number of edits made since (persisted so a reload does not hide unexported work)
+  var EXP_KEY = KEY + '.export', lastExportAt = '', changes = 0;
   var order = [], cur = 0, sel = null, hoverI = null, drag = null, filter = 'all';
   var vs = null, vsId = null, cw = 0, ch = 0, spaceDown = false, handMode = false;
   var fieldUndoKey = null, pendingDelete = null, pendingMerge = null;
@@ -36,6 +38,18 @@
     if (raw) { try { var s = JSON.parse(raw); if (s && s.images) { state = s; if (!state.unlocked) state.unlocked = {}; } } catch (e) { /* ignore */ } }
     state.reviewer = state.reviewer || lsGet(REV_KEY) || '';
     $('reviewer').value = state.reviewer;
+  }
+  function loadExportMeta() {
+    var raw = lsGet(EXP_KEY);
+    if (!raw) return;
+    try { var j = JSON.parse(raw); lastExportAt = typeof j.at === 'string' ? j.at : ''; changes = Math.max(0, parseInt(j.changes, 10) || 0); } catch (e) { /* ignore */ }
+  }
+  function saveExportMeta() { lsSet(EXP_KEY, JSON.stringify({ at: lastExportAt, changes: changes })); }
+  // every edit counts once; the count (and so the banner and the leave-page warning) only returns to 0 when a CSV is exported
+  function bump() { changes++; dirtySinceExport = true; saveExportMeta(); renderBanner(); }
+  function renderBanner() {
+    var v = M.bannerView(M.guardSummary(state, IMAGES), { at: lastExportAt, changes: changes }, Date.now()), b = $('guard-banner');
+    b.textContent = v.text; b.className = v.level;
   }
   var toastTimer = null;
   function toast(msg, ms) {
@@ -131,7 +145,7 @@
         svg.appendChild(svgEl('rect', { x: nb.x, y: nb.y, width: nb.w, height: nb.h, fill: 'none', stroke: '#000', 'stroke-dasharray': '4,3', 'stroke-width': 2 }));
       }
     }
-    renderPanel(); renderProgress(); renderList();
+    renderPanel(); renderProgress(); renderList(); renderBanner();
   }
   function renderInfo() {
     var m = meta(), img = curImg();
@@ -181,7 +195,7 @@
   }
 
   // ---- actions (state transitions live in AnnMath; the UI only reports the result) ----
-  function touch() { dirtySinceExport = true; save(false); }
+  function touch() { bump(); save(false); }
   function result(r) { if (!r.ok) toast(r.msg, 2600); else touch(); render(); return r.ok; }
   function setStatus(st) {
     if (sel === null || locked()) return;
@@ -214,7 +228,7 @@
   function undoLast() {
     var id = M.undo(history, state);
     if (id === null) { toast('Nothing to undo'); return; }
-    dirtySinceExport = true; save(false); gotoId(id); toast('Undone');
+    bump(); save(false); gotoId(id); toast('Undone');
   }
   function fieldEdit(which) {
     if (sel === null || locked()) return;
@@ -329,6 +343,7 @@
   }
   document.addEventListener('keydown', function (e) {
     if ($('merge') && !$('merge').hidden) { if (e.key === 'Escape') closeMerge(); return; }
+    if (!$('guard').hidden) { if (e.key === 'Escape') closeGuard(); return; }
     if (e.key === 'Escape') { if (document.activeElement) document.activeElement.blur(); sel = null; pendingDelete = null; render(); return; }
     if (typing(e)) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) { undoLast(); e.preventDefault(); return; }
@@ -368,16 +383,46 @@
   function exportCsv() {
     save(false);
     if (!$('reviewer').value.trim()) { toast('Enter a reviewer name first'); $('reviewer').focus(); return; }
+    var g = M.guardSummary(state, IMAGES);
+    if (g.notFinished) { showGuard(); return; }   // never exports silently while images have no decision: the user chooses
+    doExport();
+  }
+  function doExport() {
     var text = exportText();
     var blob = new Blob([text], { type: 'text/csv' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = MODE === 'blind' ? 'face_annotations_blind.csv' : 'face_annotations.csv';
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    dirtySinceExport = false;
+    dirtySinceExport = false; changes = 0; lastExportAt = nowIso(); saveExportMeta(); renderBanner();
     var unreasoned = IMAGES.filter(function (m) { var i = state.images[m.id]; return i && i.decision === 'skip' && !i.skip_reason; }).length;
-    toast('Exported ' + a.download + (unreasoned ? ' (' + unreasoned + ' skipped image(s) have no skip reason)' : '') +
-      (DATA.policy_sha256 ? '' : ' (policy file was missing at build time)'), 3000);
+    var left = M.guardSummary(state, IMAGES).notFinished;
+    toast('Exported ' + a.download + (left ? ' (' + left + ' image(s) still not marked done or skipped)' : '') +
+      (unreasoned ? ' (' + unreasoned + ' skipped image(s) have no skip reason)' : '') +
+      (DATA.policy_sha256 ? '' : ' (policy file was missing at build time)'), 3500);
+  }
+  // ---- export guard dialog: counts, then the user decides (nothing is changed without a click) ----
+  function showGuard() {
+    var g = M.guardSummary(state, IMAGES), lines = [];
+    lines.push(g.notFinished + ' of ' + g.total + ' images are not marked done or skipped. The scorer only counts images marked done.');
+    if (g.withBoxes.length) lines.push('  ' + g.withBoxes.length + ' have boxes and nothing pending: can be marked done.');
+    if (g.noBoxes.length) lines.push('  ' + g.noBoxes.length + ' were opened but have no face boxes: choose "done, no faces" (the image really has no faces) or "skip: no-faces-visible" (you could not tell).');
+    if (g.unresolved.length) lines.push('  ' + g.unresolved.length + ' still have model boxes pending (accept / reject / unassessable them first).');
+    if (g.unvisited.length) lines.push('  ' + g.unvisited.length + ' were never opened.');
+    $('guard-title').textContent = 'Some images have no decision';
+    $('guard-body').textContent = lines.join('\n');
+    $('g-boxes').hidden = !g.withBoxes.length; $('g-boxes').textContent = 'Mark all images with boxes as done (' + g.withBoxes.length + ')';
+    $('g-nobox-done').hidden = !g.noBoxes.length; $('g-nobox-done').textContent = 'No-box images: done, no faces (' + g.noBoxes.length + ')';
+    $('g-nobox-skip').hidden = !g.noBoxes.length; $('g-nobox-skip').textContent = 'No-box images: skip, no-faces-visible (' + g.noBoxes.length + ')';
+    $('g-any').textContent = g.notFinished ? 'Export anyway' : 'Export';
+    $('guard').hidden = false;
+  }
+  function closeGuard() { $('guard').hidden = true; }
+  function guardChoice(kind) {
+    var r = M.applyGuardChoice(state, IMAGES, kind, nowIso(), $('reviewer').value.trim());
+    if (!r.ok) { toast(r.msg); return; }
+    if (r.changed) { history = M.newHistory(); bump(); save(false); render(); toast(r.changed + ' image(s) updated'); }
+    showGuard();   // stay open: the user may choose again, then export or cancel
   }
   var PAGE = { mode: MODE, box_set_hash: DATA.box_set_hash || '', blind_box_set_hash: DATA.blind_box_set_hash || '' };
   function importText(text) {
@@ -455,6 +500,11 @@
   $('f-del').onclick = deleteSel; $('f-reset').onclick = resetSel;
   $('b-save').onclick = function () { save(true); };
   $('b-export').onclick = exportCsv;
+  $('g-boxes').onclick = function () { guardChoice('boxes-done'); };
+  $('g-nobox-done').onclick = function () { guardChoice('nobox-done'); };
+  $('g-nobox-skip').onclick = function () { guardChoice('nobox-skip'); };
+  $('g-any').onclick = function () { closeGuard(); doExport(); };
+  $('g-cancel').onclick = closeGuard;
   $('b-import').onclick = function () { $('importfile').click(); };
   $('importfile').onchange = function (e) { if (e.target.files[0]) importCsv(e.target.files[0]); e.target.value = ''; };
   $('merge-apply').onclick = function () { applyMerge(false); };
@@ -479,7 +529,7 @@
   window.addEventListener('mouseup', onUp);
   window.addEventListener('resize', function () { if (meta()) render(); });
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function () { if (meta() && ($('stage').clientWidth !== cw || $('stage').clientHeight !== ch)) render(); }).observe($('stage'));
-  window.addEventListener('beforeunload', function (e) { if (!storageOK && dirtySinceExport) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (changes > 0 || (!storageOK && dirtySinceExport)) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---- mode banner + policy reminder ----
   document.title = MODE === 'blind' ? 'Face annotation: BLIND (no model boxes)' : 'Face annotation pilot (assisted)';
@@ -492,6 +542,7 @@
   M.SKIP_REASONS.forEach(function (r) { var o = document.createElement('option'); o.value = r; o.textContent = r; skipSel.appendChild(o); });
 
   load();
+  loadExportMeta();
   order = IMAGES.slice(); cur = 0;
   var first = IMAGES.findIndex(function (m) { return !M.isLocked(state, m) && !(state.images[m.id] && state.images[m.id].decision); });
   if (first > 0) cur = first;
@@ -502,6 +553,7 @@
   render();
   window.__annotate = { state: function () { return state; }, count: function () { return IMAGES.length; }, mode: MODE, key: KEY,
     view: function () { return { vs: vs, cw: cw, ch: ch, vp: meta() ? params() : null }; },
-    exportText: exportText, importText: importText, history: function () { return history; },
+    exportText: exportText, importText: importText, guard: function () { return M.guardSummary(state, IMAGES); },
+    changes: function () { return changes; }, bannerText: function () { return $('guard-banner').textContent; }, history: function () { return history; },
     current: function () { return meta() ? meta().id : null; } };
 })();

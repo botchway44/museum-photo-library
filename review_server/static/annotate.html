@@ -8,6 +8,7 @@
 <div id="banner" role="note">Private museum collection - do not share outside the team.</div>
 <div id="offline" class="hidden" role="alert">You are offline. Your work is kept on this page and will be saved automatically when the connection returns. Do not close this tab.</div>
 <div id="authwarn" class="hidden" role="alert">Your session has ended. Your unsaved work is kept; sign in again to save it.</div>
+<div id="savefail" class="hidden" role="alert"><span id="savefail-text"></span> <button id="b-retry" type="button" class="b">Retry</button></div>
 <div id="modebar" role="status"></div>
 <div id="policy"><span id="policy-text"></span> <a id="policy-link" href="/api/annotate/policy" target="_blank" rel="noopener">Full policy</a></div>
 <header class="annhead">
@@ -20,6 +21,7 @@
     <option value="unannotated">Unannotated only</option>
     <option value="done">Done</option>
     <option value="skip">Skipped</option>
+    <option value="started">Boxes, not marked done</option>
   </select>
   <select id="set-switch" aria-label="Image set" title="Image set" hidden></select>
   <strong id="progress"></strong>
@@ -54,6 +56,7 @@
     <div id="pass-area" hidden><button id="b-pass" type="button" class="b ghost"></button></div>
     <label for="skip-reason">Skip reason (used by Skip, k)</label>
     <select id="skip-reason"><option value="">(choose)</option></select>
+    <div id="started" hidden><div id="started-title" class="startedtitle"></div><ul id="started-list"></ul></div>
     <ul id="facelist"></ul>
     <div id="panel" hidden>
       <strong id="f-title"></strong>
