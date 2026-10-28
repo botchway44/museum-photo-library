@@ -101,3 +101,10 @@ Code: `cv_experiments/caption_pkg.py` (builder rules, crops), `scripts/build_cap
 **Write rate limit.** Per user (all state-changing requests of a signed-in session, not logins): `REVIEW_WRITE_LIMIT_PER_MIN` (240) per rolling minute, 4000 per hour, 48 MiB of declared body per hour; excess gets 429 `rate_limited` with `Retry-After`; refused requests are not counted; failed-CSRF and anonymous requests never consume it; reads are unlimited. The save queue of the pages already honours `Retry-After`. In memory, per process.
 
 **Other hardening of this pass.** JSON bodies reject `NaN`/`Infinity`/`-Infinity` (422, `parse_constant`); annotation coordinates are bounded (|v| <= 1e7, finite) by the request model BEFORE the store's arithmetic (a 400-digit integer used to raise `OverflowError` in `math.isfinite` and answer 500). `create_user_checked` and password reset hash BEFORE opening the write transaction and pass the display name to the password policy; a generated password that collides with the name is redrawn. The wheel carries `review_server/static`, `review_server/data/common_passwords.txt` and `cv_experiments/annotation_schema.json` + `js/*` (`[tool.setuptools.package-data]`; `tests/test_server_packaging.py` builds one and runs the server from it).
+
+
+## Additions 2026-10-28
+- `GET /api/tasks/{task}/queue`: order is `tasks.reviewer_order` (shared core, then own order, items others have not answered first). Item payloads never carry `pri` (optional package field) or `dbl`.
+- `GET /api/overview` gains `pace` ({default_sec, break_sec, min_samples, all, tasks}: median seconds between this person's consecutive answers, null until enough samples) and `prefs.why_hidden`.
+- `GET /api/me/prefs`; `PUT /api/me/prefs` accepts `intro_done` and/or `why_hidden` (list of task ids).
+- `GET /api/admin/team` gains `coverage` per task: total, zero, one, two_plus (skips do not count).

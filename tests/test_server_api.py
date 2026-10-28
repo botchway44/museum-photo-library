@@ -25,6 +25,7 @@ MATRIX = [
     ("DELETE", "/api/decisions/{task}/{item_id}", None, False),
     ("GET", "/api/progress", None, False),
     ("GET", "/api/overview", None, False),
+    ("GET", "/api/me/prefs", None, False),
     ("PUT", "/api/me/prefs", {"intro_done": True}, False),
     ("GET", "/api/admin/team", None, True),
     ("GET", "/api/comments", None, False),
@@ -125,39 +126,24 @@ class TestAuthzMatrix(ServerCase):
 
 
 class TestTasks(ServerCase):
-    def test_queue_matches_offline_order_and_is_deterministic(self):
+    def test_queue_is_the_reviewer_share_order_and_deterministic(self):
+        # reviewer shares (docs/REVIEW_WORKFLOW.md): shared core first, then this reviewer's own hash order. The offline page keeps the old
+        # order (cv_experiments/review_build.queue_order, parity in tests/test_review_js.py); the hosted app uses tasks.reviewer_order.
+        from review_server import tasks
         a = self.client_for("alice")
         ids = a.get("/api/tasks/pair/queue").json()["item_ids"]
         self.assertEqual(sorted(ids), sorted(p["id"] for p in self.data["pairs"]))
-        exp = [x["id"] for x in RB.queue_order([dict(id=p["id"], dbl=p["dbl"]) for p in self.data["pairs"]], "alice")]
-        self.assertEqual(ids, exp)
+        self.assertEqual(ids, tasks.reviewer_order([(p["id"], None) for p in self.data["pairs"]], "alice"))
         self.assertEqual(a.get("/api/tasks/pair/queue").json()["item_ids"], ids)
         b = self.client_for("bob")
         bids = b.get("/api/tasks/pair/queue").json()["item_ids"]
         self.assertNotEqual(ids, bids)
-        # doubly reviewed items appear in the same relative order for everybody
-        dbl = {p["id"] for p in self.data["pairs"] if p["dbl"]}
-        self.assertEqual([i for i in ids if i in dbl], [i for i in bids if i in dbl])
+        n_core = tasks.core_size(len(ids))
+        self.assertEqual(ids[:n_core], bids[:n_core])                     # the shared core is the same for everybody, in the same order
+        self.assertNotEqual(set(ids[n_core:n_core + 3]) | set(bids[n_core:n_core + 3]), set(ids[n_core:n_core + 3]))  # then they part
         # plan names accepted as aliases
         self.assertEqual(a.get("/api/tasks/same_person/queue").json()["item_ids"], ids)
         self.assertEqual(a.get("/api/tasks/bogus/queue").status_code, 404)
-
-    @unittest.skipIf(NODE is None, "node not installed")
-    def test_queue_parity_with_reviewlogic_js(self):
-        users = ["alice", "bob", "admin1"]
-        for u in users:
-            self.client_for(u)
-        script = ("const R=require(%s);const items=JSON.parse(process.argv[1]);const names=JSON.parse(process.argv[2]);"
-                  "const out={};names.forEach(n=>out[n]=R.orderQueue(items,n).map(x=>x.id));console.log(JSON.stringify(out));"
-                  % json.dumps(str(ROOT / "cv_experiments" / "js" / "reviewlogic.js")))
-        for task, key in (("pair", "pairs"), ("label", "labels"), ("dup", "dups"), ("alias", "aliases")):
-            items = [dict(id=x["id"], dbl=x["dbl"]) for x in self.data[key]]
-            r = subprocess.run([NODE, "-e", script, json.dumps(items), json.dumps(users)], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            js = json.loads(r.stdout)
-            for u in users:
-                c = self.client_for(u)
-                self.assertEqual(c.get("/api/tasks/%s/queue" % task).json()["item_ids"], js[u], (task, u))
 
     @unittest.skipIf(NODE is None, "node not installed")
     def test_decision_sets_match_reviewlogic_js(self):

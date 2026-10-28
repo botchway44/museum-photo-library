@@ -80,7 +80,11 @@ class TestWebAgainstFakeServer(unittest.TestCase):
             # every labelled control has a label
             c.click("#tab-label")
             c.wait("document.getElementById('corrected')")
-            self.assertTrue(c.ev("!!document.querySelector('label[for=corrected]') && !!document.querySelector('label[for=note]')"))
+            self.assertTrue(c.ev("!!document.querySelector('label[for=corrected]')"))
+            c.click("#btn-note")
+            c.wait("document.querySelector('.overlay #note')")
+            self.assertTrue(c.ev("!!document.querySelector('label[for=note]')"))
+            c.key("Escape")
             self.assertEqual([d for d in c.diag() if d.startswith("csp")], [])
         finally:
             c.send("Emulation.clearDeviceMetricsOverride")

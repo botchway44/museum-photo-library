@@ -46,9 +46,11 @@ test('taskProgress: answered = done + skipped, states', () => {
   assert.equal(p.answered, 4);
 });
 
-test('timeText and minutesLeft are rounded up and plain', () => {
-  assert.equal(A.minutesLeft('pair', 6), 1);
-  assert.equal(A.minutesLeft('pair', 7), 2);
+test('timeText and minutesLeft are rounded up and plain (default pace of 25 seconds until the person is timed)', () => {
+  assert.equal(A.DEFAULT_SEC, 25);
+  assert.equal(A.minutesLeft('pair', 2), 1);
+  assert.equal(A.minutesLeft('pair', 3), 2);
+  assert.equal(A.minutesLeft('pair', 500), 209);       // not the old "84 minutes": 500 x 25 s
   assert.equal(A.minutesLeft('nope', 7), 0);
   assert.equal(A.timeText(0), 'under a minute');
   assert.equal(A.timeText(1), 'about 1 minute');
@@ -80,7 +82,9 @@ test('cards: one per task, with hrefs that jump to the next unanswered item', ()
   assert.equal(pair.cta, 'Continue');
   assert.equal(pair.href, 'review.html?task=pair&item=P7');
   assert.equal(cs[1].cta, 'Start');
-  assert.equal(cs[1].minutes, 2);
+  assert.equal(cs[1].minutes, 3);                       // 6 items x 25 s
+  assert.equal(cs[1].paceMeasured, false);
+  assert.equal(cs[1].leftText, '6 left, about 3 minutes at a typical pace of 25 seconds each');
   // item ids are URL-encoded
   const o2 = ov(); o2.tasks.dup.next_item_id = 'a b&c';
   assert.equal(A.cards(o2)[2].href, 'review.html?task=dup&item=a%20b%26c');
@@ -267,4 +271,91 @@ test('ago: plain relative times', () => {
   assert.equal(A.ago('2026-10-28T11:15:00.000Z', now), '45 minutes ago');
   assert.equal(A.ago('2026-10-28T09:00:00.000Z', now), '3 hours ago');
   assert.equal(A.ago('2026-10-26T12:00:00.000Z', now), '2 days ago');
+});
+
+test('paceFor: own median on the task, else own median over all tasks, else the default; never a made-up number for face labelling', () => {
+  const pace = { default_sec: 25, all: { n: 9, median_sec: 27 }, tasks: { pair: { n: 8, median_sec: 20.5 }, dup: { n: 2, median_sec: null } } };
+  assert.deepEqual(A.paceFor('pair', pace), { sec: 20.5, measured: true, n: 8 });
+  assert.deepEqual(A.paceFor('dup', pace), { sec: 27, measured: true, n: 9 });          // too few on dup: the person's overall pace
+  assert.deepEqual(A.paceFor('label', { default_sec: 25, all: { n: 2, median_sec: null }, tasks: {} }), { sec: 25, measured: false, n: 0 });
+  assert.equal(A.paceFor('label', null).sec, 25);
+  assert.equal(A.paceFor('label', {}).measured, false);
+  assert.equal(A.paceFor('annotate', pace).measured, false, 'the overall review pace is not used for face labelling');
+  assert.equal(A.paceFor('annotate', pace).sec, 0);
+  assert.deepEqual(A.paceFor('annotate', { tasks: { annotate: { n: 5, median_sec: 140 } } }), { sec: 140, measured: true, n: 5 });
+  assert.equal(A.paceFor('pair', { tasks: { pair: { n: 9, median_sec: 'x' } } }).measured, false, 'garbage is ignored');
+});
+
+test('leftText: honest remaining count, labelled "at your pace" only when measured', () => {
+  const measured = { default_sec: 25, tasks: { pair: { n: 8, median_sec: 27 } } };
+  assert.equal(A.leftText('pair', 500, measured), '500 left, about 3.8 hours at your pace');   // 500 x 27 s = 225 min
+  assert.equal(A.leftText('pair', 11, measured), '11 left, about 5 minutes at your pace');
+  assert.equal(A.leftText('pair', 1, measured), '1 left, about 1 minute at your pace');
+  assert.equal(A.leftText('pair', 0, measured), '');
+  assert.equal(A.leftText('pair', 4, null), '4 left, about 2 minutes at a typical pace of 25 seconds each');
+  assert.equal(A.leftText('annotate', 3, {}), '3 images left');
+  assert.equal(A.leftText('annotate', 1, {}), '1 image left');
+  assert.equal(A.leftText('annotate', 10, { tasks: { annotate: { n: 5, median_sec: 150 } } }), '10 left, about 25 minutes at your pace');
+});
+
+test('cards use the person\'s own pace and carry the why line', () => {
+  const o = ov({ pace: { default_sec: 25, all: { n: 9, median_sec: 30 }, tasks: { pair: { n: 9, median_sec: 30 } } } });
+  const cs = A.cards(o);
+  assert.equal(cs[0].minutes, 5);                       // 10 x 30 s
+  assert.equal(cs[0].paceMeasured, true);
+  assert.equal(cs[0].leftText, '10 left, about 5 minutes at your pace');
+  assert.equal(cs[1].paceMeasured, true, 'the overall pace stands in for a task with too few timed answers');
+  assert.equal(A.pickContinue(o).detail, 'Same person? – 10 left, about 5 minutes at your pace');
+  cs.forEach(c => { assert.ok(c.why && c.why.length > 20, c.id); });
+});
+
+test('why lines: every task has one, in plain words, none hints at deliberately weak suggestions', () => {
+  const all = A.TASK_INFO.concat([A.ANNOTATE_INFO, A.BROWSE_INFO]);
+  assert.deepEqual(all.map(t => t.id), ['pair', 'label', 'dup', 'alias', 'annotate', 'browse']);
+  assert.equal(A.info('pair').why, 'The computer thinks these two faces may be the same person. Your answer tells us whether it is right.');
+  all.forEach(t => {
+    assert.ok(/\.$/.test(t.why) && t.why.length < 170, t.id + ': one short sentence or two');
+    assert.ok(!/blind|control|weak|decoy|embedding|cosine|algorithm|model|threshold|ground truth|dataset/i.test(t.why), t.id + ': ' + t.why);
+    assert.equal(t.sec, undefined, 'no unmeasured per-task time guess is kept');
+  });
+});
+
+test('whyHidden / whyHide / whyShow: a plain list of closed tasks, only known tasks, never mutated', () => {
+  const base = ['dup'];
+  assert.equal(A.whyHidden([], 'pair'), false);
+  assert.equal(A.whyHidden(undefined, 'pair'), false);
+  const a = A.whyHide(base, 'pair');
+  assert.deepEqual(a, ['pair', 'dup']);          // in task order
+  assert.deepEqual(base, ['dup']);
+  assert.equal(A.whyHidden(a, 'pair'), true);
+  assert.equal(A.whyHidden(a, 'label'), false);
+  assert.deepEqual(A.whyHide(a, 'pair'), ['pair', 'dup'], 'closing twice is the same');
+  assert.deepEqual(A.whyHide(['pair'], 'nonsense'), ['pair']);
+  assert.deepEqual(A.whyHide('x', 'annotate'), ['annotate']);
+  assert.deepEqual(A.whyShow(a, 'pair'), ['dup']);
+  assert.deepEqual(A.whyShow(null, 'pair'), []);
+});
+
+test('fitInside and bestGrid: largest pictures that fit, scroll only when they would get too small', () => {
+  assert.deepEqual(A.fitInside(400, 300, 1), { w: 300, h: 300 });
+  assert.deepEqual(A.fitInside(400, 300, 2), { w: 400, h: 200 });
+  assert.deepEqual(A.fitInside(100, 300, 0.5), { w: 100, h: 200 });
+  assert.deepEqual(A.fitInside(0, 300, 1), { w: 0, h: 0 });
+  assert.deepEqual(A.fitInside(400, 300, 0), { w: 300, h: 300 });
+  const g1 = A.bestGrid(1, 400, 300, 1, 8, 90);
+  assert.deepEqual([g1.cols, g1.rows, g1.w, g1.scroll], [1, 1, 300, false]);
+  const g2 = A.bestGrid(2, 600, 300, 1, 10, 90);
+  assert.deepEqual([g2.cols, g2.rows, g2.w], [2, 1, 295]);
+  const g4 = A.bestGrid(4, 300, 300, 1, 10, 90);
+  assert.deepEqual([g4.cols, g4.rows, g4.w], [2, 2, 145]);
+  const g20 = A.bestGrid(20, 300, 200, 1, 8, 90);
+  assert.equal(g20.scroll, true);
+  assert.equal(g20.w, 90);
+  assert.equal(g20.cols, 3);
+  assert.deepEqual(A.bestGrid(0, 300, 300, 1, 8, 90), { cols: 0, rows: 0, w: 0, h: 0, scroll: false });
+  // the pictures always fit in the box when no scrolling is needed
+  for (const n of [1, 2, 3, 5, 6, 9]) for (const [W, H] of [[500, 200], [200, 500], [640, 400]]) {
+    const g = A.bestGrid(n, W, H, 1.33, 8, 40);
+    if (!g.scroll) { assert.ok(g.cols * g.w + (g.cols - 1) * 8 <= W && g.rows * g.h + (g.rows - 1) * 8 <= H, [n, W, H, JSON.stringify(g)].join(' ')); }
+  }
 });

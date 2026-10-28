@@ -35,7 +35,9 @@ class TestOverview(ServerCase):
         self.assertEqual(j["package_id"], self.data["package_id"])
         self.assertIsNone(j["last_task"])
         self.assertIsNone(j["annotate"])
-        self.assertEqual(j["prefs"], {"intro_done": False})
+        self.assertEqual(j["prefs"], {"intro_done": False, "why_hidden": []})
+        self.assertEqual(j["pace"]["default_sec"], 25)
+        self.assertIsNone(j["pace"]["all"]["median_sec"])
         for t in tasks.TASKS:
             p = j["tasks"][t]
             self.assertEqual((p["done"], p["skipped"], p["answered"]), (0, 0, 0))
@@ -92,7 +94,7 @@ class TestOverview(ServerCase):
     def test_prefs_roundtrip_and_isolation(self):
         self.assertEqual(self.alice.put("/api/me/prefs", json={"intro_done": True}).status_code, 403)  # CSRF
         r = self.alice.put("/api/me/prefs", json={"intro_done": True}, headers=self.alice.h)
-        self.assertEqual(r.json(), {"prefs": {"intro_done": True}})
+        self.assertEqual(r.json(), {"prefs": {"intro_done": True, "why_hidden": []}})
         self.assertTrue(self.alice.get("/api/overview").json()["prefs"]["intro_done"])
         self.assertFalse(self.bob.get("/api/overview").json()["prefs"]["intro_done"])
         self.assertFalse(self.alice.put("/api/me/prefs", json={"intro_done": False}, headers=self.alice.h).json()["prefs"]["intro_done"])

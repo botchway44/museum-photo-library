@@ -32,6 +32,18 @@
     });
   }
 
+  function renderCoverage() {
+    var box = $('#coverage'); C.clear(box);
+    var cov = data.coverage || {}, rows = [];
+    L.TASK_INFO.forEach(function (t) {
+      var c = cov[t.id] || { total: 0, zero: 0, one: 0, two_plus: 0 };
+      var tr = el('tr', { 'data-task': t.id });
+      tr.append(td(t.title), td(String(c.total), 'num'), td(String(c.zero), 'num cov0'), td(String(c.one), 'num cov1'), td(String(c.two_plus), 'num cov2'), td(c.total ? L.percent(c.two_plus, c.total) + '%' : 'n/a', 'num'));
+      rows.push(tr);
+    });
+    box.append(table(['Task', ['Items', 'num'], ['No answers', 'num'], ['One person', 'num'], ['Two or more people', 'num'], ['Share with two or more', 'num']], rows, 'coverage-table'));
+  }
+
   function progressCell(p, kind) {
     var c = td('', 'num');
     var pr = L.taskProgress(p);
@@ -122,7 +134,7 @@
       return api.admin.team().then(function (d) {
         data = d;
         $('#team-content').classList.remove('hidden');
-        renderOverview(); renderProgress(); renderAgreement(); renderControls(); wire();
+        renderOverview(); renderCoverage(); renderProgress(); renderAgreement(); renderControls(); wire();
       });
     }).catch(function (e) { if (e && e.status !== 401) C.setMsg('Could not load the team page: ' + e.message, true); });
     window.__team = { data: function () { return data; } };

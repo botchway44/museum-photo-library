@@ -4,6 +4,24 @@ Purpose: turn the provisional data we have now (names read from file names, face
 
 All commands run from the project root with `.venv/bin/python`.
 
+## 0. Ask for little first: the small first package and reviewer shares
+
+500 pairs is far too much to ask of a museum volunteer (about 3.5 hours at 25 s each). Build a small package for the first ask:
+
+```
+.venv/bin/python scripts/build_review_package.py --small-first-ask --date 20261028
+```
+
+Preset (explicit limits override it): `--pairs-limit 50 --pair-strategy informative --labels-limit 30 --dups-limit 20 --aliases-limit 12 --groups-limit 10`. Choose your own sizes with those options: pairs 30-60 for a 15-25 minute ask, name check 20-40, same photograph 10-30, same name up to the whole pool (36), groups images 5-15 (face labelling takes minutes per image, not seconds; the 80-image pilot is never reduced). A limited build writes to NEW names (`var/outputs/review_package_small_<date>/`, `museum-review-small-<date>.zip`, `review_package_small_<date>.config.json`) and refuses to overwrite any of them; without limits nothing changes.
+
+Selection rule for pairs (`--pair-strategy informative`, default when a limit is given; `random` = seeded sample): never a pair touching the blind subset or two faces of the same photograph; at most 2 pairs per photograph; 10 clear positives (real suggestions scoring >= cutoff 0.277 + margin 0.10) and 10 clear negatives (the deliberately unrelated low-score pairs) as anchors, seeded, so the answer key is calibrated; the other 30 are real suggestions whose model similarity is nearest the cutoff (0.277, chosen on validation people only, docs/results/poc_linking_report.md; it has only ~33 held-out same-person pairs behind it), nearest first. The list is ordered most informative first with the anchors spread evenly (field `pri`, never shown to reviewers), so the shared core of 20 holds both kinds. Other tasks: name check takes the clearest items first (one name, one detected face, name not marked uncertain), same photograph takes a round-robin mix of candidate kinds, same name prefers spellings with photographs on both sides, groups takes a seeded subset. Everything is deterministic given the seed, and the rule and counts are in the config (`summary.selection`).
+
+Built 2026-10-28 (seed 0, package fc08378f0684, zip 73.3 MB, not imported anywhere): pairs 50 (30 near the cutoff with scores 0.270-0.284, 10 clear positives >= 0.415, 10 clear negatives <= 0.092; 8 anchors fall in the first 20), name check 30 of 365, same photograph 20 of 326, same name 12 of 36, face labelling 80 pilot + 10 groups images. At 25 s per item, one reviewer doing everything: pairs 20.8 min, name check 12.5, same photograph 8.3, same name 5.0 (46.7 minutes, plus face labelling). The shared core alone (20 pairs, 15 names, 10 photographs, 6 spellings) is about 13 minutes.
+
+### Reviewer shares (hosted app)
+
+With two or more reviewers each person gets their own order of the pool (`review_server/tasks.reviewer_order`): first a shared core, the same items in the same order for everybody (20 items, at most half of a small pool; the lowest `pri` when the package has one, else lowest hash), then everything else in an order that depends on the reviewer (hash of user and item), with items that nobody else has answered yet before those somebody has (a skip does not count as an answer). So stopping anywhere still leaves at least the core answered by everybody (needed for agreement), and later reviewers are sent to uncovered items. A person's own answers never reorder their own queue; other people's answers can, between page loads. The Team page shows coverage per task (items with 0, 1, 2 or more answers). The old doubly-reviewed order (`dbl`) is still used by the offline page only.
+
 ## 1. Build the package
 
 ```
@@ -27,7 +45,7 @@ Name leads: the label task now also covers photos in albums whose file names giv
 
 ### What is in each task (current build) and reviewer workload
 
-Minutes assume one reviewer does every item at about 4 s each. Reviewers need not finish: the queue order is shuffled per reviewer, so stopping early is fine.
+Minutes below are the old planning figure of 4 s per item, which was wrong: one person was timed at about 27 s per answer on 'Same person?' (11 answers in 5 minutes), so multiply by about 6 (25 s per item is the planning figure now; the app measures each reviewer's own pace). Reviewers need not finish: see 'Reviewer shares' below.
 
 | tab | items | doubly reviewed (shown to all) | minutes at 4 s |
 |---|---|---|---|

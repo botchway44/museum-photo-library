@@ -49,7 +49,7 @@ function makeData() {
 function start(port, opts) {
   opts = opts || {};
   const D = makeData(), IMG = {}; D.images.forEach(i => IMG[i.id] = i);
-  const users = [], sessions = {}, decisions = {}, comments = {}, failures = [], attempts = {}, prefs = {};
+  const users = [], sessions = {}, decisions = {}, comments = {}, failures = [], attempts = {}, prefs = {}, whyHidden = {};
   let seq = 0, hasPackage = true, log = [];
   function addUser(username, display, role, pw, must) { const u = { id: ++seq, username, display_name: display, role, password: pw, must_change: !!must, disabled: false, created_at: new Date().toISOString(), last_login_at: null }; users.push(u); return u; }
   function seed() {
@@ -59,7 +59,7 @@ function start(port, opts) {
     addUser('rev2', 'Reviewer Two', 'reviewer', 'Second-pass-12345', false);
     addUser(HOSTILE, '<script>window.__xss=2</script>', 'reviewer', 'Hostile-pass-12345', false);
     Object.keys(decisions).forEach(k => delete decisions[k]); Object.keys(comments).forEach(k => delete comments[k]); failures.length = 0; log = []; hasPackage = true;
-    Object.keys(prefs).forEach(k => delete prefs[k]); Object.keys(sessions).forEach(k => delete sessions[k]); Object.keys(attempts).forEach(k => delete attempts[k]);
+    Object.keys(prefs).forEach(k => delete prefs[k]); Object.keys(whyHidden).forEach(k => delete whyHidden[k]); Object.keys(sessions).forEach(k => delete sessions[k]); Object.keys(attempts).forEach(k => delete attempts[k]);
   }
   seed();
 
@@ -144,9 +144,15 @@ function start(port, opts) {
           Object.values(d).forEach(x => { if (x.updated_at > lastAt) { lastAt = x.updated_at; last = k; } });
           t[k] = { total, done: Object.keys(d).length - skipped, skipped, answered: Object.keys(d).length, remaining: total - Object.keys(d).length, next_item_id: ordered(k, user).find(id => !d[id]) || null };
         });
-        return send(res, 200, { package_id: 'PKG1', contact: '', prefs: { intro_done: !!prefs[user.id] }, last_task: last, last_active_at: lastAt || null, tasks: t, comments: 0, flags: 0, annotate: null });
+        return send(res, 200, { package_id: 'PKG1', contact: '', prefs: { intro_done: !!prefs[user.id], why_hidden: whyHidden[user.id] || [] }, pace: { default_sec: 25, break_sec: 180, min_samples: 4, all: { n: 0, median_sec: null }, tasks: {} }, last_task: last, last_active_at: lastAt || null, tasks: t, comments: 0, flags: 0, annotate: null });
       }
-      if (p === '/api/me/prefs' && m === 'PUT') { const j = JSON.parse((await body(req)).toString() || '{}'); prefs[user.id] = !!j.intro_done; return send(res, 200, { prefs: { intro_done: !!prefs[user.id] } }); }
+      if (p === '/api/me/prefs' && m === 'GET') return send(res, 200, { prefs: { intro_done: !!prefs[user.id], why_hidden: whyHidden[user.id] || [] } });
+      if (p === '/api/me/prefs' && m === 'PUT') {
+        const j = JSON.parse((await body(req)).toString() || '{}');
+        if (j.intro_done !== undefined) prefs[user.id] = !!j.intro_done;
+        if (Array.isArray(j.why_hidden)) whyHidden[user.id] = j.why_hidden.slice(0, 6);
+        return send(res, 200, { prefs: { intro_done: !!prefs[user.id], why_hidden: whyHidden[user.id] || [] } });
+      }
       let mm;
       if ((mm = p.match(/^\/api\/tasks\/([a-z]+)\/queue$/))) {
         if (!D.items[mm[1]]) return err(res, 404, 'not_found', 'No such task.');

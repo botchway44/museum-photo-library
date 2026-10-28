@@ -9,7 +9,7 @@
   var S = RL.newState(), SQ = null, me = null, params = { max_hops: 3, min_score: 0.3, weak_below: 0.3 };
   var TABS = WC.TASKS.concat([{ id: 'browse', title: 'Browse and comment' }]);
   var queues = {}, qItems = {}, cache = {}, detailsCache = {}, cur = { pair: 0, label: 0, dup: 0, alias: 0 };
-  var tab = 'pair', showPhotos = false, detailsOn = false, selFace = '', browseId = null, browseQuery = '', browseList = [], browseTotal = 0;
+  var tab = 'pair', showPhotos = false, detailsOn = false, drafts = {}, commentDrafts = {}, selFace = '', browseId = null, browseQuery = '', browseList = [], browseTotal = 0;
   var imgCache = {}, imgFail = {}, comments = {}, commentsLoaded = false, renderToken = 0, ready = false, loadError = '';
   var tickTimer = null;
   var SESSION_KEY = 'museum-review-session-v1';
@@ -65,11 +65,12 @@
   function requireReady() { if (!ready) { setMsg('Still loading, please wait a moment.', true); return false; } return true; }
   function decide(task, itemId, decision, fields) {
     if (!requireReady()) return false;
-    var f = fields || {}, noteEl = $('#note');
-    var rec = { task: task, item_id: itemId, decision: decision, note: noteEl ? noteEl.value : '', face_id: f.face_id, corrected_name: f.corrected_name };
+    var f = fields || {}, k0 = dkey(task, itemId), old = S.decisions[k0];
+    var rec = { task: task, item_id: itemId, decision: decision, note: drafts[k0] !== undefined ? drafts[k0] : (old ? old.note : ''), face_id: f.face_id, corrected_name: f.corrected_name };
     var r, before = RL.progress(S, task, itemsOf(task)).done;
     try { r = RL.setDecision(S, rec, null, ''); } catch (e) { setMsg(String(e.message), true); return false; }
     saveRecord(r);
+    delete drafts[dkey(task, itemId)];
     sess = L.sessionAdd(sess, task, decision); saveSession();
     var after = RL.progress(S, task, itemsOf(task)).done, mark = L.milestone(before, after, itemsOf(task).length);
     awaitingSaved = true;
@@ -125,12 +126,50 @@
   }
   function resetItemUi() { detailsOn = false; selFace = ''; setMsg(''); }
 
+  // ---------------------------------------------------------------- fitting: everything for one question must fit on one screen (no page scrolling)
+  // Pictures are sized from the room that is left (their box, a flex item) and the picture's own shape (applogic.fitInside / bestGrid), and
+  // sized again whenever the window or the layout changes. The size is set from script (allowed by the strict style policy).
+  var fits = [];
+  function fitAdd(box, target, aspect) { fits.push({ box: box, target: target, aspect: aspect || 1 }); }
+  function gridAdd(box, cells) { fits.push({ box: box, grid: cells }); }
+  function layoutFits() {
+    fits.forEach(function (f) {
+      if (!f.box.isConnected) return;
+      var W = f.box.clientWidth, H = f.box.clientHeight, d;
+      if (f.grid) {
+        var g = L.bestGrid(f.grid.length, W - 2, H - 2, 4 / 3, 8, 96);
+        f.box.classList.toggle('scrolls', g.scroll);
+        f.grid.forEach(function (c) {
+          c.cell.style.width = g.w + 'px'; c.cell.style.height = g.h + 'px';
+          d = L.fitInside(g.w, g.h, c.aspect); c.target.style.width = d.w + 'px'; c.target.style.height = d.h + 'px';
+        });
+      } else {
+        d = L.fitInside(W, H, f.aspect); f.target.style.width = d.w + 'px'; f.target.style.height = d.h + 'px';
+      }
+    });
+  }
+  function cell(target, aspect, caption, tag) {
+    var c = el(tag || 'div', { class: 'cell' }), pb = el('div', { class: 'pbox' });
+    pb.append(target);
+    fitAdd(pb, target, aspect);
+    c.append(pb);
+    if (caption) c.append(caption);
+    return c;
+  }
+  function capLine(text, album, size) {
+    var d = el('div', { class: 'capline' });
+    if (text) d.append(el('span', { class: 'capname' }, text));
+    if (album) d.append(el('span', { class: 'tag album' }, 'Album folder: ' + album));
+    if (size) d.append(el('span', { class: 'tag' }, size));
+    return d;
+  }
+  function question(root, text) { root.append(el('p', { class: 'qline' }, text)); }
+
   // ---------------------------------------------------------------- shared widgets
+  function photoAspect(imageId) { var im = imgCache[imageId]; return im && im.w && im.h ? im.w / im.h : 4 / 3; }
   function photo(item, imageId, hlFaces, opts) {
     opts = opts || {};
     var im = meta(item, imageId), w = el('div', { class: 'wrap' });
-    // explicit width so percent-based boxes sit on the picture itself (same approach as the offline page)
-    if (im && im.w && im.h) { w.style.width = 'min(100%,' + (opts.maxw || 760) + 'px,calc(58vh * ' + (im.w / im.h).toFixed(4) + '))'; w.style.aspectRatio = im.w + ' / ' + im.h; }
     var inner = el('div', { class: 'zoominner' });
     var img = el('img', { src: WC.mediaUrl('thumb', imageId), alt: 'photograph' });
     img.addEventListener('error', function () { img.alt = '(photo not available)'; });
@@ -154,8 +193,13 @@
     });
     return w;
   }
+  // a photo in its own box, ready to be a flex item of a stage
+  function photoCell(item, imageId, hlFaces, opts, caption) {
+    var w = photo(item, imageId, hlFaces, opts);
+    return cell(w, photoAspect(imageId), caption);
+  }
   function decisionRow(task, item, defs, getFields) {
-    var row = el('div', { class: 'row', role: 'group', 'aria-label': 'Your answer' }), rec = S.decisions[dkey(task, item.id)];
+    var row = el('div', { class: 'row answers', role: 'group', 'aria-label': 'Your answer', 'data-n': String(defs.length) }), rec = S.decisions[dkey(task, item.id)];
     defs.forEach(function (d) {
       var sel = rec && rec.decision === d.decision;
       var b = btn(d.label, 'btn-' + d.decision, d.cls + (sel ? ' sel' : ''), function () {
@@ -167,33 +211,37 @@
     });
     return row;
   }
+  // the note lives in a popup; the text is kept in `drafts` so closing it by accident loses nothing, and it is sent with the answer
   function noteBox(task, item) {
-    var rec = S.decisions[dkey(task, item.id)];
+    var k = dkey(task, item.id), rec = S.decisions[k];
     var lab = el('label', { class: 'lbl', for: 'note' }, 'Note (optional, e.g. why you are unsure)');
-    var t = el('textarea', { id: 'note', rows: 2 });
-    t.value = rec ? rec.note : '';
-    t.addEventListener('change', function () {
-      var r = S.decisions[dkey(task, item.id)];
-      if (!r) return;      // a note with no answer yet is sent together with the answer
-      var nr = RL.setDecision(S, { task: task, item_id: item.id, decision: r.decision, note: t.value, face_id: r.face_id, corrected_name: r.corrected_name }, null, '');
-      saveRecord(nr); renderTabs();
-    });
-    t.addEventListener('keydown', function (e) { if (e.key === 'Escape') e.target.blur(); });
+    var t = el('textarea', { id: 'note', rows: 5 });
+    t.value = drafts[k] !== undefined ? drafts[k] : (rec ? rec.note : '');
+    t.addEventListener('input', function () { drafts[k] = t.value; });
     var wrap = el('div', { class: 'notewrap' });
     wrap.append(lab, t);
     return wrap;
   }
-  function currentTag(task, item) {
-    var rec = S.decisions[dkey(task, item.id)];
-    return el('div', { class: 'cur' }, rec ? 'Your answer so far: ' + rec.decision.replace(/_/g, ' ') : 'Not answered yet');
-  }
-  function navRow(task) {
-    var q = ids(task), row = el('div', { class: 'nav' });
-    row.append(btn('< Back', 'btn-prev', 'ghost', function () { goTo(task, -1); }, '←'));
-    row.append(el('span', { class: 'pos', id: 'pos' }, 'Item ' + (Math.min(cur[task], q.length - 1) + 1) + ' of ' + q.length));
-    row.append(btn('Next >', 'btn-next', 'ghost', function () { goTo(task, 1); }, '→'));
-    row.append(btn('Undo last answer', 'btn-undo', 'ghost', doUndo, 'Z'));
-    return row;
+  function noteHasText(task, item) { var k = dkey(task, item.id), rec = S.decisions[k]; return !!(drafts[k] !== undefined ? drafts[k] : (rec ? rec.note : '')); }
+  function openNote() {
+    var task = tab, id = curId(task), it = id && cache[dkey(task, id)];
+    if (!it || !window.AppNav || document.querySelector('.overlay')) return;
+    var k = dkey(task, id);
+    window.AppNav.openDialog('note-title', function (box) {
+      box.append(el('h2', { id: 'note-title' }, 'Your note on this item'), noteBox(task, it));
+      box.append(el('p', { class: 'help' }, 'Your note is kept if you close this by accident. It is saved with your answer.'));
+      var row = el('div', { class: 'row' });
+      row.append(btn('Done', 'btn-note-done', 'primary', function () { window.AppNav.closeDialog(); }));
+      box.append(row);
+    }, function () {
+      var r = S.decisions[k];
+      if (r && drafts[k] !== undefined && drafts[k] !== r.note) {   // already answered: the note is saved now
+        saveRecord(RL.setDecision(S, { task: task, item_id: id, decision: r.decision, note: drafts[k], face_id: r.face_id, corrected_name: r.corrected_name }, null, ''));
+        renderTabs();
+      }
+      if (ready && tab === task) renderTab();
+    });
+    var n = $('#note'); if (n) n.focus();
   }
   function goTo(task, delta) {
     var q = ids(task); if (!q.length) return;
@@ -204,9 +252,15 @@
   function detailLines(d) {
     return Object.keys(d || {}).map(function (k) { return (DETAIL_LABELS[k] || k) + ': ' + (typeof d[k] === 'number' && k === 'score' ? d[k].toFixed(3) : String(d[k])); });
   }
-  function details(task, item) {
-    var row = el('div', { class: 'row small' });
-    row.append(btn(detailsOn ? 'Hide details' : 'Details (not needed)', 'btn-details', 'ghost', function () {
+  function detailsPanel(task, item) {
+    var d = el('div', { class: 'details', id: 'details-panel' });
+    d.append(el('div', 0, 'Details were opened for this item; your answer to it will be set aside in the analysis.'));
+    var dd = detailsCache[dkey(task, item.id)];
+    if (dd) detailLines(dd).forEach(function (l) { d.append(el('div', 0, l)); }); else d.append(el('div', { class: 'loading' }, 'Loading details...'));
+    return d;
+  }
+  function detailsButton(task, item) {
+    var b = tbtn(detailsOn ? 'Hide details' : 'Details', 'btn-details', function () {
       detailsOn = !detailsOn;
       if (detailsOn) {
         RL.markDetails(S, task, item.id);
@@ -216,115 +270,146 @@
         if (!detailsCache[k]) api.item(task, item.id, true).then(function (j) { var d = {}; Object.keys(DETAIL_LABELS).forEach(function (f) { if (j[f] !== undefined) d[f] = j[f]; }); detailsCache[k] = d; renderTab(); }, function (e) { setMsg('Could not load the details: ' + e.message, true); });
       }
       renderTab();
-    }, 'I'));
-    if (detailsOn) {
-      var d = el('div', { class: 'details' });
-      d.append(el('div', 0, 'Details were opened for this item; your answer to it will be set aside in the analysis.'));
-      var dd = detailsCache[dkey(task, item.id)];
-      if (dd) detailLines(dd).forEach(function (l) { d.append(el('div', 0, l)); }); else d.append(el('div', { class: 'loading' }, 'Loading details...'));
-      row.append(d);
-    }
-    return row;
+    }, 'I; not needed');
+    b.setAttribute('aria-expanded', detailsOn ? 'true' : 'false');
+    return b;
+  }
+  // ONE control bar at the bottom of every task page (same component everywhere):
+  //   row 1: the answer buttons, one centred group, equal size;  row 2: [Back][Next][Undo] | progress | extras and [?]
+  function toolbar(left, mid, right) {
+    var t = el('div', { class: 'toolbar' }), l = el('div', { class: 'tbl' }), m = el('div', { class: 'tbm' }), r = el('div', { class: 'tbr' });
+    left.forEach(function (x) { l.append(x); }); mid.forEach(function (x) { m.append(x); }); right.forEach(function (x) { r.append(x); });
+    t.append(l, m, r);
+    return t;
+  }
+  function tbtn(label, id, fn, title) {
+    var b = el('button', { id: id, type: 'button', class: 'b ghost tb' }, label);
+    if (title) { b.setAttribute('title', title); b.setAttribute('aria-label', label + ' (' + title + ')'); }
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function keysButton() { return tbtn('?', 'btn-keys', function () { if (window.AppNav) window.AppNav.openShortcuts(); }, 'Keyboard shortcuts'); }
+  function sessionSpan() { return el('span', { class: 'sessionline', id: 'sessionline', 'aria-live': 'off' }, sess.n ? L.sessionText(sess, Date.now()) : ''); }
+  function progressBar(pct) {
+    var b = el('span', { class: 'tbar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Answered in this task' }), i = el('i');
+    i.style.width = pct + '%'; b.append(i);
+    return b;
+  }
+  function ctlHint() { return el('p', { class: 'ctlhint' }, 'Not sure? Press Not sure or Skip: there are no wrong answers.'); }
+  function taskBottom(root, task, item, defs, getFields, extras) {
+    var q = ids(task), rec = S.decisions[dkey(task, item.id)], pr = RL.progress(S, task, itemsOf(task));
+    var ctl = el('div', { class: 'ctl' });
+    ctl.append(decisionRow(task, item, defs, getFields));
+    if (detailsOn) { var dr = el('div', { class: 'drawers' }); dr.append(detailsPanel(task, item)); ctl.append(dr); }
+    var pos = el('span', { class: 'pos', id: 'pos' }, 'Item ' + (Math.min(cur[task], q.length - 1) + 1) + ' of ' + q.length + ' \u00b7 ' + (rec ? 'your answer: ' + rec.decision.replace(/_/g, ' ') : 'not answered yet'));
+    var right = (extras || []).slice();
+    if (task === 'pair' || task === 'dup') right.push(detailsButton(task, item));
+    right.push(tbtn(noteHasText(task, item) ? 'Note' : 'Add a note', 'btn-note', openNote, 'N'), keysButton());
+    ctl.append(toolbar([tbtn('Back', 'btn-prev', function () { goTo(task, -1); }, 'left arrow'), tbtn('Next', 'btn-next', function () { goTo(task, 1); }, 'right arrow'), tbtn('Undo', 'btn-undo', doUndo, 'Z')],
+                       [pos, progressBar(L.percent(pr.done, pr.total)), sessionSpan()], right), ctlHint());
+    root.append(ctl);
   }
 
   // ---------------------------------------------------------------- task renderers (item already loaded)
   function renderPair(root, it) {
-    root.append(el('p', { class: 'help' }, 'Do these two faces show the SAME person? Judge only from the faces (and the photos if you open them). They may be of different ages, in different clothes or photo styles. If you cannot tell, say so: that is a useful answer.'));
-    var pr = el('div', { class: 'pairrow' });
-    [it.fa, it.fb].forEach(function (f, k) {
-      var fig = el('figure'), zf = el('div', { class: 'zoomfig' }), zin = el('div', { class: 'zoominner' });
-      zin.append(el('img', { src: WC.mediaUrl('crop', f), alt: 'Face ' + (k + 1) }));
-      zf.append(zin);
-      if (window.Viewer) window.Viewer.attach(zf, zin, { label: 'face ' + (k + 1) });
-      fig.append(zf, el('figcaption', 0, k === 0 ? 'Face 1' : 'Face 2'));
-      var alb = k === 0 ? it.aa : it.ab;
-      if (alb) fig.append(el('div', { class: 'tag album' }, 'Album folder: ' + alb));
-      pr.append(fig);
-    });
-    root.append(pr);
-    root.append(decisionRow('pair', it, [
+    question(root, showPhotos ? 'Do these two photographs show the SAME person (the boxed face)? Judge from the faces. If you cannot tell, say so: that is a useful answer.'
+                              : 'Do these two faces show the SAME person? They may be of different ages, in different clothes or photo styles. If you cannot tell, say so: that is a useful answer.');
+    var st = el('div', { class: showPhotos ? 'stage photos' : 'stage pairrow' });
+    if (!showPhotos) {
+      [it.fa, it.fb].forEach(function (f, k) {
+        var zf = el('div', { class: 'zoomfig' }), zin = el('div', { class: 'zoominner' });
+        zin.append(el('img', { src: WC.mediaUrl('crop', f), alt: 'Face ' + (k + 1) }));
+        zf.append(zin);
+        if (window.Viewer) window.Viewer.attach(zf, zin, { label: 'face ' + (k + 1) });
+        var cap = el('figcaption', { class: 'capline' });
+        cap.append(el('span', { class: 'capname' }, 'Face ' + (k + 1)));
+        var alb = k === 0 ? it.aa : it.ab;
+        if (alb) cap.append(el('span', { class: 'tag album' }, 'Album folder: ' + alb));
+        st.append(cell(zf, 1, cap, 'figure'));
+      });
+    } else {
+      [[it.ia, it.fa, it.aa], [it.ib, it.fb, it.ab]].forEach(function (p, k) { st.append(photoCell(it, p[0], [p[1]], null, capLine('Photograph ' + (k + 1), p[2]))); });
+    }
+    root.append(st);
+    taskBottom(root, 'pair', it, [
       { decision: 'same', label: 'Same person ', cls: 'good', key: 'S' },
       { decision: 'different', label: 'Different people ', cls: 'bad', key: 'D' },
       { decision: 'cant_tell', label: 'Not sure ', cls: '', key: 'C' },
       { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }
-    ]));
-    root.append(noteBox('pair', it), currentTag('pair', it));
-    var tg = el('div', { class: 'row small' });
-    tg.append(btn(showPhotos ? 'Hide full photos' : 'Show full photos', 'btn-photos', 'ghost', function () { showPhotos = !showPhotos; renderTab(); }, 'P'));
-    root.append(tg);
-    if (showPhotos) {
-      var ph = el('div', { class: 'photos' });
-      [[it.ia, it.fa], [it.ib, it.fb]].forEach(function (p) { var c = el('div', { class: 'ph' }); c.append(photo(it, p[0], [p[1]])); ph.append(c); });
-      root.append(ph);
-    }
-    root.append(details('pair', it), navRow('pair'));
+    ], null, [tbtn(showPhotos ? 'Show faces' : 'Full photos', 'btn-photos', function () { showPhotos = !showPhotos; renderTab(); }, 'P')]);
   }
   function renderLabel(root, it) {
     var im = meta(it, it.id), rec = S.decisions[dkey('label', it.id)], nf = im && im.faces ? im.faces.length : (it.nf || 0);
     if (!selFace && rec && rec.face_id) selFace = rec.face_id;
     if (!selFace && im && im.faces && im.faces.length === 1) selFace = im.faces[0].id;
-    root.append(el('p', { class: 'help' }, 'The file name of this photo says who it shows. Is that name right? If the photo has several faces, click the face that belongs to that name (or press its number).'));
+    question(root, 'The file name of this photo says who it shows. Is that name right? If there are several faces, click the face that belongs to the name (or press its number).');
+    var st = el('div', { class: 'stage single' });
+    st.append(photoCell(it, it.id, null, { all: true, sel: selFace, onBox: function (f) { selFace = f.id; renderTab(); } }));
+    var side = el('aside', { class: 'side', 'aria-label': 'The name to check' });
     var nm = el('div', { class: 'bigname' });
     nm.append(document.createTextNode('File name says: '), el('b', 0, it.name));
     if (it.unc) nm.append(el('span', { class: 'tag' }, '  (the file name itself was marked uncertain)'));
     if (it.kind && it.kind !== 'single') nm.append(el('span', { class: 'tag' }, '  (looks like a caption for several people or a surname only)'));
-    root.append(nm);
-    if (it.album) root.append(el('div', { class: 'tag album' }, 'Album folder: ' + it.album));
+    side.append(nm);
+    if (it.album) side.append(el('div', { class: 'tag album' }, 'Album folder: ' + it.album));
+    if (nf > 1) side.append(el('p', { class: 'tag', id: 'facehint' }, selFace ? 'Selected face: ' + (im.faces.map(function (f) { return f.id; }).indexOf(selFace) + 1) : 'Click the face that matches the name.'));
+    if (nf === 0) side.append(el('p', { class: 'tag' }, 'No face was found in this photo by the computer.'));
     var cn = el('input', { id: 'corrected', type: 'text' });
     cn.value = rec ? rec.corrected_name : '';
-    root.append(el('label', { class: 'lbl', for: 'corrected' }, 'Corrected name (only if the name is wrong)'), cn);
+    side.append(el('label', { class: 'lbl', for: 'corrected' }, 'Corrected name (only if the name is wrong)'), cn);
+    st.append(side);
+    root.append(st);
     var need = function (decision) {
       if (decision === 'correct' && nf > 1 && !selFace) { setMsg('Please click the face that belongs to this name first (or press Not sure or Skip).', true); return null; }
       return { face_id: (decision === 'correct' || decision === 'wrong') ? selFace : '', corrected_name: decision === 'wrong' ? $('#corrected').value : '' };
     };
-    root.append(decisionRow('label', it, [
+    taskBottom(root, 'label', it, [
       { decision: 'correct', label: 'Name is correct ', cls: 'good', key: 'Y' }, { decision: 'wrong', label: 'Name is wrong ', cls: 'bad', key: 'W' },
-      { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' }, { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }], need));
-    root.append(noteBox('label', it), currentTag('label', it));
-    if (nf > 1) root.append(el('p', { class: 'tag', id: 'facehint' }, selFace ? 'Selected face: ' + (im.faces.map(function (f) { return f.id; }).indexOf(selFace) + 1) : 'Click the face that matches the name.'));
-    if (nf === 0) root.append(el('p', { class: 'tag' }, 'No face was found in this photo by the computer.'));
-    var box = el('div', { class: 'single' });
-    box.append(photo(it, it.id, null, { all: true, sel: selFace, onBox: function (f) { selFace = f.id; renderTab(); } }));
-    root.append(box, navRow('label'));
+      { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' }, { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }], need);
   }
   function renderDup(root, it) {
-    root.append(el('p', { class: 'help' }, 'Are these two images the same photograph? "Same exposure" = the same picture (a copy, a scan, a crop or re-photograph of one print). "Different exposure, same sitting" = the same people at the same session, but a different frame or pose. "Different photo" = unrelated.'));
-    root.append(decisionRow('dup', it, [
+    question(root, 'Same photograph? “Same exposure” = the same picture (a copy, scan, crop or re-photograph). “Same sitting” = same people, same session, but another frame or pose. “Different photo” = unrelated.');
+    var st = el('div', { class: 'stage photos big' });
+    [[it.a, it.aa], [it.b, it.ab]].forEach(function (p2) {
+      var im = meta(it, p2[0]);
+      st.append(photoCell(it, p2[0], null, { all: true }, capLine('', p2[1], im && im.w ? im.w + ' x ' + im.h + ' px' : '')));
+    });
+    root.append(st);
+    taskBottom(root, 'dup', it, [
       { decision: 'same_exposure', label: 'Same exposure ', cls: 'good', key: 'E' },
       { decision: 'same_sitting', label: 'Different exposure, same sitting ', cls: '', key: 'T' },
       { decision: 'different', label: 'Different photo ', cls: 'bad', key: 'D' },
       { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' },
       { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }
-    ]));
-    root.append(noteBox('dup', it), currentTag('dup', it));
-    var ph = el('div', { class: 'photos big' });
-    [[it.a, it.aa], [it.b, it.ab]].forEach(function (p2) {
-      var id = p2[0], c = el('div', { class: 'ph' }), im = meta(it, id);
-      c.append(photo(it, id, null, { all: true }));
-      if (p2[1]) c.append(el('div', { class: 'tag album' }, 'Album folder: ' + p2[1]));
-      if (im && im.w) c.append(el('div', { class: 'tag' }, im.w + ' x ' + im.h + ' px'));
-      ph.append(c);
-    });
-    root.append(ph, details('dup', it), navRow('dup'));
+    ]);
   }
   function renderAlias(root, it) {
-    root.append(el('p', { class: 'help' }, 'Two spellings of a name appear in the file names. Do they refer to the SAME person (e.g. a nickname, a title, a middle name, a misspelling)? The photos filed under each spelling are shown to help.'));
-    root.append(decisionRow('alias', it, [
-      { decision: 'same', label: 'Same person ', cls: 'good', key: 'S' },
-      { decision: 'different', label: 'Different people ', cls: 'bad', key: 'D' },
-      { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' },
-      { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }
-    ]));
-    root.append(noteBox('alias', it), currentTag('alias', it));
-    var cols = el('div', { class: 'cols' });
+    question(root, 'Two spellings of a name appear in the file names. Do they refer to the SAME person (a nickname, title, middle name, a misspelling)? The photos filed under each spelling are shown to help.');
+    var st = el('div', { class: 'stage cols' });
     [[it.na, it.ia, it.aa || []], [it.nb, it.ib, it.ab || []]].forEach(function (c) {
       var col = el('div', { class: 'col' });
       col.append(el('h3', 0, c[0]));
       if (!c[1] || !c[1].length) col.append(el('div', { class: 'tag' }, 'No photos found.'));
-      (c[1] || []).forEach(function (id, n) { var p = el('div', { class: 'ph' }); p.append(photo(it, id, null, { all: true })); if (c[2][n]) p.append(el('div', { class: 'tag album' }, 'Album folder: ' + c[2][n])); col.append(p); });
-      cols.append(col);
+      var gbox = el('div', { class: 'agrid' }), cells = [];
+      (c[1] || []).forEach(function (id, n) {
+        var gc = el('div', { class: 'gcell' }), w = photo(it, id, null, { all: true });
+        gc.append(w);
+        gbox.append(gc);
+        cells.push({ cell: gc, target: w, aspect: photoAspect(id) });
+        if (c[2][n]) gc.setAttribute('title', 'Album folder: ' + c[2][n]);
+      });
+      if (cells.length) { gridAdd(gbox, cells); col.append(gbox); }
+      var albums = (c[2] || []).filter(function (x, n, a) { return x && a.indexOf(x) === n; });
+      if (albums.length) col.append(el('div', { class: 'tag album' }, 'Album folder' + (albums.length > 1 ? 's' : '') + ': ' + albums.join('; ')));
+      st.append(col);
     });
-    root.append(cols, navRow('alias'));
+    root.append(st);
+    taskBottom(root, 'alias', it, [
+      { decision: 'same', label: 'Same person ', cls: 'good', key: 'S' },
+      { decision: 'different', label: 'Different people ', cls: 'bad', key: 'D' },
+      { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' },
+      { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }
+    ]);
   }
   var TASK_RENDER = { pair: renderPair, label: renderLabel, dup: renderDup, alias: renderAlias };
 
@@ -332,7 +417,7 @@
   function loadBrowse() {
     return api.browse({ q: browseQuery, limit: 200 }).then(function (j) {
       browseList = j.items || j.images || []; browseTotal = j.total !== undefined ? j.total : browseList.length;
-          });
+    });
   }
   function openBrowse(id) {
     if (imgCache[id] && imgCache[id].faces) { browseId = id; renderTab(); window.scrollTo(0, 0); return; }
@@ -349,7 +434,7 @@
   }
   function renderBrowse(root) {
     if (!browseId) {
-      var bar = el('div', { class: 'row' });
+      var bar = el('div', { class: 'row browsebar' });
       var lab = el('label', { class: 'lbl', for: 'q' }, 'Search by name or file name');
       var q = el('input', { id: 'q', type: 'search' });
       q.value = browseQuery;
@@ -358,32 +443,32 @@
         browseQuery = q.value; clearTimeout(timer);
         timer = setTimeout(function () { loadBrowse().then(renderGrid, function (e) { setMsg('Search failed: ' + e.message, true); }); }, 250);
       });
-      bar.append(q, el('span', { id: 'count', class: 'tag' }));
-      root.append(el('p', { class: 'help' }, 'Look around the collection. Names are provisional (from file names) and "looks like" lists are computer suggestions, not facts. Hint: finish the other tasks first so these lists do not influence your answers there. Select a photo to comment on it or flag a problem.'), lab, bar, el('div', { id: 'grid', class: 'grid' }));
+      bar.append(lab, q, el('span', { id: 'count', class: 'tag' }));
+      question(root, 'Look around the collection. Names are provisional (from file names) and “looks like” lists are computer suggestions, not facts. Finish the other tasks first so these lists do not influence your answers there. Select a photo to comment on it or flag a problem.');
+      root.append(bar, el('div', { id: 'grid', class: 'grid gridscroll' }));
       renderGrid();
       return;
     }
     var im = imgCache[browseId];
-    root.append(btn('< back to all photos', 'btn-browseback', 'ghost', function () { browseId = null; renderTab(); }));
-    if (!im) { root.append(el('p', 0, 'Photo not found.')); return; }
-    root.append(el('h3', 0, im.file), el('div', { class: 'tag' }, 'category: ' + (im.cat || '') + (im.album ? ' | album folder: ' + im.album : '') + (im.lead ? ' | file name says (provisional): ' + im.lead : '')));
-    var box = el('div', { class: 'single' });
-    box.append(photo(im, im.id, null, { all: true }));
-    root.append(box);
+    if (!im) { root.append(el('p', 0, 'Photo not found.')); root.append(btn('< back to all photos', 'btn-browseback', 'ghost', function () { browseId = null; renderTab(); })); return; }
+    var st = el('div', { class: 'stage single browsedetail' });
+    st.append(photoCell(im, im.id, null, { all: true }));
+    var side = el('aside', { class: 'side wide', 'aria-label': 'About this photograph' });
+    side.append(el('h3', 0, im.file), el('div', { class: 'tag' }, 'category: ' + (im.cat || '') + (im.album ? ' | album folder: ' + im.album : '') + (im.lead ? ' | file name says (provisional): ' + im.lead : '')));
     var faces = im.faces || [];
-    if (im.blind_locked) root.append(el('p', { class: 'tag' }, 'The computer boxes for this photo are hidden: it belongs to the blind face-labelling subset. Annotate it under Face labelling first.'));
-    else if (!faces.length) root.append(el('p', 0, 'No faces were detected in this photo.'));
+    if (im.blind_locked) side.append(el('p', { class: 'tag' }, 'The computer boxes for this photo are hidden: it belongs to the blind face-labelling subset. Annotate it under Face labelling first.'));
+    else if (!faces.length) side.append(el('p', 0, 'No faces were detected in this photo.'));
     faces.forEach(function (f, k) {
-      root.append(el('h4', 0, 'Face ' + (k + 1) + ' (detector confidence ' + f.score + ')'));
-      if (!(f.sug || []).length) root.append(el('div', 0, 'No suggestions.'));
+      side.append(el('h4', 0, 'Face ' + (k + 1) + ' (detector confidence ' + f.score + ')'));
+      if (!(f.sug || []).length) side.append(el('div', 0, 'No suggestions.'));
       (f.sug || []).forEach(function (s) {
         var p = el('div', { class: 'sug' });
         p.append(el('span', 0, 'looks like ' + s.name + ' (' + s.score + ') - via '), browseLink(s.img), el('span', { class: 'tag' }, '  suggestion, not confirmed; similarity, not probability'));
-        root.append(p);
+        side.append(p);
       });
     });
-    if (!im.blind_locked) root.append(el('h4', 0, 'Photos connected by "looks like" hops (at most ' + params.max_hops + ' hops, similarity >= ' + params.min_score + ')'));
-    if (!im.blind_locked && !(im.chain || []).length) root.append(el('div', 0, 'None.'));
+    if (!im.blind_locked) side.append(el('h4', 0, 'Photos connected by “looks like” hops (at most ' + params.max_hops + ' hops, similarity >= ' + params.min_score + ')'));
+    if (!im.blind_locked && !(im.chain || []).length) side.append(el('div', 0, 'None.'));
     var ch = el('div', { class: 'chain' });
     (im.chain || []).forEach(function (h) {
       var s = el('div');
@@ -392,34 +477,51 @@
       if (h.weak) s.append(el('span', { class: 'weak' }, ' [weak chain: a link on it scores below ' + params.weak_below + ']'));
       ch.append(s);
     });
-    root.append(ch);
+    side.append(ch);
+    st.append(side);
+    root.append(st);
+    // comment and flag: one button opens a popup (text kept if it is closed by accident)
     var cm = comments[im.id] || {};
-    root.append(el('h4', 0, 'Your comment on this photo'));
-    root.append(el('label', { class: 'lbl', for: 'comment' }, 'Comment'));
-    var ct = el('textarea', { id: 'comment', rows: 3 });
-    ct.value = cm.comment || '';
-    root.append(ct);
-    root.append(el('h4', 0, 'Flag a problem with this photo'));
-    root.append(el('label', { class: 'lbl', for: 'flagtype' }, 'Kind of problem'));
-    var fs = el('select', { id: 'flagtype' });
-    [['missing_face', 'A face is missing (not boxed)'], ['wrong_box', 'A box is in the wrong place or is not a face'], ['other', 'Something else (say what in the note)']].forEach(function (o) { fs.append(el('option', { value: o[0] }, o[1])); });
-    if (cm.flag && cm.flag_extra) fs.value = cm.flag_extra;
-    var fn = el('input', { id: 'flagnote', type: 'text' });
-    fn.value = cm.flag ? (cm.flag_note || '') : '';
-    root.append(fs, el('label', { class: 'lbl', for: 'flagnote' }, 'Flag note (optional)'), fn);
-    function saveComment(flag, msg) {
-      var body = { comment: ct.value, flag: flag, flag_note: flag ? fn.value : '', flag_extra: flag ? fs.value : '' };
-      comments[im.id] = body;
-      SQ.enqueue({ key: 'comment|' + im.id, op: 'comment', task: 'comment', id: im.id, body: body });
-      setMsg(msg); renderAll();
+    function openComment() {
+      if (!window.AppNav || document.querySelector('.overlay')) return;
+      var dft = commentDrafts[im.id] || { c: cm.comment || '', t: cm.flag_extra || 'missing_face', n: cm.flag ? (cm.flag_note || '') : '' }, refs = {};
+      window.AppNav.openDialog('cm-title', function (box) {
+        box.append(el('h2', { id: 'cm-title' }, 'Comment on, or flag, this photo'));
+        var ct = el('textarea', { id: 'comment', rows: 4 });
+        ct.value = dft.c;
+        var fs = el('select', { id: 'flagtype' });
+        [['missing_face', 'A face is missing (not boxed)'], ['wrong_box', 'A box is in the wrong place or is not a face'], ['other', 'Something else (say what in the note)']].forEach(function (o) { fs.append(el('option', { value: o[0] }, o[1])); });
+        fs.value = dft.t;
+        var fn = el('input', { id: 'flagnote', type: 'text' });
+        fn.value = dft.n;
+        refs.ct = ct; refs.fs = fs; refs.fn = fn;
+        box.append(el('label', { class: 'lbl', for: 'comment' }, 'Your comment on this photo'), ct,
+                   el('label', { class: 'lbl', for: 'flagtype' }, 'Flag a problem: kind of problem'), fs,
+                   el('label', { class: 'lbl', for: 'flagnote' }, 'Flag note (optional)'), fn,
+                   el('p', { class: 'help' }, 'What you type is kept if you close this by accident.'));
+        var row = el('div', { class: 'row' });
+        function save(flag, msg) {
+          var body = { comment: ct.value, flag: flag, flag_note: flag ? fn.value : '', flag_extra: flag ? fs.value : '' };
+          comments[im.id] = body;
+          delete commentDrafts[im.id]; refs.saved = true;
+          SQ.enqueue({ key: 'comment|' + im.id, op: 'comment', task: 'comment', id: im.id, body: body });
+          window.AppNav.closeDialog();
+          setMsg(msg); renderAll();
+        }
+        row.append(btn('Save comment', 'btn-comment', 'good', function () { save(!!cm.flag, 'Comment saved.'); }));
+        row.append(btn(cm.flag ? 'Update flag' : 'Flag this photo', 'btn-flag', 'bad', function () { save(true, 'Photo flagged.'); }));
+        if (cm.flag) row.append(btn('Remove flag', 'btn-unflag', 'ghost', function () { save(false, 'Flag removed.'); }));
+        row.append(btn('Close', 'btn-comment-close', 'ghost', function () { window.AppNav.closeDialog(); }));
+        box.append(row);
+      }, function () { if (!refs.saved && refs.ct) commentDrafts[im.id] = { c: refs.ct.value, t: refs.fs.value, n: refs.fn.value }; });
+      var c0 = $('#comment'); if (c0) c0.focus();
     }
-    var row = el('div', { class: 'row' });
-    row.append(btn('Save comment', 'btn-comment', 'good', function () { saveComment(!!cm.flag, 'Comment saved.'); }));
-    row.append(btn(cm.flag ? 'Update flag' : 'Flag this photo', 'btn-flag', 'bad', function () { saveComment(true, 'Photo flagged.'); }));
-    if (cm.flag) row.append(btn('Remove flag', 'btn-unflag', 'ghost', function () { saveComment(false, 'Flag removed.'); }));
-    root.append(row);
-    root.append(el('div', { class: 'row small' }));
-    root.lastChild.append(btn('Undo last answer', 'btn-undo', 'ghost', doUndo, 'Z'));
+    var ctl = el('div', { class: 'ctl' }), row1 = el('div', { class: 'row answers', 'data-n': '1' });
+    row1.append(btn('Comment or flag this photo', 'btn-commentbox', 'primary', openComment));
+    ctl.append(row1, toolbar([tbtn('Back to all photos', 'btn-browseback', function () { browseId = null; renderTab(); }), tbtn('Undo', 'btn-undo', doUndo, 'Z')],
+                             [el('span', { class: 'pos', id: 'pos' }, (comments[im.id] && (comments[im.id].comment || comments[im.id].flag)) ? 'You have written a note on this photo' : 'No note on this photo yet'), sessionSpan()],
+                             [keysButton()]));
+    root.append(ctl);
   }
   function renderGrid() {
     var g = $('#grid'); if (!g) return;
@@ -444,9 +546,10 @@
   function renderDone(root, task) {
     var t = RL.tally(S, task), total = ids(task).length;
     var notSure = (t.skip || 0) + (t.unsure || 0) + (t.cant_tell || 0);
+    var wrap = el('div', { class: 'stage donestage' });
     var card = el('div', { class: 'donecard', id: 'donecard' });
-    card.append(el('h2', { id: 'done-title', tabindex: '-1' }, '\u2713 You have finished \u201c' + taskTitle(task) + '\u201d'));
-    card.append(el('p', 0, 'Thank you. All ' + total + ' items in this task now have an answer' + (notSure ? ', ' + notSure + ' of them marked \u201cnot sure\u201d or skipped. That is fine: an honest \u201cnot sure\u201d is a useful answer.' : '.')));
+    card.append(el('h2', { id: 'done-title', tabindex: '-1' }, '✓ You have finished “' + taskTitle(task) + '”'));
+    card.append(el('p', 0, 'Thank you. All ' + total + ' items in this task now have an answer' + (notSure ? ', ' + notSure + ' of them marked “not sure” or skipped. That is fine: an honest “not sure” is a useful answer.' : '.')));
     var g = el('div', { class: 'sumgrid' });
     [[String(total), 'items answered'], [String(notSure), 'not sure or skipped'], [String(sess.n || 0), 'answers this session']].forEach(function (x) {
       var d = el('div'); d.append(el('b', 0, x[0]), el('span', 0, x[1])); g.append(d);
@@ -459,7 +562,8 @@
     row.append(btn('Look back at my answers', 'btn-lookback', 'ghost', function () { doneShown[task] = false; cur[task] = 0; resetItemUi(); renderTab(); }));
     row.append(btn('Undo last answer', 'btn-undo', 'ghost', doUndo, 'Z'));
     card.append(row);
-    root.append(card);
+    wrap.append(card);
+    root.append(wrap);
     var mm = $('#milestone'); if (mm) mm.remove();
     var h = $('#done-title'); if (h) h.focus();
   }
@@ -474,15 +578,16 @@
   function renderTab() {
     var root = $('#main'), token = ++renderToken;
     C.clear(root);
+    fits = [];
     if (loadError) { root.append(el('p', { class: 'err' }, loadError)); return; }
     if (!ready) { root.append(el('p', { class: 'loading' }, 'Loading your tasks...')); return; }
     if (tab === 'browse') {
-      var go = function () { if (token === renderToken) { C.clear(root); renderBrowse(root); } };
+      var go = function () { if (token === renderToken) { C.clear(root); fits = []; renderBrowse(root); layoutFits(); } };
       if (!commentsLoaded) {
         root.append(el('p', { class: 'loading' }, 'Loading photos...'));
         Promise.all([api.comments().then(function (j) { comments = (j && j.comments) || {}; commentsLoaded = true; }), loadBrowse()]).then(go, function (e) { if (token === renderToken) { C.clear(root); root.append(el('p', { class: 'err' }, 'Could not load the photos: ' + e.message)); } });
       } else if (!browseList.length && !browseQuery) loadBrowse().then(go, go);
-      else renderBrowse(root);
+      else { renderBrowse(root); layoutFits(); }
       return;
     }
     if (doneShown[tab]) { renderDone(root, tab); return; }
@@ -506,6 +611,7 @@
       return;
     }
     TASK_RENDER[tab](root, cache[k]);
+    layoutFits();
     prefetch(tab);
   }
   function renderTabs() {
@@ -521,7 +627,8 @@
       nav.append(b);
     });
   }
-  function renderAll() { renderTabs(); renderTab(); if (ready) { syncPage(); updateSessionLine(); } }
+  function showWhy() { if (window.Why) window.Why.mount($('#why'), tab); }
+  function renderAll() { renderTabs(); renderTab(); showWhy(); if (ready) { syncPage(); updateSessionLine(); } }
 
   function onSaveStatus(st) {
     var v = WC.saveView(st, navigator.onLine !== false, Date.now()), box = $('#savebox');
@@ -541,11 +648,11 @@
       if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && !RL.shouldIgnoreKey(e.target && e.target.tagName)) { e.preventDefault(); doUndo(); }
       return;
     }
-    if (RL.shouldIgnoreKey(e.target && e.target.tagName)) return;
+    if (RL.shouldIgnoreKey(e.target && e.target.tagName) || document.querySelector('.overlay')) return;
     if (!ready) return;
     var k = e.key, kl = k.length === 1 ? k.toLowerCase() : k;
     if (kl === 'z') { doUndo(); e.preventDefault(); return; }
-    if (tab === 'browse') { if (kl === '/') { var q = $('#q'); if (q) { q.focus(); e.preventDefault(); } } return; }
+    if (tab === 'browse') { if (kl === 'c' && $('#btn-commentbox')) { $('#btn-commentbox').click(); e.preventDefault(); return; } if (kl === '/') { var q = $('#q'); if (q) { q.focus(); e.preventDefault(); } } return; }
     if (kl === 'ArrowRight') { goTo(tab, 1); return; }
     if (kl === 'ArrowLeft') { goTo(tab, -1); return; }
     var map = {
@@ -556,7 +663,7 @@
     }[tab];
     if (kl === 'p' && tab === 'pair') { showPhotos = !showPhotos; renderTab(); return; }
     if (kl === 'i' && $('#btn-details')) { $('#btn-details').click(); return; }
-    if (kl === 'n' && $('#note')) { e.preventDefault(); $('#note').focus(); return; }
+    if (kl === 'n' && $('#btn-note')) { e.preventDefault(); openNote(); return; }
     if (tab === 'label' && /^[1-9]$/.test(kl)) {
       var id = curId('label'), it = id && cache[dkey('label', id)], im = it && meta(it, id);
       if (im && im.faces && im.faces[+kl - 1]) { selFace = im.faces[+kl - 1].id; renderTab(); }
@@ -601,6 +708,9 @@
   function init() {
     C.watchOnline(function (on) { if (SQ) SQ.setOnline(on); });
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', layoutFits);
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutFits).observe($('#main'));
+    if (window.Why) window.Why.ready(showWhy);
     if (window.AppNav) window.AppNav.setShortcuts(shortcuts);
     var qp = null;
     try { qp = new URLSearchParams(location.search); } catch (e) { qp = null; }

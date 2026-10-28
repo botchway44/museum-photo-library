@@ -29,7 +29,7 @@ class TestAnnotateStatic(unittest.TestCase):
                 self.assertFalse(src.startswith(("/", "http")), src)
         # scripts load in dependency order
         order = re.findall(r'<script src="js/([a-z]+\.js)"', h)
-        self.assertEqual(order, ["common.js", "annmath.js", "applogic.js", "api.js", "nav.js", "savequeue.js", "webcore.js", "annotatecore.js", "annotate.js"])
+        self.assertEqual(order, ["common.js", "annmath.js", "applogic.js", "api.js", "nav.js", "why.js", "savequeue.js", "webcore.js", "annotatecore.js", "annotate.js"])
 
     def test_policy_link_blind_banner_and_unlock_flow_elements(self):
         h = (STATIC / "annotate.html").read_text()

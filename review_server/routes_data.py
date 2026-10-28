@@ -56,8 +56,7 @@ def package_info(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
 def queue(task: str, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
     task = _task(task)
     pkg = _package(conn)
-    rows = [(r["item_id"], r["dbl"]) for r in conn.execute("SELECT item_id, dbl FROM items WHERE package_id=? AND task=?", (pkg["package_id"], task))]
-    return {"task": task, "package_id": pkg["package_id"], "item_ids": tasks.ordered_ids(rows, auth.username),
+    return {"task": task, "package_id": pkg["package_id"], "item_ids": tasks.user_queue(conn, pkg["package_id"], task, auth.uid, auth.username),
             "decisions": repo.user_decisions(conn, auth.uid, pkg["package_id"], task)}
 
 

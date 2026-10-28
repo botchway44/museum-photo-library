@@ -220,6 +220,6 @@
     if (m.must_change) { build(); return; }
     return api.packageInfo().then(function (p) { state.hasAnnotate = !!(p && p.counts && p.counts.annotate); }, function () {}).then(build);
   }, function () {});
-  window.AppNav = { setCurrent: setCurrent, current: function () { return state.current; }, openTour: openTour, openShortcuts: openShortcuts, closeDialog: closeDialog,
+  window.AppNav = { me: function () { return state.me; }, setCurrent: setCurrent, current: function () { return state.current; }, openTour: openTour, openShortcuts: openShortcuts, closeDialog: closeDialog,
                     setShortcuts: setShortcuts, openDialog: openDialog, ready: me };
 })();

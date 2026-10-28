@@ -25,16 +25,18 @@
   function card(c) {
     var p = c.progress, done = p.state === 'done';
     var art = el('article', { class: 'tcard' + (done ? ' done' : ''), 'data-task': c.id, 'aria-labelledby': 'h-' + c.id });
-    var head = el('div', { class: 'row small' });
-    head.append(el('h3', { id: 'h-' + c.id }, c.title));
+    var head = el('div', { class: 'cardhead' });
+    head.append(el('h3', { id: 'h-' + c.id }, c.title), el('span', { class: 'sub' }, c.sub));
     if (done) head.append(el('span', { class: 'pill ok statepill' }, 'All answered'));
-    art.append(head, el('div', { class: 'sub' }, c.sub), el('p', { class: 'purpose' }, c.purpose));
+    art.append(head, el('p', { class: 'purpose' }, c.purpose), el('p', { class: 'why' }, c.why));
     if (p.total) {
-      art.append(meter(p.pct, c.title + ': ' + p.answered + ' of ' + p.total + ' answered', done));
+      var prog = el('div', { class: 'progrow' });
+      prog.append(meter(p.pct, c.title + ': ' + p.answered + ' of ' + p.total + ' answered', done));
       var counts = el('div', { class: 'counts' });
       var left = el('span'); left.append(el('b', { class: 'ans' }, String(p.answered)), document.createTextNode(' of ' + p.total + (c.kind === 'annotate' ? ' images finished' : ' answered')));
       counts.append(left, el('span', { class: 'pct' }, p.pct + '%'));
-      art.append(counts);
+      prog.append(counts);
+      art.append(prog);
       if (p.notSure) art.append(el('div', { class: 'est' }, p.notSure + ' marked “not sure” or skipped.'));
     } else {
       art.append(el('div', { class: 'est' }, 'Nothing to do here yet.'));
@@ -45,7 +47,7 @@
       art.append(ul);
     }
     var foot = el('div', { class: 'foot' });
-    foot.append(el('span', { class: 'est' }, p.remaining > 0 ? L.timeText(c.minutes).replace(/^about /, 'About ').replace(/^under/, 'Under') + ' left (rough guess)' : ''));
+    foot.append(el('span', { class: 'est left', 'data-measured': c.paceMeasured ? '1' : '0' }, p.remaining > 0 ? c.leftText : ''));
     if (p.total) {
       var a = el('a', { class: 'b ' + (done ? 'ghost' : 'primary'), href: c.href, 'data-cta': c.id }, c.cta);
       a.setAttribute('aria-label', c.cta + ': ' + c.title);
@@ -55,9 +57,11 @@
     return art;
   }
 
-  function simpleCard(id, title, sub, text, href, cta, extra) {
+  function simpleCard(id, title, sub, text, why, href, cta, extra) {
     var art = el('article', { class: 'tcard', 'data-task': id, 'aria-labelledby': 'h-' + id });
-    art.append(el('h3', { id: 'h-' + id }, title), el('div', { class: 'sub' }, sub), el('p', { class: 'purpose' }, text));
+    var head = el('div', { class: 'cardhead' });
+    head.append(el('h3', { id: 'h-' + id }, title), el('span', { class: 'sub' }, sub));
+    art.append(head, el('p', { class: 'purpose' }, text), el('p', { class: 'why' }, why));
     if (extra) art.append(el('div', { class: 'est' }, extra));
     var foot = el('div', { class: 'foot' });
     foot.append(el('span'), el('a', { class: 'b', href: href }, cta));
@@ -76,9 +80,11 @@
       return;
     }
     hello.append(el('p', 0, 'Pick any task, in any order, and stop whenever you like. Your answers are saved as you go.'));
+    var foot = el('p', { class: 'homefoot' });
+    foot.append(document.createTextNode('New here? Open the '), el('a', { href: 'help.html' }, 'Help page'), document.createTextNode(' or press '), el('kbd', 0, '?'), document.createTextNode(' for keyboard shortcuts. Time estimates use your own pace once you have answered a few items.'));
+    hello.append(foot);
     var s = session(), line = s ? L.sessionText(s, Date.now()) : '';
     if (line) hello.append(el('p', { class: 'sessionline', id: 'sessionline' }, line));
-    root.append(hello);
 
     var go = L.pickContinue(ov), hero = el('section', { class: 'hero' + (go ? '' : ' done'), 'aria-label': 'Next step' });
     var what = el('div', { class: 'what' });
@@ -89,18 +95,18 @@
       what.append(el('b', 0, 'You are all caught up'), el('span', 0, 'You have answered everything that is available right now. Thank you! You can look back at any task below, or have a look at the Help page.'));
       hero.append(what, el('a', { class: 'b', href: 'help.html' }, 'Open Help'));
     }
-    root.append(hero);
+    var head = el('div', { class: 'homehead' });
+    head.append(hello, hero);
+    root.append(head);
 
     var grid = el('div', { class: 'tcards', id: 'tcards' });
     L.cards(ov).forEach(function (c) { grid.append(card(c)); });
-    grid.append(simpleCard('browse', 'Browse and comment', 'Optional', 'Look around the collection, and leave a comment or flag a photograph that looks wrong. Best done last, because it shows the computer’s suggestions.',
+    grid.append(simpleCard('browse', L.BROWSE_INFO.title, L.BROWSE_INFO.sub, L.BROWSE_INFO.purpose, L.BROWSE_INFO.why,
       'review.html?task=browse', 'Browse photographs', ov.comments || ov.flags ? 'You have written ' + (ov.comments || 0) + ' comment' + (ov.comments === 1 ? '' : 's') + ' and flagged ' + (ov.flags || 0) + '.' : ''));
-    if (me.user.role === 'admin') grid.append(simpleCard('team', 'Team progress', 'Administrators', 'See how far each reviewer has got, where reviewers agree, and download the answers.', 'team.html', 'Open the team page'));
+    if (me.user.role === 'admin') grid.append(simpleCard('team', 'Team progress', 'Administrators', 'See how far each reviewer has got, where reviewers agree, and download the answers.',
+      'Shows whether every item has been answered by enough people, so we know when we have enough.', 'team.html', 'Open the team page'));
     root.append(grid);
 
-    var foot = el('p', { class: 'homefoot' });
-    foot.append(document.createTextNode('New here, or not sure what a task means? Open the '), el('a', { href: 'help.html' }, 'Help page'), document.createTextNode(' or press '), el('kbd', 0, '?'), document.createTextNode(' for keyboard shortcuts. The time guesses are rough and are not a target.'));
-    root.append(foot);
     document.title = 'Home - Museum photo review';
   }
 

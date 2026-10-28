@@ -156,3 +156,11 @@ Reviewers who save very fast (more than 240 answers in a minute, or more than 40
 ## Who to contact
 
 For anything about the server itself (outages, backups, certificate errors, you are locked out as administrator) contact the person who runs it: <name, email, phone>.
+
+
+## Small first ask, reviewer shares and the one-screen task pages (2026-10-28)
+
+- Build a short first package with `scripts/build_review_package.py --small-first-ask` (about 47 minutes in all at 25 s per item; the shared core is about 13 minutes). Details and the selection rule: docs/REVIEW_WORKFLOW.md section 0. It writes new file names and never overwrites a package.
+- The Team page now has a "Coverage" table: for each task how many items nobody, one person, or two or more people have answered. Reviewers are sent first to the shared core and then to items nobody has answered, so aim for few items with no answer and enough with two or more.
+- Time estimates on Home come from each person's own answer times (median gap between answers, gaps over 3 minutes are breaks, at least 4 timed gaps); until then 25 seconds per item is shown and labelled as a typical pace.
+- Every task page fits one screen with one control bar (answers, Back/Next/Undo, progress, note, shortcuts); notes and comments open as a popup. Each task has a one-line "why" banner the person can close; the choice is stored on the server per person (preference `why_hidden`, `GET/PUT /api/me/prefs`).

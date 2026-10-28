@@ -7,6 +7,12 @@ do not commit it, do not upload it.
 Usage: .venv/bin/python scripts/build_review_package.py [--seed 0] [--date YYYYMMDD]
 Writes var/outputs/review_package/, var/outputs/museum-review-<date>.zip and
 var/outputs/review_package.config.json (version record kept OUTSIDE the zipped folder).
+
+Small first package (a short first ask; docs/REVIEW_WORKFLOW.md, "Small first package"):
+  .venv/bin/python scripts/build_review_package.py --small-first-ask [--seed 0] [--date YYYYMMDD]
+or the individual limits --pairs-limit N [--pair-strategy informative|random] --labels-limit N --dups-limit N --aliases-limit N --groups-limit N.
+A limited build writes to NEW names (var/outputs/review_package_small_<date>/, museum-review-small-<date>.zip,
+review_package_small_<date>.config.json) and refuses to overwrite any of them. Without limits the behaviour is unchanged.
 """
 import argparse
 import hashlib
@@ -83,8 +89,9 @@ lead tells you the review is finished.
    keep those files.
 
 6. WORKLOAD
-   About 4 seconds per decision. A tab does not need to be finished; the order of items is
-   shuffled per reviewer, so stopping early is fine. The counts on each tab show your progress.
+   Plan on about 25 seconds per decision (one person measured 27). A tab does not need to be
+   finished; the order of items is shuffled per reviewer, so stopping early is fine. The counts on
+   each tab show your progress.
 
 Thank you.
 """
@@ -151,6 +158,11 @@ def make_zip(folder, zip_path, prefix="museum-review"):
                 z.writestr(zi, p.read_bytes())
 
 
+def face_group_of_image(groups, image_id):
+    """Same-photograph group id of an image (images in one group are the same photograph or near-duplicates)."""
+    return groups.get(image_id, image_id)
+
+
 def assemble(args):
     """Build everything except images. Returns (data dict, need_crops {image_id: [(face_id, box)]}, need_big set, info)."""
     rr = load_script("render_links")
@@ -198,6 +210,20 @@ def assemble(args):
     dups = RB.build_dup_items(dup_cands, dup_dec, sp_rows, valid_tasks, args.n_adjacent, args.dbl_frac, args.seed)
     alias_items = RB.build_alias_items(alias_rows, people_rows, 4, args.dbl_frac, args.seed, exclude)
     RB.add_album_context(pairs, dups, alias_items, lambda i: (rowmap[i].get("album") or "") if i in rowmap else "")
+    selection = {}
+    if getattr(args, "pairs_limit", 0):
+        pairs, selection["pairs"] = RB.select_small_pairs(
+            pairs, args.pairs_limit, args.cutoff, args.seed, args.pair_strategy, args.anchors, args.anchor_margin,
+            same_group=lambda p: face_group_of_image(groups, p["ia"]) == face_group_of_image(groups, p["ib"]), blocked_images=exclude)
+        assert not any(p["ia"] in exclude or p["ib"] in exclude for p in pairs)
+    if getattr(args, "labels_limit", 0):   # easiest first: one clear name, one detected face, name not marked uncertain
+        labels, selection["labels"] = RB.select_small_items(
+            labels, args.labels_limit, args.seed, "label", prefer=lambda x: 0 if (x["kind"] == "single" and not x["unc"] and x["nf"] == 1) else (1 if x["nf"] >= 1 else 2))
+    if getattr(args, "dups_limit", 0):     # a mix of the kinds of candidate (duplicate candidates / same photograph / adjacent exposure)
+        dups, selection["dups"] = RB.select_small_items(dups, args.dups_limit, args.seed, "dup", family=lambda x: x["src"].split(":")[0])
+    if getattr(args, "aliases_limit", 0):  # pairs where both spellings have photographs to look at first
+        alias_items, selection["aliases"] = RB.select_small_items(
+            alias_items, args.aliases_limit, args.seed, "alias", prefer=lambda x: 0 if (x["ia"] and x["ib"]) else 1)
 
     # browse data (existing link viewer logic)
     names = {r["person_key"]: r["display_name"] for r in people_rows}
@@ -230,7 +256,7 @@ def assemble(args):
         for f in (p["fa"], p["fb"]):
             im = f.rsplit("_", 1)[0]
             need_crops[im].append((f, box_of[f]))
-    info = dict(n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude),
+    info = dict(selection=selection, n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude),
                 ctx=dict(image_groups=groups, people_rows=people_rows, image_leads=image_leads, sug_rows=sug_rows, box_of=box_of))
     data = dict(format=RB.FORMAT, built=args.date, seed=args.seed, images=bd["images"], pairs=pairs, labels=labels,
                 dups=dups, aliases=alias_items,
@@ -360,7 +386,36 @@ def main(argv=None):
     ap.add_argument("--captions", action=argparse.BooleanOptionalAction, default=True, help="embed caption crops (only with the 'looks like' section)")
     ap.add_argument("--policy", default=str(ANN.POLICY_PATH))
     ap.add_argument("--leads", default=str(d / "people_leads.csv"))
+    sm = ap.add_argument_group("small first package (default: everything, unchanged)")
+    sm.add_argument("--small-first-ask", action="store_true",
+                    help="preset for a first short ask: pairs %(p)d (informative), name check %(l)d, same photograph %(d)d, same name %(a)d, groups images %(g)d; "
+                         "explicit limits below override it" % dict(p=RB.SMALL_FIRST_ASK["pairs"], l=RB.SMALL_FIRST_ASK["labels"], d=RB.SMALL_FIRST_ASK["dups"],
+                                                                    a=RB.SMALL_FIRST_ASK["aliases"], g=RB.SMALL_FIRST_ASK["groups"]))
+    sm.add_argument("--pairs-limit", type=int, default=0, help="keep about N 'Same person?' pairs (0 = all)")
+    sm.add_argument("--pair-strategy", choices=("informative", "random"), default="informative",
+                    help="informative: pairs nearest the held-out cutoff first plus clear-positive and clear-negative anchors; random: seeded sample")
+    sm.add_argument("--cutoff", type=float, default=RB.HELD_OUT_CUTOFF, help="cosine decision cutoff chosen on validation people (docs/results/poc_linking_report.md)")
+    sm.add_argument("--anchors", type=int, default=10, help="clear positives and clear negatives each (informative strategy)")
+    sm.add_argument("--anchor-margin", type=float, default=0.10, help="a clear positive scores at least cutoff + margin")
+    sm.add_argument("--labels-limit", type=int, default=0, help="keep N name-check items, clearest first (0 = all)")
+    sm.add_argument("--dups-limit", type=int, default=0, help="keep N 'Same photograph?' items, a mix of kinds (0 = all)")
+    sm.add_argument("--aliases-limit", type=int, default=0, help="keep N 'Same name?' items (0 = all)")
+    sm.add_argument("--groups-limit", type=int, default=0, help="keep N images of the groups set (0 = all); the pilot set is never reduced")
     args = ap.parse_args(argv)
+    if args.small_first_ask:
+        for k, field in (("pairs", "pairs_limit"), ("labels", "labels_limit"), ("dups", "dups_limit"), ("aliases", "aliases_limit"), ("groups", "groups_limit")):
+            if not getattr(args, field):
+                setattr(args, field, RB.SMALL_FIRST_ASK[k])
+    small = any((args.pairs_limit, args.labels_limit, args.dups_limit, args.aliases_limit, args.groups_limit))
+    if small:   # a limited package goes to NEW names and never replaces an existing package, its folder or its version record
+        tag = "small_" + args.date
+        if args.out == str(ROOT / "var/outputs/review_package"):
+            args.out = str(ROOT / "var/outputs" / ("review_package_" + tag))
+        zip_path_small = Path(args.zip_dir) / ("museum-review-small-%s.zip" % args.date)
+        cfg_path_small = Path(args.zip_dir) / ("review_package_%s.config.json" % tag)
+        clash = [str(p) for p in (Path(args.out), zip_path_small, cfg_path_small) if p.exists()]
+        if clash:
+            ap.error("refusing to overwrite an existing package: %s (use another --date or --out)" % ", ".join(clash))
 
     data, need_crops, need_big, rowmap, info, manifest_rows = assemble(args)
     out = Path(args.out)
@@ -374,6 +429,10 @@ def main(argv=None):
     caption_digest = b""
     pilot_ids = AP.read_ids(args.pilot) if Path(args.pilot).is_file() else []
     groups_ids = AP.read_ids(args.groups) if Path(args.groups).is_file() else []
+    if args.groups_limit and groups_ids:
+        info["selection"]["groups"] = dict(limit=args.groups_limit, pool=len(groups_ids), seed=args.seed)
+        groups_ids = RB.select_small_ids(groups_ids, args.groups_limit, args.seed, "groups")
+        info["selection"]["groups"]["selected"] = len(groups_ids)
     inputs_ok = False
     if pilot_ids and Path(args.annotate_images).is_dir():
         have = {r["image_id"] for r in manifest_rows}
@@ -440,19 +499,20 @@ def main(argv=None):
     zip_path = None
     if not args.no_zip:
         Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
-        zip_path = Path(args.zip_dir) / ("museum-review-%s.zip" % args.date)
+        zip_path = zip_path_small if small else Path(args.zip_dir) / ("museum-review-%s.zip" % args.date)
         make_zip(out, zip_path)
     summary = dict(package_id=pkg_id, folder_mb=round(size / 1e6, 1), zip=str(zip_path) if zip_path else None,
                    zip_mb=round(zip_path.stat().st_size / 1e6, 1) if zip_path else None, items=counts, pair_kinds=prov,
-                   doubly_reviewed=dbl, minutes_if_all_items_at_4s=RB.workload_estimate(counts, 4.0),
+                   doubly_reviewed=dbl, minutes_if_all_items_at_25s=RB.workload_estimate(counts, 25.0),
                    thumbs=len(list((out / "thumbs").glob("*.jpg"))), crops=len(list((out / "crops").glob("*.jpg"))),
                    failed_images=len(failed_images), failed_faces=len(failed_faces), annotate=ann_summary,
-                   excluded_blind_from_tasks=info["excluded_from_tasks"])
+                   excluded_blind_from_tasks=info["excluded_from_tasks"], small=small, selection=info["selection"] or None,
+                   shared_core_items_per_task={t: min(20, max(1, n // 2)) if n else 0 for t, n in counts.items()})
     cfg = dict(args={k: v for k, v in vars(args).items()}, summary=summary,
                inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads", "groups", "caption_names", "caption_leads")
                        if Path(getattr(args, k)).exists()})
     Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
-    (Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))
+    (cfg_path_small if small else Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))
     print(json.dumps(summary, indent=1))
     if zip_path and summary["zip_mb"] > ZIP_BUDGET_MB:
         print("WARNING: zip is larger than %d MB; lower --thumb-max / --browse-thumb-max / --thumb-quality" % ZIP_BUDGET_MB, file=sys.stderr)

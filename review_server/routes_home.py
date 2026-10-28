@@ -1,7 +1,8 @@
 """Home page and team page data: read-only progress summaries, plus one tiny preference (first-visit tour dismissed).
 
 GET  /api/overview     the signed-in person's OWN progress per task (counts and the id of the next unanswered item) and nothing else.
-PUT  /api/me/prefs     {intro_done: bool}; the only writable preference.
+GET  /api/me/prefs     the person's own preferences.
+PUT  /api/me/prefs     {intro_done?: bool, why_hidden?: [task ids]}; the only writable preferences (at least one field).
 GET  /api/admin/team   administrators only: per-reviewer counts, agreement summary, control-item results. Aggregate numbers and
                        usernames only: no photographs, item ids, notes, names typed by reviewers or boxes.
 
@@ -9,8 +10,12 @@ Nothing here reads model boxes or suggestions. The blind rule is unaffected: fac
 next image in the person's own list (the same ids GET /api/annotate/images already lists)."""
 from __future__ import annotations
 
+import statistics
+from datetime import datetime
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Request
-from pydantic import StrictBool
+from pydantic import Field, StrictBool, model_validator
 
 from review_server import annotate_store as store
 from review_server import export, repo, tasks
@@ -19,7 +24,11 @@ from review_server.deps import Auth, Model, admin, body, get_conn, reviewer
 
 router = APIRouter()
 admin_router = APIRouter(prefix="/api/admin")
-PREF_KEYS = ("intro_done",)  # whitelist; values are "0" / "1"
+PREF_KEYS = ("intro_done", "why_hidden")  # whitelist; intro_done is "0" / "1", why_hidden a comma-separated list of WHY_TASKS
+WHY_TASKS = ("pair", "label", "dup", "alias", "annotate", "browse")  # tasks that have a "why" banner the person can close
+DEFAULT_SEC = 25     # seconds per item before the person has been timed (a typical first-time pace; the page says so)
+BREAK_SEC = 180      # a gap between two answers longer than this is a break, not working time
+MIN_SAMPLES = 4      # timed gaps needed before a person's own median is used (5 answers in a row)
 
 
 # ---------------------------------------------------------------- shared helpers (own data only: callers pass the user id)
@@ -82,9 +91,50 @@ def last_activity(conn, uid, pid):
     return best
 
 
+def _seconds(iso):
+    try:
+        return datetime.fromisoformat(iso).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _median(gaps):
+    return round(statistics.median(gaps), 1) if len(gaps) >= MIN_SAMPLES else None
+
+
+def pace_stats(rows):
+    """Median seconds per answer from one person's own answer times. rows: [(task, iso time)] in any order.
+    A sample is the gap between two consecutive answers; gaps over BREAK_SEC (a break) or not positive are dropped. `tasks[t]` uses gaps
+    between consecutive answers of the same task, `all` uses every gap between consecutive answers (any task, so it includes
+    switching). A median is given only with at least MIN_SAMPLES samples, else null. Times are the server's last-saved times of each
+    answer, so editing an old answer adds a short gap: the median is robust to a few of those."""
+    pts = sorted((t, k) for k, iso in rows for t in [_seconds(iso)] if t is not None)
+    allg, per = [], {}
+    for (t0, k0), (t1, k1) in zip(pts, pts[1:]):
+        g = t1 - t0
+        if g <= 0 or g > BREAK_SEC:
+            continue
+        allg.append(g)
+        if k0 == k1:
+            per.setdefault(k1, []).append(g)
+    return {"default_sec": DEFAULT_SEC, "break_sec": BREAK_SEC, "min_samples": MIN_SAMPLES,
+            "all": {"n": len(allg), "median_sec": _median(allg)},
+            "tasks": {k: {"n": len(v), "median_sec": _median(v)} for k, v in sorted(per.items())}}
+
+
+def user_pace(conn, uid, pid):
+    """pace_stats over the person's review answers (the four tasks) and, as task 'annotate', over their finished/skipped images."""
+    rev = [(r["task"], r["updated_at"]) for r in conn.execute("SELECT task, updated_at FROM decisions WHERE user_id=? AND package_id=?", (uid, pid))]
+    out = pace_stats(rev)
+    ann = [("annotate", r["updated_at"]) for r in conn.execute("SELECT updated_at FROM annotations WHERE user_id=? AND package_id=? AND image_decision<>''", (uid, pid))]
+    out["tasks"].update(pace_stats(ann)["tasks"])
+    return out
+
+
 def _prefs(conn, uid):
     got = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM user_prefs WHERE user_id=?", (uid,))}
-    return {"intro_done": got.get("intro_done") == "1"}
+    hidden = [t for t in WHY_TASKS if t in (got.get("why_hidden") or "").split(",")]
+    return {"intro_done": got.get("intro_done") == "1", "why_hidden": hidden}
 
 
 # ---------------------------------------------------------------- reviewer: own overview and prefs
@@ -95,7 +145,7 @@ def overview(request: Request, conn=Depends(get_conn), auth: Auth = Depends(revi
     pkg = repo.active_package(conn)
     base = {"package_id": None, "contact": contact, "prefs": _prefs(conn, auth.uid), "last_task": None, "last_active_at": None,
             "tasks": {t: {"total": 0, "done": 0, "skipped": 0, "answered": 0, "remaining": 0, "next_item_id": None} for t in tasks.TASKS},
-            "comments": 0, "flags": 0, "annotate": None}
+            "comments": 0, "flags": 0, "annotate": None, "pace": pace_stats([])}
     if pkg is None:
         return base
     pid = pkg["package_id"]
@@ -105,27 +155,43 @@ def overview(request: Request, conn=Depends(get_conn), auth: Auth = Depends(revi
     for t in tasks.TASKS:
         nxt = None
         if prog[t]["remaining"]:
-            rows = [(r["item_id"], r["dbl"]) for r in conn.execute("SELECT item_id, dbl FROM items WHERE package_id=? AND task=?", (pid, t))]
-            nxt = next((i for i in tasks.ordered_ids(rows, auth.username) if (t, i) not in answered), None)  # the person's own queue order
+            nxt = next((i for i in tasks.user_queue(conn, pid, t, auth.uid, auth.username) if (t, i) not in answered), None)  # the person's own queue order
         prog[t]["next_item_id"] = nxt
     c = conn.execute("SELECT SUM(comment<>'') AS c, SUM(flag) AS f FROM comments WHERE user_id=? AND package_id=?", (auth.uid, pid)).fetchone()
     at, last = last_activity(conn, auth.uid, pid)
     base.update(package_id=pid, tasks=prog, comments=c["c"] or 0, flags=c["f"] or 0, annotate=annotate_overview(conn, auth.uid, pid),
-                last_task=last, last_active_at=at)
+                last_task=last, last_active_at=at, pace=user_pace(conn, auth.uid, pid))
     return base
 
 
 class PrefsIn(Model):
-    intro_done: StrictBool
+    intro_done: StrictBool | None = None
+    why_hidden: list[Literal["pair", "label", "dup", "alias", "annotate", "browse"]] | None = Field(default=None, max_length=6)
+
+    @model_validator(mode="after")
+    def _something(self):
+        if self.intro_done is None and self.why_hidden is None:
+            raise ValueError("no preference given")
+        return self
+
+
+@router.get("/api/me/prefs")
+def get_prefs(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    return {"prefs": _prefs(conn, auth.uid)}
 
 
 @router.put("/api/me/prefs")
 def put_prefs(conn=Depends(get_conn), auth: Auth = Depends(reviewer), data: PrefsIn = Depends(body(PrefsIn))):
     now = repo.iso(auth.clock())
+    sets = []
+    if data.intro_done is not None:
+        sets.append(("intro_done", "1" if data.intro_done else "0"))
+    if data.why_hidden is not None:
+        sets.append(("why_hidden", ",".join(t for t in WHY_TASKS if t in data.why_hidden)))
     with tx(conn):
-        conn.execute("""INSERT INTO user_prefs(user_id, key, value, updated_at) VALUES (?,?,?,?)
-                        ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
-                     (auth.uid, "intro_done", "1" if data.intro_done else "0", now))
+        for key, value in sets:
+            conn.execute("""INSERT INTO user_prefs(user_id, key, value, updated_at) VALUES (?,?,?,?)
+                            ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""", (auth.uid, key, value, now))
     return {"prefs": _prefs(conn, auth.uid)}
 
 
@@ -171,7 +237,8 @@ def team(conn=Depends(get_conn), auth: Auth = Depends(admin)):
     pkg = repo.active_package(conn)
     empty_t = {t: {"total": 0, "answers": 0, "reviewers": 0, "shared_items": 0} for t in tasks.TASKS}
     if pkg is None:
-        return {"package_id": None, "tasks": empty_t, "users": [], "agreement": [], "controls": {"overall": None, "per_reviewer": {}}, "annotate": None}
+        return {"package_id": None, "tasks": empty_t, "coverage": {t: {"total": 0, "zero": 0, "one": 0, "two_plus": 0} for t in tasks.TASKS}, "users": [], "agreement": [],
+                "controls": {"overall": None, "per_reviewer": {}}, "annotate": None}
     pid = pkg["package_id"]
     totals = repo.package_counts(conn, pid)
     summary = {t: {"total": totals.get(t, 0), "answers": 0, "reviewers": 0, "shared_items": 0} for t in tasks.TASKS}
@@ -184,6 +251,14 @@ def team(conn=Depends(get_conn), auth: Auth = Depends(admin)):
                              GROUP BY task, item_id HAVING COUNT(*)>=2) GROUP BY task""", (pid,)):
         if r["task"] in summary:
             summary[r["task"]]["shared_items"] = r["n"]
+    coverage = {t: {"total": totals.get(t, 0), "zero": totals.get(t, 0), "one": 0, "two_plus": 0} for t in tasks.TASKS}
+    # how many reviewers gave each item a real answer (skips do not count): the pool is covered when few items have none
+    for r in conn.execute("""SELECT task, n, COUNT(*) AS items FROM (SELECT task, item_id, COUNT(*) AS n FROM decisions WHERE package_id=? AND decision<>'skip'
+                             GROUP BY task, item_id) GROUP BY task, n""", (pid,)):
+        c = coverage.get(r["task"])
+        if c is not None:
+            c["one" if r["n"] == 1 else "two_plus"] += r["items"]
+            c["zero"] = max(0, c["zero"] - r["items"])
     ctl_per, ctl_tot = control_results(conn, pid)
     has_ann = store.meta_row(conn, pid) is not None
     users = []
@@ -196,5 +271,5 @@ def team(conn=Depends(get_conn), auth: Auth = Depends(admin)):
                       "controls": ctl_per.get(u["username"], {"control_n": 0, "control_accepted": 0, "regular_n": 0, "regular_accepted": 0,
                                                               "control_rate": None, "regular_rate": None})})
     rep = export.agreement_report(conn)
-    return {"package_id": pid, "tasks": summary, "users": users, "agreement": rep["agreement"],
+    return {"package_id": pid, "tasks": summary, "coverage": coverage, "users": users, "agreement": rep["agreement"],
             "controls": {"overall": ctl_tot, "per_reviewer": ctl_per}, "annotate": has_ann}

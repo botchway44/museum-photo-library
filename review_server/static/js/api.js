@@ -156,6 +156,7 @@
       packageInfo: function () { return request('GET', '/api/package'); },
       progress: function () { return request('GET', '/api/progress'); },
       overview: function () { return request('GET', '/api/overview'); },
+      prefs: function () { return request('GET', '/api/me/prefs'); },
       setPrefs: function (body) { return request('PUT', '/api/me/prefs', { body: body }); },
       queue: function (task) { return request('GET', '/api/tasks/' + enc(task) + '/queue'); },
       item: function (task, id, details) { return request('GET', '/api/tasks/' + enc(task) + '/items/' + enc(id) + (details ? '?details=1' : '')).then(function (j) { return j && j.item ? j.item : j; }); },

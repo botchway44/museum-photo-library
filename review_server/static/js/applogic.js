@@ -3,25 +3,37 @@
 (function (root) {
   'use strict';
 
-  // Plain-language task descriptions. `sec` = ROUGH seconds per item, an assumption (nobody has timed the museum staff), used only for
-  // the "about N minutes" hint; the page says it is a rough estimate.
+  // Plain-language task descriptions. `why` is the one-line reason shown on the Home card and as the banner at the top of the task: it says
+  // what the computer did and what the person's answer is for. No jargon, and nothing about which suggestions are deliberately weak.
+  // There are NO per-task time constants here: the time estimate comes from the person's own measured pace (see paceFor), with one
+  // stated default for people who have not been timed yet.
+  var DEFAULT_SEC = 25;
   var TASK_INFO = [
-    { id: 'pair', title: 'Same person?', sub: 'Compare two faces', sec: 10,
-      purpose: 'Look at two faces cut from different photographs and say whether they show the same person.' },
-    { id: 'label', title: 'Is the name right?', sub: 'Name check', sec: 20,
-      purpose: 'Check whether the name taken from a photograph’s file name fits the people in that photograph.' },
-    { id: 'dup', title: 'Same photograph?', sub: 'Compare two scans', sec: 20,
-      purpose: 'Decide whether two scans are the same photograph, the same sitting, or different photographs.' },
-    { id: 'alias', title: 'Same name?', sub: 'Spelling check', sec: 25,
-      purpose: 'Say whether two spellings of a name, such as Gracie and Grace, belong to the same person.' }
+    { id: 'pair', title: 'Same person?', sub: 'Compare two faces',
+      purpose: 'Look at two faces cut from different photographs and say whether they show the same person.',
+      why: 'The computer thinks these two faces may be the same person. Your answer tells us whether it is right.' },
+    { id: 'label', title: 'Is the name right?', sub: 'Name check',
+      purpose: 'Check whether the name taken from a photograph’s file name fits the people in that photograph.',
+      why: 'Each photograph’s file name says who is in it. Your answer tells us whether that name really fits the person we see.' },
+    { id: 'dup', title: 'Same photograph?', sub: 'Compare two scans',
+      purpose: 'Decide whether two scans are the same photograph, the same sitting, or different photographs.',
+      why: 'The computer found two scans that look alike. Your answer tells us whether they are the same photograph, so we can tidy up the collection.' },
+    { id: 'alias', title: 'Same name?', sub: 'Spelling check',
+      purpose: 'Say whether two spellings of a name, such as Gracie and Grace, belong to the same person.',
+      why: 'The same person is sometimes spelled two ways in the file names. Your answer tells us whether we can treat them as one person.' }
   ];
-  var ANNOTATE_INFO = { id: 'annotate', title: 'Face labelling', sub: 'Mark and name faces', sec: 150,
-    purpose: 'Draw a box around each face in a photograph and, where you can tell, say who it is.' };
+  var ANNOTATE_INFO = { id: 'annotate', title: 'Face labelling', sub: 'Mark and name faces',
+    purpose: 'Draw a box around each face in a photograph and, where you can tell, say who it is.',
+    why: 'The computer tries to find the faces in old photographs. Your boxes and names show us what it found, what it missed and who is who.' };
+  var BROWSE_INFO = { id: 'browse', title: 'Browse and comment', sub: 'Optional',
+    purpose: 'Look around the collection, and leave a comment or flag a photograph that looks wrong. Best done last, because it shows the computer’s suggestions.',
+    why: 'Look around the collection and tell us about anything that looks wrong. Your notes help us fix mistakes.' };
   var TASK_IDS = TASK_INFO.map(function (t) { return t.id; });
   var NOT_SURE = { skip: 1, unsure: 1, cant_tell: 1 };
 
   function info(id) {
     if (id === 'annotate') return ANNOTATE_INFO;
+    if (id === 'browse') return BROWSE_INFO;
     for (var i = 0; i < TASK_INFO.length; i++) if (TASK_INFO[i].id === id) return TASK_INFO[i];
     return null;
   }
@@ -40,9 +52,23 @@
     var state = !total ? 'empty' : answered >= total ? 'done' : answered > 0 ? 'started' : 'new';
     return { total: total, answered: answered, notSure: num(p.skipped), remaining: total - answered, pct: percent(answered, total), state: state };
   }
-  function minutesLeft(id, remaining) {
-    var t = info(id);
-    return t ? Math.ceil(num(remaining) * t.sec / 60) : 0;
+  // ---------------------------------------------------------------- time estimate from the person's own pace
+  // pace = the server's overview.pace: {default_sec, all:{n, median_sec}, tasks:{id:{n, median_sec}}}; median_sec is null until the person has
+  // been timed on enough answers (breaks over 3 minutes are already left out by the server). Order of preference: the person's median on this
+  // task, then their median over all review tasks, then the default of 25 seconds. Face labelling has no default: it is only estimated from
+  // the person's own measured pace, otherwise the card just counts the images left.
+  function paceFor(id, pace) {
+    pace = pace || {};
+    var t = pace.tasks && pace.tasks[id], a = pace.all;
+    if (t && num(t.median_sec)) return { sec: num(t.median_sec), measured: true, n: num(t.n) };
+    if (id !== 'annotate' && a && num(a.median_sec)) return { sec: num(a.median_sec), measured: true, n: num(a.n) };
+    if (id === 'annotate') return { sec: 0, measured: false, n: 0 };
+    return { sec: num(pace.default_sec) || DEFAULT_SEC, measured: false, n: 0 };
+  }
+  function minutesLeft(id, remaining, pace) {
+    if (!info(id)) return 0;
+    var p = paceFor(id, pace);
+    return p.sec ? Math.ceil(num(remaining) * p.sec / 60) : 0;
   }
   function timeText(minutes) {
     minutes = num(minutes);
@@ -51,6 +77,15 @@
     if (minutes < 90) return 'about ' + minutes + ' minutes';
     var h = Math.round(minutes / 6) / 10;
     return 'about ' + h + ' hours';
+  }
+  // "12 left, about 5 minutes at your pace" / "... (typical pace: 25 seconds each)" / "3 images left" (no estimate); '' when nothing is left
+  function leftText(id, remaining, pace) {
+    remaining = num(remaining);
+    if (!remaining) return '';
+    var p = paceFor(id, pace);
+    if (!p.sec) return remaining + (remaining === 1 ? ' image left' : ' images left');
+    var t = timeText(minutesLeft(id, remaining, pace));
+    return remaining + ' left, ' + t + (p.measured ? ' at your pace' : ' at a typical pace of ' + Math.round(p.sec) + ' seconds each');
   }
   // the next whole-number percentage mark (25, 50, 75, 100) crossed when `before` answers became `after`; null if none
   function milestone(before, after, total) {
@@ -103,16 +138,18 @@
   // everything the home page needs about one card, from the overview
   function cards(ov) {
     ov = ov || {};
+    var pace = ov.pace;
     var out = TASK_INFO.map(function (t) {
       var p = taskProgress((ov.tasks || {})[t.id]), n = ((ov.tasks || {})[t.id] || {}).next_item_id || null;
-      return { id: t.id, kind: 'review', title: t.title, sub: t.sub, purpose: t.purpose, progress: p, minutes: minutesLeft(t.id, p.remaining),
+      return { id: t.id, kind: 'review', title: t.title, sub: t.sub, purpose: t.purpose, why: t.why, progress: p, minutes: minutesLeft(t.id, p.remaining, pace),
+               paceMeasured: paceFor(t.id, pace).measured, leftText: leftText(t.id, p.remaining, pace),
                href: reviewHref(t.id, p.remaining ? n : null), cta: ctaText(p.state), next: n };
     });
     var a = annotateSummary(ov.annotate);
     if (a) {
-      out.push({ id: 'annotate', kind: 'annotate', title: ANNOTATE_INFO.title, sub: ANNOTATE_INFO.sub, purpose: ANNOTATE_INFO.purpose,
+      out.push({ id: 'annotate', kind: 'annotate', title: ANNOTATE_INFO.title, sub: ANNOTATE_INFO.sub, purpose: ANNOTATE_INFO.purpose, why: ANNOTATE_INFO.why,
                  progress: { total: a.total, answered: a.answered, remaining: a.remaining, pct: a.pct, state: a.state, notSure: 0 },
-                 minutes: minutesLeft('annotate', a.remaining), lines: a.lines, cta: ctaText(a.state),
+                 minutes: minutesLeft('annotate', a.remaining, pace), paceMeasured: paceFor('annotate', pace).measured, leftText: leftText('annotate', a.remaining, pace), lines: a.lines, cta: ctaText(a.state),
                  href: annotateHref(a.next ? a.next.set : 'pilot', a.next ? a.next.image : null), next: a.next ? a.next.image : null });
     }
     return out;
@@ -129,7 +166,7 @@
     if (!pick) pick = list[0];
     var started = pick.progress.answered > 0;
     return { id: pick.id, href: pick.href, title: pick.title, resumed: resumed && started, label: resumed && started ? 'Continue where you left off' : (started ? 'Continue' : 'Up next'),
-             detail: pick.title + ' – ' + pick.progress.remaining + ' left (' + timeText(pick.minutes) + ')' };
+             detail: pick.title + ' – ' + pick.leftText };
   }
   function allDone(ov) {
     var cs = cards(ov).filter(function (c) { return c.progress.total > 0; });
@@ -216,8 +253,45 @@
   // two-finger pinch: scale by the ratio of finger distances around their midpoint
   function pinch(v, d0, d1, mx, my, w, h) { return d0 > 0 ? zoomAt(v, v.s * (d1 / d0), mx, my, w, h) : v; }
 
+  // ---------------------------------------------------------------- fitting pictures into the space that is left (no page scrolling)
+  // the largest w x h with the given aspect ratio (w / h) that fits inside W x H
+  function fitInside(W, H, aspect) {
+    W = Math.max(0, num(W)); H = Math.max(0, num(H)); aspect = num(aspect) || 1;
+    var w = Math.min(W, H * aspect);
+    return { w: Math.floor(w), h: Math.floor(w / aspect) };
+  }
+  // n pictures of one aspect ratio in a W x H box with `gap` pixels between them: the number of columns that makes each picture largest.
+  // Returns {cols, rows, w, h, scroll}: scroll is true when even the best layout makes a picture smaller than `minSize` pixels wide, in which
+  // case the pictures are given minSize and the box scrolls inside itself.
+  function bestGrid(n, W, H, aspect, gap, minSize) {
+    n = Math.max(0, Math.floor(num(n))); gap = num(gap); minSize = num(minSize) || 0; aspect = num(aspect) || 1;
+    if (!n) return { cols: 0, rows: 0, w: 0, h: 0, scroll: false };
+    var best = null;
+    for (var c = 1; c <= n; c++) {
+      var r = Math.ceil(n / c), f = fitInside((W - gap * (c - 1)) / c, (H - gap * (r - 1)) / r, aspect);
+      if (!best || f.w > best.w) best = { cols: c, rows: r, w: f.w, h: f.h, scroll: false };
+    }
+    if (best.w < minSize) {
+      var cols = Math.max(1, Math.floor((W + gap) / (minSize + gap)));
+      best = { cols: cols, rows: Math.ceil(n / cols), w: minSize, h: Math.floor(minSize / aspect), scroll: true };
+    }
+    return best;
+  }
+
+  // ---------------------------------------------------------------- the one-line "why" banner: which tasks a person has closed
+  // The list is the person's own preference kept on the server (prefs.why_hidden); these helpers are pure and always return a new list.
+  var WHY_TASKS = ['pair', 'label', 'dup', 'alias', 'annotate', 'browse'];
+  function whyHidden(list, task) { return Array.isArray(list) && list.indexOf(task) >= 0; }
+  function whyHide(list, task) {
+    var out = (Array.isArray(list) ? list : []).filter(function (t) { return WHY_TASKS.indexOf(t) >= 0 && t !== task; });
+    if (WHY_TASKS.indexOf(task) >= 0) out.push(task);
+    return WHY_TASKS.filter(function (t) { return out.indexOf(t) >= 0; });
+  }
+  function whyShow(list, task) { return (Array.isArray(list) ? list : []).filter(function (t) { return WHY_TASKS.indexOf(t) >= 0 && t !== task; }); }
+
   var exp = {
-    TASK_INFO: TASK_INFO, ANNOTATE_INFO: ANNOTATE_INFO, TASK_IDS: TASK_IDS, info: info,
+    TASK_INFO: TASK_INFO, ANNOTATE_INFO: ANNOTATE_INFO, BROWSE_INFO: BROWSE_INFO, TASK_IDS: TASK_IDS, DEFAULT_SEC: DEFAULT_SEC, info: info,
+    paceFor: paceFor, leftText: leftText, fitInside: fitInside, bestGrid: bestGrid, whyHidden: whyHidden, whyHide: whyHide, whyShow: whyShow,
     ago: ago, percent: percent, taskProgress: taskProgress, minutesLeft: minutesLeft, timeText: timeText, milestone: milestone,
     reviewHref: reviewHref, annotateHref: annotateHref, annotateSummary: annotateSummary, cards: cards, ctaText: ctaText,
     pickContinue: pickContinue, allDone: allDone, nextTaskWithWork: nextTaskWithWork, navKey: navKey, navItems: navItems,

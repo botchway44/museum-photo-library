@@ -749,6 +749,7 @@
       { h: 'Moving around', rows: [['\u2190 / \u2192', 'Previous or next image'], ['Ctrl / Cmd + Z', 'Undo (50 steps)'], ['1-9', 'Select a box by number'], ['Del', 'Remove a manual box (press twice)']] },
       { h: 'Zoom and pan', rows: [['+ / -', 'Zoom in or out'], ['0', 'Fit the picture'], ['Mouse wheel', 'Zoom at the pointer'], ['Space + drag', 'Move the picture']] }];
   });
+  if (window.Why) window.Why.ready(function () { window.Why.mount($('#why'), 'annotate'); });
   init();
   window.__annotate = {
     ready: function () { return ready && !!entry() && !!LOADED[curKey()]; },

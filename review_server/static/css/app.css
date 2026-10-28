@@ -23,7 +23,6 @@ header.top h1{font-size:18px;margin:0 8px 0 0}
 .savebox.saved{color:var(--good);border-color:var(--good)}
 .savebox.saving{color:var(--acc);border-color:var(--acc)}
 .savebox.failed,.savebox.retrying{color:#fff;background:#a4262c;border-color:#a4262c}
-#tabs{display:flex;flex-wrap:wrap;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line);background:var(--card)}
 .tab{border:1px solid var(--line);border-bottom:none;background:var(--soft);padding:10px 14px;min-height:44px;font:inherit;font-size:15px;cursor:pointer;border-radius:8px 8px 0 0;color:var(--fg)}
 .tab.on{background:var(--bg);font-weight:700;border-color:var(--mut)}
 main{padding:14px;max-width:1100px;margin:0 auto}
@@ -36,9 +35,7 @@ h2{font-size:20px;margin:16px 0 8px}
 .card-box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
 .field{margin:12px 0}
 .field label,.lbl{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
-.pairrow{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin:10px 0}
 figure{margin:0;text-align:center}
-figure img{width:min(300px,42vw);height:min(300px,42vw);object-fit:contain;background:var(--soft);border:1px solid var(--line);display:block}
 figcaption{font-size:14px;color:var(--mut)}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0;align-items:center}
 .row.small{margin:6px 0}
@@ -61,13 +58,10 @@ textarea,input[type=text],input[type=password],input[type=search],select{font:in
 .msg{min-height:1.4em;font-weight:600;color:var(--good);margin:6px 14px}
 .msg.bad,.err{color:var(--bad);font-weight:600}
 .err{min-height:1.4em}
-.photos{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}
-.photos .ph{flex:1 1 320px;max-width:520px}
-.photos.big .ph{max-width:540px}
 .wrap{position:relative;display:block;max-width:100%}
 .wrap.zoomed{overflow:hidden}
 .wrap .zoominner{position:relative;display:block;width:100%;height:100%;transform-origin:0 0}
-.wrap img{width:100%;height:100%;display:block;background:var(--soft);user-select:none;-webkit-user-drag:none}
+.wrap img{width:100%;height:100%;object-fit:contain;display:block;background:var(--soft);user-select:none;-webkit-user-drag:none}
 .wrap.zoomed{touch-action:none;cursor:grab}
 .wrap.zoomed.dragging{cursor:grabbing}
 .wrap.zoomed .box span{display:none}
@@ -76,7 +70,7 @@ textarea,input[type=text],input[type=password],input[type=search],select{font:in
 @media (hover:none){.zctl{opacity:.95}}
 .zbtn{min-width:36px;min-height:36px;padding:0 8px;font:600 15px system-ui,sans-serif;border:1px solid rgba(255,255,255,.7);background:rgba(20,22,26,.78);color:#fff;border-radius:6px;cursor:pointer}
 .zbtn:hover{background:rgba(20,22,26,.95)}
-.zoomfig{position:relative;overflow:hidden;width:min(300px,42vw);height:min(300px,42vw);border:1px solid var(--line);background:var(--soft)}
+.zoomfig{position:relative;overflow:hidden;border:1px solid var(--line);background:var(--soft)}
 .zoomfig .zoominner{display:block;width:100%;height:100%;transform-origin:0 0}
 .zoomfig img{width:100%;height:100%;object-fit:contain;border:0;display:block;user-select:none;-webkit-user-drag:none}
 .zoomfig.zoomed{touch-action:none;cursor:grab}
@@ -89,9 +83,6 @@ textarea,input[type=text],input[type=password],input[type=search],select{font:in
 .box.sel span{background:#1fbf5b}
 .bigname{font-size:19px;margin:8px 0}
 .tag{font-size:13px;color:var(--warn)}
-.cols{display:flex;gap:18px;flex-wrap:wrap}
-.col{flex:1 1 300px;max-width:520px}
-.col .ph{margin-bottom:8px}
 .details{font-size:13px;background:var(--note);border:1px solid var(--noteline);padding:6px 8px;border-radius:4px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
 .card{background:var(--card);border:1px solid var(--line);cursor:pointer;padding:4px;font-size:12px;word-break:break-word;text-align:left;font-family:inherit;color:inherit;border-radius:6px}
@@ -142,32 +133,44 @@ th{background:var(--soft)}
 }
 
 /* ---------------------------------------------------------------- home page */
-.hello h1{font-size:28px;margin:6px 0 4px}
-.hello p{margin:0 0 6px;color:var(--mut);max-width:760px}
-.hero{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--acc);border-radius:12px;padding:18px 20px;margin:16px 0;box-shadow:var(--shadow)}
+.homehead{display:grid;grid-template-columns:1fr;gap:6px 18px;align-items:center}
+@media (min-width:940px){.homehead{grid-template-columns:1fr minmax(440px,600px)}}
+.hello h1{font-size:24px;margin:2px 0 2px}
+.hello p{margin:0 0 4px;color:var(--mut);max-width:760px}
+.hero{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--acc);border-radius:12px;padding:8px 14px;margin:4px 0;box-shadow:var(--shadow)}
 .hero .what{flex:1 1 320px}
-.hero .what b{display:block;font-size:19px}
-.hero .what span{color:var(--mut)}
+.hero .what b{display:block;font-size:17px}
+.hero .what span{color:var(--mut);font-size:15px}
 .hero.done{border-left-color:var(--good)}
-.hero .b.primary{font-size:18px;padding:14px 26px}
-.sessionline{font-size:14px;color:var(--mut);margin:0 0 6px}
-.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:16px;margin:14px 0 26px}
-.tcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
+.hero .b.primary{font-size:16px;padding:8px 18px;min-height:44px}
+.sessionline{font-size:14px;color:var(--mut);margin:0 0 4px}
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px;margin:6px 0 0}
+@media (min-width:1100px){.tcards{grid-template-columns:repeat(3,1fr)}}
+.tcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;gap:5px;box-shadow:var(--shadow)}
+.tcard .cardhead{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}
 .tcard h3{margin:0;font-size:19px}
-.tcard .sub{font-size:13px;color:var(--mut);margin-top:-4px}
-.tcard .purpose{margin:0;color:var(--fg)}
-.tcard .counts{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mut);flex-wrap:wrap}
+.tcard .sub{font-size:13px;color:var(--mut)}
+.tcard .purpose{margin:0;color:var(--fg);font-size:14px;line-height:1.4}
+.tcard .why{margin:0;font-size:13px;line-height:1.4;color:var(--fg);background:var(--sel);border-left:3px solid var(--acc);border-radius:0 6px 6px 0;padding:4px 8px}
+.progrow{display:flex;align-items:center;gap:10px}
+.progrow .meter{flex:1}
+.tcard .counts{display:flex;gap:10px;font-size:14px;color:var(--mut);white-space:nowrap}
 .tcard .counts b{color:var(--fg)}
-.tcard .lines{margin:0;padding:0;list-style:none;font-size:14px;color:var(--mut)}
-.tcard .lines li{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
-.tcard .foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:6px}
+.tcard .lines{margin:0;padding:0;list-style:none;font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:0 14px}
+.tcard .lines li{display:flex;gap:6px;padding:1px 0}
+.tcard .foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:4px}
+.tcard .foot .est{flex:1 1 150px}
 .tcard.done{border-color:var(--good)}
 .tcard .statepill{font-size:12px}
 .meter{height:10px;border-radius:6px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
 .meter .fill{display:block;height:100%;background:var(--acc);border-radius:6px;transition:width .5s ease}
 .meter.good .fill{background:var(--good)}
 .est{font-size:13px;color:var(--mut)}
-.homefoot{color:var(--mut);font-size:14px;max-width:760px}
+.homefoot{color:var(--mut);font-size:13px;max-width:none;margin:0}
+body[data-page=home] main{padding:2px 14px 0;max-width:1340px}
+body[data-page=home] .appnav{min-height:44px}
+body[data-page=home] .navlink{min-height:44px}
+body[data-page=home] #banner{font-size:12px;padding:2px 10px}
 
 /* ---------------------------------------------------------------- dialogs (tour, cheat sheet), toast, celebration, done card */
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:100;padding:12px}
@@ -217,3 +220,87 @@ th{background:var(--soft)}
 .low{color:var(--warn)}
 @media (max-width:760px){.b{padding:12px 14px}.topbtns{margin-left:0}.hello h1{font-size:23px}}
 @media print{.appnav,#banner{display:none}}
+
+/* ---------------------------------------------------------------- task pages (body.tk): one screen, no page scrolling
+ * The page is exactly as tall as the window. The top bars are slim; the middle (question, pictures) takes whatever is left and the pictures are
+ * sized to fit it (script: review.js layoutFits); the answer buttons and the progress line are the last things on the screen, always visible.
+ * Only optional panels (a note drawer, the details, a side column with a long list, the browse list) scroll inside themselves. */
+body.tk{height:100vh;height:100dvh;display:flex;flex-direction:column}
+body.tk>*{flex:none}
+.tk #banner{font-size:12px;padding:2px 10px;line-height:1.4}
+.tk .appnav{min-height:42px;padding:0 10px}
+.tk .navlink{min-height:42px;font-size:14px}
+.tk .brand{padding:4px 0;font-size:16px}
+.taskbar{display:flex;align-items:flex-end;gap:10px;padding:4px 14px 0;background:var(--card);border-bottom:1px solid var(--line)}
+#tabs{display:flex;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+.tk .tab{min-height:36px;padding:3px 12px;font-size:14px;white-space:nowrap;flex:none}
+.taskbar .who,.taskbar .savebox{align-self:center;white-space:nowrap;margin-bottom:2px}
+#why{display:flex;align-items:center;gap:8px;padding:3px 14px;background:var(--sel);border-bottom:1px solid var(--line);font-size:14px;line-height:1.3}
+#why .whytext{flex:1;min-width:0}
+.whyclose{flex:none;width:32px;height:32px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--fg);font:20px/1 system-ui,sans-serif;cursor:pointer}
+.whyclose:hover{background:var(--soft)}
+.whyclose:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.tk .msg{margin:0 14px;min-height:0}
+.tk .msg:empty,body[data-page=home] .msg:empty{display:none}
+.tk main{flex:1 1 0;min-height:0;display:flex;flex-direction:column;width:100%;max-width:1500px;margin:0 auto;padding:6px 14px 2px}
+.qline{flex:none;margin:0 0 6px;color:var(--mut);font-size:15px;line-height:1.35;max-width:none}
+.stage{flex:1 1 0;min-height:0;display:flex;gap:14px;align-items:stretch;justify-content:center}
+.cell{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;margin:0}
+.pbox{flex:1 1 0;min-height:0;min-width:0;position:relative}
+.pbox>.wrap,.pbox>.zoomfig{position:absolute;inset:0;margin:auto;max-width:none}
+.pbox>.wrap{display:block}
+.capline{flex:none;display:flex;gap:4px 12px;justify-content:center;flex-wrap:wrap;padding-top:3px;font-size:14px;color:var(--mut);text-align:center;min-height:21px}
+.capname{font-weight:600}
+.side{flex:0 0 clamp(240px,26vw,340px);min-height:0;overflow-y:auto;padding:0 4px}
+.side.wide{flex-basis:clamp(280px,34vw,460px)}
+.side .bigname{margin:0 0 6px;font-size:18px}
+.side h3{margin:0 0 4px;font-size:17px}
+.side h4{margin:8px 0 2px}
+.stage.cols .col{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
+.stage.cols .col h3{margin:0 0 4px;font-size:17px;text-align:center}
+.agrid{flex:1 1 0;min-height:0;display:flex;flex-wrap:wrap;gap:8px;align-content:center;justify-content:center}
+.agrid.scrolls{overflow:auto;align-content:flex-start}
+.gcell{position:relative;flex:none}
+.gcell>.wrap{position:absolute;inset:0;margin:auto;max-width:none}
+.donestage{align-items:center;overflow:auto}
+.donestage .donecard{margin:auto}
+/* the one control bar (class ctl) at the bottom of every task page: row 1 answers, row 2 toolbar; same left and right edges as the pictures above */
+.ctl{flex:none;width:100%;display:flex;flex-direction:column;gap:6px;padding:6px 0 4px}
+.answers{flex:none;justify-content:center;margin:0;gap:8px;flex-wrap:wrap}
+.tk .answers .b,.tk .answers .b.ghost{flex:0 0 clamp(150px,20vw,230px);height:52px;min-height:0;padding:6px 10px;display:flex;align-items:center;justify-content:center;gap:8px;text-align:center;line-height:1.2}
+.tk .answers[data-n="5"] .b,.tk .answers[data-n="5"] .b.ghost{flex-basis:clamp(130px,17vw,196px);font-size:14px;padding:4px 8px}
+.tk .answers[data-n="1"] .b{flex-basis:clamp(220px,30vw,320px)}
+.answers .b kbd{margin-left:0}
+.toolbar{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}
+.tbl,.tbr{display:flex;gap:8px;align-items:center;flex-wrap:nowrap}
+.tbm{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;text-align:center;font-size:13px;color:var(--mut)}
+.tbm .pos{font-size:14px;color:var(--fg);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbm .sessionline{font-size:12px;margin:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbar{display:block;width:min(100%,260px);height:5px;border-radius:3px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
+.tbar i{display:block;height:100%;background:var(--acc)}
+.tk .b.tb{min-height:40px;min-width:40px;padding:4px 14px;font-size:14px;white-space:nowrap}
+.ctlhint{margin:0;text-align:center;font-size:12px;color:var(--mut);line-height:1.3}
+.drawers{flex:none;max-height:20vh;overflow:auto}
+.drawers .details{margin-bottom:0}
+.notewrap{margin:0}
+.dialog textarea,.dialog input[type=text],.dialog select{max-width:none}
+.browsebar{flex:none;margin:2px 0 6px}
+.browsebar .lbl{margin:0}
+.browsebar input{width:min(360px,50vw)}
+.gridscroll{flex:1 1 0;min-height:0;overflow:auto;align-content:start;margin-top:0}
+.tk .rtoast{top:92px;bottom:auto;left:auto;right:14px;transform:none}
+@media (max-width:1180px){.taskbar .who{display:none}}
+@media (max-height:680px){
+  .tk .qline{font-size:14px;margin-bottom:3px}
+  .tk .tab{min-height:32px}
+  .tk .answers .b,.tk .answers .b.ghost{height:44px;padding:4px 10px}
+  .tk .b.ghost,.tk .b.ghost.tb{min-height:36px}
+  .ctlhint{display:none}
+  .tk .appnav,.tk .navlink{min-height:38px}
+  .capline{min-height:0;font-size:13px}
+}
+@media (max-width:719px){
+  .stage.single{flex-direction:column}
+  .side,.side.wide{flex:0 0 auto;max-height:34%}
+}

@@ -10,8 +10,8 @@
 <div id="authwarn" class="hidden" role="alert">Your session has ended. Your unsaved work is kept; sign in again to save it.</div>
 <div id="savefail" class="hidden" role="alert"><span id="savefail-text"></span> <button id="b-retry" type="button" class="b">Retry</button></div>
 <div id="appnav"></div>
-<div id="modebar" role="status"></div>
-<div id="policy"><span id="policy-text"></span> <a id="policy-link" href="/api/annotate/policy" target="_blank" rel="noopener">Full policy</a></div>
+<div id="why" class="why hidden"></div>
+<div class="annstrip"><div id="modebar" role="status"></div><div id="policy"><span id="policy-text"></span> <a id="policy-link" href="/api/annotate/policy" target="_blank" rel="noopener">Full policy</a></div></div>
 <header class="annhead">
   <a class="b ghost" href="home.html">Home</a>
   <button id="prev" type="button" class="b ghost" title="Previous image (left arrow / [)">&larr; Prev</button>
@@ -27,14 +27,6 @@
   <select id="set-switch" aria-label="Image set" title="Image set" hidden></select>
   <strong id="progress"></strong>
   <span id="who" class="who"></span>
-  <button id="b-new" type="button" class="b ghost">New box (n)</button>
-  <button id="b-accept" type="button" class="b ghost">Accept (a)</button>
-  <button id="b-reject" type="button" class="b ghost">Reject (r)</button>
-  <button id="b-unass" type="button" class="b ghost">Unassessable (u)</button>
-  <button id="b-done" type="button" class="b ghost">Image done (d)</button>
-  <button id="b-reopen" type="button" class="b ghost" title="Undo done/skip (o)">Re-open (o)</button>
-  <button id="b-skip" type="button" class="b ghost">Skip image (k)</button>
-  <button id="b-undo" type="button" class="b ghost" title="Ctrl/Cmd-Z, 50 steps">Undo</button>
   <button id="b-zout" type="button" class="b ghost" title="Zoom out (-)">&minus;</button><button id="b-zreset" type="button" class="b ghost" title="Fit (0)">Fit</button><button id="b-zin" type="button" class="b ghost" title="Zoom in (+)">+</button>
   <button id="b-save" type="button" class="b ghost">Save now (s)</button>
   <span id="savebox" class="savebox" role="status" aria-live="polite">Loading...</span>
@@ -45,6 +37,16 @@
 <main class="annmain">
   <div id="viewer"><div id="stage"><img id="pic" alt="annotation image"><svg id="overlay"></svg><div id="lock-note" hidden></div></div></div>
   <aside>
+    <div class="tools" role="group" aria-label="Face tools">
+      <button id="b-new" type="button" class="b ghost">New box (n)</button>
+      <button id="b-accept" type="button" class="b ghost">Accept (a)</button>
+      <button id="b-reject" type="button" class="b ghost">Reject (r)</button>
+      <button id="b-unass" type="button" class="b ghost">Unassessable (u)</button>
+      <button id="b-done" type="button" class="b ghost">Image done (d)</button>
+      <button id="b-skip" type="button" class="b ghost">Skip image (k)</button>
+      <button id="b-reopen" type="button" class="b ghost" title="Undo done/skip (o)">Re-open (o)</button>
+      <button id="b-undo" type="button" class="b ghost" title="Ctrl/Cmd-Z, 50 steps">Undo</button>
+    </div>
     <div><span id="decision"></span> <span id="pending"></span></div>
     <div id="unlock-area" hidden>
       <p class="tag">You finished this image blind. You can now look at the model boxes and review them (the assisted pass).</p>
@@ -91,14 +93,14 @@
       <button id="f-del" type="button" class="b ghost" hidden>Delete manual box (Del, twice)</button>
       <button id="f-reset" type="button" class="b ghost" hidden>Reset to model box (x)</button>
     </div>
-    <div class="keys">
+    <details class="keys"><summary>Keyboard help</summary>
       <b>Keys</b>: &larr;/&rarr; or [ ] image; drag empty area = new box; click/Tab/1-9 select box; drag to move, handles to resize
       (small boxes: handles sit outside the corners);
       a accept, r reject, u unassessable, x reset moved model box, d image done, o re-open, k skip image (pick a reason),
       Del twice removes a manual box, Ctrl/Cmd-Z undo (50 steps), s save now, f edit name, Esc deselect. Keys are off while you type in a field.<br>
       <b>View</b>: wheel zoom at cursor, + / - / 0 zoom/fit, pan = Space+drag, Shift+drag, middle-drag, or h (hand mode).
       <span id="hint"></span><br>Your work is saved to the server under your account as you go (see the indicator at the top).
-    </div>
+    </details>
   </aside>
 </main>
 <div id="conflict" hidden role="alertdialog" aria-labelledby="conflict-title"><div class="box2">
@@ -115,6 +117,7 @@
 <script src="js/applogic.js"></script>
 <script src="js/api.js"></script>
 <script src="js/nav.js"></script>
+<script src="js/why.js"></script>
 <script src="js/savequeue.js"></script>
 <script src="js/webcore.js"></script>
 <script src="js/annotatecore.js"></script>

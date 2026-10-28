@@ -272,8 +272,12 @@ def run_scenario(c, base, cfg, check):
     check("pair: 4 decisions on the server", [q["decisions"][i]["decision"] for i in ids] == ["same", "different", "cant_tell", "skip"], str(q["decisions"]))
     # note with hostile text + undo
     nid = c.ev("(function(){var r=__review;return r.queue('pair')[r.cur().pair]})()")
+    c.key("n")
+    c.wait("document.getElementById('note') && document.querySelector('.overlay')", 5, "note popup")
     c.type_into("#note", HOSTILE)
     c.key("Escape")
+    c.wait("!document.querySelector('.overlay')", 5, "note popup closed by Escape")
+    check("note: text kept after the popup closed", c.ev("(function(){var r=__review;return document.getElementById('btn-note').textContent})()") == "Note")
     c.click("#btn-different")
     saved_ok(c)
     q = page_get(c, "/api/tasks/pair/queue")["json"]
@@ -345,10 +349,14 @@ def run_scenario(c, base, cfg, check):
     time.sleep(0.6)
     check("browse: search runs", c.ev("document.querySelectorAll('#grid .card').length") >= 1)
     c.ev("document.querySelector('#grid .card').click()")
+    c.wait("document.getElementById('btn-commentbox')", 10)
+    c.click("#btn-commentbox")
     c.wait("document.getElementById('comment')", 10)
     c.type_into("#comment", HOSTILE)
     c.click("#btn-comment")
     c.wait("document.querySelector('#msg').textContent==='Comment saved.'", 5)
+    c.click("#btn-commentbox")
+    c.wait("document.getElementById('flagnote')", 10)
     c.type_into("#flagnote", HOSTILE2)
     c.click("#btn-flag")
     saved_ok(c)
@@ -357,7 +365,11 @@ def run_scenario(c, base, cfg, check):
     # XSS inert so far
     check("xss: nothing executed", c.ev("window.__xss===undefined"))
     check("xss: hostile text shown as text only", c.ev("document.querySelectorAll('img[src=x], script:not([src])').length") == 0)
+    c.click("#btn-commentbox")
+    c.wait("document.getElementById('comment')", 10)
     check("xss: comment box shows literal text", c.ev("document.getElementById('comment').value") == HOSTILE)
+    c.key("Escape")
+    c.wait("!document.querySelector('.overlay')", 5)
 
     # ---- reload: everything restored
     before = c.ev("(function(){var d=__review.state().decisions,o={};Object.keys(d).forEach(k=>o[k]=d[k].decision+'|'+d[k].note+'|'+d[k].face_id+'|'+d[k].corrected_name);return o})()")

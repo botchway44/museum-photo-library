@@ -401,6 +401,128 @@ def build_alias_items(alias_rows, people_rows, max_photos=4, dbl_frac=0.25, seed
     return items
 
 
-def workload_estimate(counts, sec_per_item=4.0):
-    """minutes per task if one reviewer did every item at sec_per_item seconds each."""
+def workload_estimate(counts, sec_per_item=25.0):
+    """minutes per task if one reviewer did every item at sec_per_item seconds each (25 s is the pace one person measured on the
+    'Same person?' task: 11 answers in 5 minutes; it is a planning figure, the app measures each reviewer's own pace)."""
     return {k: round(v * sec_per_item / 60.0, 1) for k, v in counts.items()}
+
+
+# ---------------------------------------------------------------- small first package (--pairs-limit and friends)
+
+SMALL_FIRST_ASK = dict(pairs=50, labels=30, dups=20, aliases=12, groups=10)
+# Held-out decision cutoff on cosine similarity: 0.277, chosen on validation people only (docs/results/poc_linking_report.md, section
+# "Threshold"); on test people it accepted 30 of 33 same-person pairs and 37 of 7699 different-person pairs. Only ~33 same-person test
+# pairs back it, so "near the cutoff" means "where the model's own score cannot settle the answer", nothing more.
+HELD_OUT_CUTOFF = 0.277
+SMALL_IMAGE_CAP = 2   # a photograph appears in at most this many selected pairs (more variety for a short ask)
+
+
+def _take(order, n, used, image_cap):
+    """Greedy: the first n pairs of `order` whose photographs are not over `image_cap` uses; `used` (Counter) is updated."""
+    got = []
+    for p in order:
+        if len(got) >= n:
+            break
+        if used[p["ia"]] >= image_cap or used[p["ib"]] >= image_cap:
+            continue
+        used[p["ia"]] += 1
+        used[p["ib"]] += 1
+        got.append(p)
+    return got
+
+
+def select_small_pairs(pairs, limit, cutoff=HELD_OUT_CUTOFF, seed=0, strategy="informative", anchors=10, margin=0.10,
+                       same_group=None, blocked_images=(), image_cap=SMALL_IMAGE_CAP):
+    """About `limit` pairs for a first, short ask. Returns (selected pairs in review order, report).
+    never included: pairs touching `blocked_images` (the blind subset) and pairs for which same_group(pair) is true (same photograph).
+    strategy 'informative' = most informative first:
+      * `anchors` clear positives (real suggestions scoring >= cutoff + margin) and `anchors` clear negatives (the deliberately unrelated
+        low-score pairs, then different-name pairs), sampled with a seeded RNG, so the reviewers' answers calibrate the answer key;
+      * the rest: real suggestions whose score is nearest the cutoff (uncertain: the model cannot settle them), nearest first.
+      Review order (field `pri`, 1 = first): uncertain pairs nearest the cutoff first, with the anchors spread evenly through the list
+      (positive and negative alternating), so that the shared core every reviewer sees first contains both kinds.
+    strategy 'random' = a seeded random sample of the whole pool (no anchors; same exclusions).
+    Deterministic given the inputs and the seed. Anchors fall short (and the report says so) when the pool has too few."""
+    blocked = set(blocked_images)
+    ok = [p for p in sorted(pairs, key=lambda p: p["id"]) if p["ia"] not in blocked and p["ib"] not in blocked and p["ia"] != p["ib"]
+          and not (same_group and same_group(p))]
+    removed = len(pairs) - len(ok)
+    rep = dict(strategy=strategy, limit=limit, cutoff=cutoff, margin=margin, seed=seed, pool=len(pairs), excluded_blind_or_same_photograph=removed)
+    used = Counter()
+    if strategy == "random":
+        order = sorted(ok, key=lambda p: (hash32("%s|small|random|%s" % (seed, p["id"])), p["id"]))
+        sel = _take(order, limit, used, image_cap)
+        out = [dict(p, pri=k + 1) for k, p in enumerate(sel)]
+        rep.update(selected=len(out), anchors_positive=0, anchors_negative=0, uncertain=len(out))
+        return out, rep
+    if strategy != "informative":
+        raise ValueError("unknown strategy %r" % (strategy,))
+    n_anchor = min(anchors, limit // 5)
+    real = [p for p in ok if p["prov"] in ("sug_unid", "sug_ident")]
+    pos_pool = [p for p in real if p["score"] >= cutoff + margin]
+    neg_pool = [p for p in ok if p["prov"] == "ctrl_low"] + [p for p in ok if p["prov"] == "ctrl_name"]
+    rng = random.Random("%s|small|anchors" % seed)
+
+    def sample(pool):
+        pool = list(pool)
+        rng.shuffle(pool)
+        return pool
+    pos = _take(sample(pos_pool), n_anchor, used, image_cap)
+    neg = _take(sample([p for p in neg_pool if p["prov"] == "ctrl_low"]) + sample([p for p in neg_pool if p["prov"] == "ctrl_name"]), n_anchor, used, image_cap)
+    chosen = {p["id"] for p in pos + neg}
+    near = sorted((p for p in real if p["id"] not in chosen and p["score"] < cutoff + margin), key=lambda p: (abs(p["score"] - cutoff), p["id"]))
+    unc = _take(near, limit - len(pos) - len(neg), used, image_cap)
+    if len(unc) + len(pos) + len(neg) < limit:   # pool too thin under the photograph cap: top up from the pool, nearest first
+        rest = [p for p in near if p not in unc]
+        unc += _take(rest, limit - len(unc) - len(pos) - len(neg), used, 10 ** 6)
+    anchors_in_order = []
+    for k in range(max(len(pos), len(neg))):
+        if k < len(pos):
+            anchors_in_order.append(pos[k])
+        if k < len(neg):
+            anchors_in_order.append(neg[k])
+    total = len(unc) + len(anchors_in_order)
+    na, merged, ui, ai = len(anchors_in_order), [], 0, 0
+    for slot in range(total):                     # an anchor takes the slot when the evenly spaced running quota steps up
+        if ai < na and (ai < ((slot + 1) * na + total // 2) // total or ui >= len(unc)):
+            merged.append(anchors_in_order[ai])
+            ai += 1
+        else:
+            merged.append(unc[ui])
+            ui += 1
+    out = [dict(p, pri=k + 1) for k, p in enumerate(merged)]
+    rep.update(selected=len(out), anchors_positive=len(pos), anchors_negative=len(neg), uncertain=len(unc),
+               uncertain_score_min=round(min((p["score"] for p in unc), default=0.0), 4), uncertain_score_max=round(max((p["score"] for p in unc), default=0.0), 4),
+               anchor_positive_score_min=round(min((p["score"] for p in pos), default=0.0), 4),
+               anchor_negative_score_max=round(max((p["score"] for p in neg), default=0.0), 4),
+               anchor_pool_positive=len(pos_pool), anchor_pool_negative=len(neg_pool),
+               anchor_slots_in_first_20=sum(1 for p in merged[:20] if p in pos or p in neg),
+               rule="anchors: %d clear positives (real suggestions with score >= cutoff %.3f + margin %.2f) and %d clear negatives (low-score controls, then different-name controls), "
+                    "seeded; the rest: real suggestions nearest the cutoff first; anchors spread evenly through the order" % (len(pos), cutoff, margin, len(neg)))
+    return out, rep
+
+
+def select_small_items(items, limit, seed, tag, prefer=None, family=None):
+    """Deterministic small sample of label / same-photograph / alias items for a first ask. prefer(item) -> smaller = earlier (tiers);
+    family(item) -> a group name, groups are taken round robin (a mix of kinds). Within a tier the order is a seeded hash. Returns
+    (items in id order, report)."""
+    key = lambda it: ((prefer(it) if prefer else 0), hash32("%s|small|%s|%s" % (seed, tag, it["id"])), it["id"])  # noqa: E731
+    ordered = sorted(items, key=key)
+    if family:
+        fam = {}
+        for it in ordered:
+            fam.setdefault(family(it), []).append(it)
+        names = sorted(fam)
+        ordered = []
+        while any(fam[n] for n in names):
+            for n in names:
+                if fam[n]:
+                    ordered.append(fam[n].pop(0))
+    sel = ordered[:limit]
+    return sorted(sel, key=lambda it: it["id"]), dict(limit=limit, pool=len(items), selected=len(sel), seed=seed)
+
+
+def select_small_ids(ids, limit, seed, tag):
+    """First `limit` of ids by a seeded hash (groups set for a first ask); returned in the original order."""
+    keep = set(sorted(ids, key=lambda i: (hash32("%s|small|%s|%s" % (seed, tag, i)), i))[:limit])
+    return [i for i in ids if i in keep]
