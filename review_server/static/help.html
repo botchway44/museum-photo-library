@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Help - Museum photo review</title>
+<link rel="stylesheet" href="css/app.css">
+</head><body data-page="help">
+<a class="skip" href="#main">Skip to the content</a>
+<div id="banner" role="note">Private museum collection - do not share outside the team.</div>
+<div id="offline" class="hidden" role="alert">You appear to be offline. Check your connection.</div>
+<div id="appnav"></div>
+<main id="main" tabindex="-1">
+<div class="prose">
+  <h1>Help</h1>
+  <p>This site helps the museum team check what a computer program guessed about the photograph collection. You look at photographs and answer short questions. Your answers are what make the guesses trustworthy. A few minutes is a real help, and you can stop at any time.</p>
+  <p class="row"><button type="button" class="b" id="help-tour">Show the quick tour again</button> <button type="button" class="b ghost" id="help-keys">Keyboard shortcuts</button> <a class="b ghost" href="home.html">Back to Home</a></p>
+
+  <div class="callout" id="no-wrong">
+    <strong>There are no wrong answers.</strong> If you are not sure, press <em>Not sure</em> or <em>Skip for now</em>. An honest “not sure” helps us more than a guess, and nobody checks how many you skip.
+  </div>
+
+  <h2 id="tasks">What each task is</h2>
+  <div class="helpgrid">
+    <section class="card-box" aria-labelledby="t-pair"><h3 id="t-pair">Same person?</h3>
+      <p>You see two faces cut out of different photographs. Say whether they look like the same person, different people, or that you are not sure. People age and change clothes and photographic style, so “not sure” is common and fine. Judge from the faces, not from a name you may have heard.</p>
+      <p class="est">Rough guess: about 10 seconds each.</p></section>
+    <section class="card-box" aria-labelledby="t-label"><h3 id="t-label">Is the name right?</h3>
+      <p>A photograph is shown with the name that was read from its file name. Say whether the name is right. If the photograph has several faces, click the face that belongs to the name. If the name is wrong you may type the right one. A name in a file name is only a lead, not a fact.</p>
+      <p class="est">Rough guess: about 20 seconds each.</p></section>
+    <section class="card-box" aria-labelledby="t-dup"><h3 id="t-dup">Same photograph?</h3>
+      <p>Two scans are shown. Say whether they are the same picture (a copy, or the same print scanned twice), the same sitting but a different frame or pose, or two different photographs.</p>
+      <p class="est">Rough guess: about 20 seconds each.</p></section>
+    <section class="card-box" aria-labelledby="t-alias"><h3 id="t-alias">Same name? (spelling check)</h3>
+      <p>Two spellings of a name appear in the file names, for example Gracie and Grace, or a nickname or a title. Say whether they are the same person. A few example photographs are shown under each spelling to help.</p>
+      <p class="est">Rough guess: about 25 seconds each.</p></section>
+    <section class="card-box" aria-labelledby="t-ann"><h3 id="t-ann">Face labelling</h3>
+      <p>For each photograph, mark every face with a box and, where you can tell, add the person’s name and how sure you are. The page links the written rules (“Full policy”) so everyone marks faces the same way.</p>
+      <p><strong>First pass without suggestions.</strong> For a few photographs the site deliberately hides the computer’s suggestions (on some screens this is called “blind”). You mark the faces you can see on your own first. After you finish such a photograph you may choose to show the computer’s boxes and compare. This lets us find out honestly what people see compared with what the computer finds.</p>
+      <p><strong>With suggestions.</strong> On the other photographs the computer’s boxes are shown and you accept, fix or reject each one. Where the site suggests “looks like” names, treat them as leads. Some of the computer’s suggestions will be wrong, so please answer from what you see.</p>
+      <p class="est">Rough guess: about 2 to 3 minutes a photograph.</p></section>
+    <section class="card-box" aria-labelledby="t-browse"><h3 id="t-browse">Browse and comment</h3>
+      <p>Optional. Look around the collection and leave a comment, or flag a photograph where a face is missing, a box is in the wrong place, or something else looks wrong. Do this last: it shows the computer’s suggestions, which could influence your answers in the other tasks.</p></section>
+  </div>
+
+  <h2 id="saving">Saving, skipping and undoing</h2>
+  <ul>
+    <li>Every answer is saved automatically. A small <em>Saved</em> message appears at the bottom of the screen, and the top of the page says “All answers saved”.</li>
+    <li>Made a slip? Press <kbd>Z</kbd> or the <em>Undo</em> button to take back your last answer. You can also go back with the arrow keys or the Back button and change an answer.</li>
+    <li>If the connection drops, your answers stay on the page and are sent when the connection comes back. Please keep the tab open until the top of the page says “All answers saved”.</li>
+    <li>Zoom in on a photograph with the <kbd>+</kbd> and <kbd>−</kbd> buttons on it, by double-clicking, or by pinching on a tablet. Drag to move around, and <em>Fit</em> shows the whole picture again.</li>
+    <li>Press <kbd>?</kbd> on any page for the list of keyboard shortcuts. You never have to use them.</li>
+  </ul>
+
+  <h2 id="data">What happens to your answers</h2>
+  <ul>
+    <li>Your answers, notes and comments are stored on the project’s private server under your username. The project team can see them, and they are put together with other reviewers’ answers to check the computer’s guesses and to build a list of confirmed names.</li>
+    <li>Nothing you do is posted publicly, and the site loads nothing from other companies’ websites.</li>
+    <li>The photographs shown here belong to the museum. Please do not take screenshots or copies, or share the address or your password.</li>
+    <li>How long answers are kept is agreed with the museum. Ask your project lead if you want to know more, or want your answers removed.</li>
+    <li>On a shared computer, always choose <em>Sign out</em> from the menu with your name at the top right.</li>
+  </ul>
+
+  <h2 id="contact">Who to contact</h2>
+  <p id="contact-line">Ask the person who gave you your login (your project lead).</p>
+  <p>If you are locked out, ask them to reset your password. If something on a page looks broken, tell them what you were doing and what the page said.</p>
+</div>
+</main>
+<script src="js/common.js"></script>
+<script src="js/applogic.js"></script>
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/help.js"></script>
+</body></html>

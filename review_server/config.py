@@ -12,6 +12,7 @@ REVIEW_MEDIA_MAX_AGE_S browser cache lifetime for photos, seconds (default 3600;
 REVIEW_ARGON2_TIME_COST / REVIEW_ARGON2_MEMORY_KIB / REVIEW_ARGON2_PARALLELISM   argon2id cost (default 3 / 47104 / 1)
 REVIEW_ARGON2_CONCURRENCY  argon2 runs allowed at once in the whole process (default 2; memory = this x memory_kib)
 REVIEW_TRUSTED_IP_DAYS     an address that logged in as a user within this many days is not locked out by other people's guesses (30)
+REVIEW_HELP_CONTACT    optional one line shown on the Help page as 'who to contact' (for example a name and an email address; default empty)
 REVIEW_AUDIT_RETENTION_DAYS  `purge` deletes audit rows older than this (default 365)
 """
 from __future__ import annotations
@@ -70,6 +71,7 @@ class Settings:
     audit_throttle_s: int = 300              # one login_locked audit row per account per this many seconds
     audit_fail_per_ip: int = 30              # login_failed audit rows one address can cause per audit_fail_window_s
     audit_fail_window_s: int = 600
+    help_contact: str = ""                  # shown on the Help page (REVIEW_HELP_CONTACT); plain text, at most 200 characters
     clock: Callable[[], float] = field(default=time.time, repr=False)
 
     @property
@@ -123,6 +125,8 @@ class Settings:
                                      ("REVIEW_TRUSTED_IP_DAYS", "trusted_ip_days", int), ("REVIEW_AUDIT_RETENTION_DAYS", "audit_retention_days", int)):
             if e.get(env_name):
                 setattr(s, attr, cast(e[env_name]))
+        if e.get("REVIEW_HELP_CONTACT"):
+            s.help_contact = " ".join(e["REVIEW_HELP_CONTACT"].split())[:200]
         for k, v in overrides.items():
             if v is not None:
                 setattr(s, k, v)

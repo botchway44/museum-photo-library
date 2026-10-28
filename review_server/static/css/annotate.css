@@ -1,7 +1,13 @@
 /* Face labelling page. A file (not inline) so the CSP stays style-src 'self'. Ported from cv_experiments/js/annotate_template.html. */
 [hidden]{display:none!important}
 body.ann{height:100vh;display:flex;flex-direction:column;background:#1d1f23;color:#e8e8e8;font:14px system-ui,sans-serif}
+body.ann{--card:#2a2d33;--fg:#e8e8e8;--mut:#aab;--line:#464a52;--soft:#33363d;--sel:#2d4560;--acc:#9cc7f5;--focus:#ffc233;--shadow:none;--good:#6c6;--bad:#f88;--field:#1d1f23}
 body.ann a{color:#9cc7f5}
+body.ann .appnav{min-height:44px;flex:none}
+body.ann .navlink{min-height:44px;font-size:14px;color:var(--fg)}
+body.ann .navlink[aria-current=page],body.ann .navlink.here{color:var(--acc)}
+body.ann .brand{font-size:15px;color:var(--fg)}
+body.ann .menupanel{background:#2a2d33}
 .ann .b{min-height:34px;padding:4px 10px;font-size:14px;background:#33363d;color:#e8e8e8;border:1px solid #666;border-radius:4px}
 .ann .b.good{border-color:#4caf50}
 .ann .b.ghost{border-color:#666;min-height:34px;padding:4px 10px;font-size:14px}

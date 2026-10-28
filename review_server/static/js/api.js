@@ -20,7 +20,7 @@
 
   // A "next" target is only ever a same-site absolute path such as /review.html?x=1.
   function safeNext(v, fallback) {
-    fallback = fallback || 'review.html';
+    fallback = fallback || 'home.html';
     if (typeof v !== 'string' || v.length > 300) return fallback;
     if (v.charAt(0) !== '/') return fallback;
     if (v.charAt(1) === '/' || v.charAt(1) === '\\') return fallback;
@@ -155,6 +155,8 @@
       changePassword: function (oldPw, newPw) { return request('POST', '/api/me/password', { body: { old: oldPw, 'new': newPw } }).then(function (r) { return loadMe(true).then(function () { return r; }, function () { return r; }); }); },
       packageInfo: function () { return request('GET', '/api/package'); },
       progress: function () { return request('GET', '/api/progress'); },
+      overview: function () { return request('GET', '/api/overview'); },
+      setPrefs: function (body) { return request('PUT', '/api/me/prefs', { body: body }); },
       queue: function (task) { return request('GET', '/api/tasks/' + enc(task) + '/queue'); },
       item: function (task, id, details) { return request('GET', '/api/tasks/' + enc(task) + '/items/' + enc(id) + (details ? '?details=1' : '')).then(function (j) { return j && j.item ? j.item : j; }); },
       putDecision: function (task, id, body) { return request('PUT', '/api/decisions/' + enc(task) + '/' + enc(id), { body: body }); },
@@ -180,6 +182,7 @@
         setDisabled: function (id, disabled) { return request('POST', '/api/admin/users/' + enc(id) + '/disable', { body: { disabled: !!disabled } }); },
         progress: function () { return request('GET', '/api/admin/progress'); },
         agreement: function () { return request('GET', '/api/admin/agreement'); },
+        team: function () { return request('GET', '/api/admin/team'); },
         exportCsv: function (safe) { return request('GET', '/api/admin/export.csv' + q({ safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
         importPackage: function (file, force) { var f = new FormData(); f.append('file', file); return request('POST', '/api/admin/package' + (force ? '?force=1' : ''), { form: f }); }
       }

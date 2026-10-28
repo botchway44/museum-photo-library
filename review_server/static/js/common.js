@@ -41,7 +41,7 @@
   function nextParam() {
     var v = null;
     try { v = new URLSearchParams(location.search).get('next'); } catch (e) { v = null; }
-    return window.WebApi.safeNext(v, 'review.html');
+    return window.WebApi.safeNext(v, 'home.html');
   }
   function go(url) { location.assign(url); }
 

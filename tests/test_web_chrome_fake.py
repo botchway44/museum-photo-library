@@ -66,6 +66,9 @@ class TestWebAgainstFakeServer(unittest.TestCase):
         c.send("Emulation.setDeviceMetricsOverride", width=820, height=1180, deviceScaleFactor=1, mobile=False)
         try:
             W.login(c, self.base, "rev2", "Second-pass-12345")
+            c.wait("location.pathname.endsWith('home.html')", 15)
+            self.assertLessEqual(c.ev("document.documentElement.scrollWidth"), c.ev("window.innerWidth"), "home")
+            c.goto(self.base + "/review.html")
             c.wait("window.__review && window.__review.ready()", 15)
             for tab in ("pair", "label", "dup", "alias", "browse"):
                 c.click("#tab-" + tab)

@@ -151,7 +151,6 @@
 
   function init() {
     C.watchOnline();
-    $('#btn-logout').addEventListener('click', function () { api.logout().then(function () { C.go('login.html'); }, function () { C.go('login.html'); }); });
     api.me().then(function (m) {
       me = m;
       if (m.must_change) { C.go('password.html?next=' + encodeURIComponent('/admin.html')); return; }

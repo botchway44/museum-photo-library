@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Team progress - Museum photo review</title>
+<link rel="stylesheet" href="css/app.css">
+</head><body data-page="team">
+<a class="skip" href="#main">Skip to the content</a>
+<div id="banner" role="note">Private museum collection - do not share outside the team.</div>
+<div id="offline" class="hidden" role="alert">You appear to be offline. Check your connection.</div>
+<div id="appnav"></div>
+<div id="msg" class="msg" role="status" aria-live="polite"></div>
+<main id="main" class="wide" tabindex="-1">
+  <h1>Team progress</h1>
+  <p id="denied" class="err hidden">This page is for administrators only.</p>
+  <div id="team-content" class="hidden">
+    <p class="help">Counts only: no photographs, names, notes or comments appear on this page. Numbers cover the package that is currently loaded. Accounts are managed on the <a href="admin.html">Admin page</a>.</p>
+    <section aria-labelledby="h-over"><h2 id="h-over">Overview</h2><div id="overview" class="stats"></div></section>
+    <section aria-labelledby="h-prog"><h2 id="h-prog">Progress by reviewer</h2>
+      <p class="help">Each cell shows answers given out of the items in the task (including those marked not sure or skipped), with the share marked not sure or skipped in brackets. Face labelling counts finished images.</p>
+      <div id="progress" class="tablewrap"></div></section>
+    <section aria-labelledby="h-agree"><h2 id="h-agree">Do reviewers agree?</h2>
+      <div class="explain" id="agree-explain">
+        <p><strong>How to read this.</strong> Agreement can only be measured on items that two or more people both answered with a real answer. Skips, and answers given after opening the computer’s details, are left out. “Per cent the same” is how often the two gave the identical answer. The kappa column corrects that for chance and only appears once at least 10 items are shared.</p>
+        <p>It is not a score for any person: some photographs are simply hard, and a low figure on a few items says very little. Differences between two people are still worth a conversation.</p>
+      </div>
+      <div id="shared" class="stats"></div>
+      <div id="agreement" class="tablewrap"></div></section>
+    <section aria-labelledby="h-ctl"><h2 id="h-ctl">Control items in face labelling</h2>
+      <div class="explain" id="ctl-explain">
+        <p><strong>What this is.</strong> For roughly 15 faces in every 100, the first “looks like” name the site offers is deliberately a weak match: a person the computer thinks is very unlikely. Reviewers are not told which faces these are, and the page looks the same. If someone accepts these often, they may be accepting the first suggestion without looking.</p>
+        <p><strong>How to read it.</strong> Compare each person’s accept rate on control faces with their rate on ordinary faces. Near 0% on control faces is what careful looking gives. A high rate on control faces is a reason to talk to the person and to treat their accepted names with care, not a verdict. With fewer than 10 control faces the percentage is only a hint.</p>
+      </div>
+      <div id="controls" class="tablewrap"></div></section>
+    <section aria-labelledby="h-export"><h2 id="h-export">Download</h2>
+      <p class="help">These are the same files as on the Admin page. Use the Excel-safe versions to open them in a spreadsheet. They contain usernames and anything reviewers typed, so keep them in a private folder.</p>
+      <div class="row">
+        <button id="btn-export" type="button" class="b good">Download answers for Excel (safe)</button>
+        <button id="btn-export-raw" type="button" class="b ghost">Download answers, raw (for scripts)</button>
+        <button id="btn-sug" type="button" class="b ghost" disabled>Download suggestion log for Excel (safe)</button>
+        <button id="btn-comb" type="button" class="b ghost" disabled>Download face labelling for Excel (safe)</button>
+      </div></section>
+  </div>
+</main>
+<script src="js/common.js"></script>
+<script src="js/applogic.js"></script>
+<script src="js/api.js"></script>
+<script src="js/webcore.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/team.js"></script>
+</body></html>

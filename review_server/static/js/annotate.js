@@ -743,6 +743,12 @@
       var sb = $('#savebox'); if (sb) sb.textContent = '';
     });
   }
+  if (window.AppNav) window.AppNav.setShortcuts(function () {
+    return [{ h: 'Face labelling', rows: [['a', 'Accept the selected model box'], ['r', 'Reject it'], ['u', 'Mark it unassessable'], ['x', 'Reset a moved model box'], ['n', 'Start a new box (then drag on the picture)'],
+      ['d', 'Image done'], ['o', 'Re-open a finished image'], ['k', 'Skip the image (choose a reason)'], ['f', 'Edit the name'], ['s', 'Save now']] },
+      { h: 'Moving around', rows: [['\u2190 / \u2192', 'Previous or next image'], ['Ctrl / Cmd + Z', 'Undo (50 steps)'], ['1-9', 'Select a box by number'], ['Del', 'Remove a manual box (press twice)']] },
+      { h: 'Zoom and pan', rows: [['+ / -', 'Zoom in or out'], ['0', 'Fit the picture'], ['Mouse wheel', 'Zoom at the pointer'], ['Space + drag', 'Move the picture']] }];
+  });
   init();
   window.__annotate = {
     ready: function () { return ready && !!entry() && !!LOADED[curKey()]; },

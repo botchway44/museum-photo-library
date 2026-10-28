@@ -3,30 +3,31 @@
 <meta name="referrer" content="no-referrer">
 <title>Museum photo review</title>
 <link rel="stylesheet" href="css/app.css">
-</head><body>
+</head><body data-page="review">
 <a class="skip" href="#main">Skip to the task</a>
 <div id="banner" role="note">Private museum collection - do not share outside the team.</div>
 <div id="offline" class="hidden" role="alert">You are offline. Your answers are kept on this page and will be saved automatically when the connection returns. Do not close this tab.</div>
 <div id="authwarn" class="hidden" role="alert">Your session has ended. Your unsaved answers are kept; sign in again to save them.</div>
+<div id="appnav"></div>
 <header class="top">
-  <h1>Museum photo review</h1>
   <span id="who" class="who"></span>
   <div class="topbtns">
     <span id="savebox" class="savebox" role="status" aria-live="polite">Loading...</span>
-    <a id="link-annotate" class="b ghost hidden" href="annotate.html">Face labelling</a>
-    <a id="link-admin" class="b ghost hidden" href="admin.html">Admin</a>
-    <a id="link-password" class="b ghost" href="password.html">Change password</a>
-    <button id="btn-logout" type="button" class="b ghost">Log out</button>
   </div>
 </header>
 <nav id="tabs" role="tablist" aria-label="Review tasks"></nav>
 <div id="msg" class="msg" role="status" aria-live="polite"></div>
 <main id="main" tabindex="-1" role="tabpanel"></main>
-<div class="keys">Keyboard: S same, D different, C cannot tell, K skip, U unsure, Y name correct, W name wrong, E same exposure, T same sitting, P photos, I details, N note, Z undo, left/right arrows to move. Shortcuts are off while you type in a box (press Esc to leave it).</div>
+<div id="rtoast" class="rtoast" role="status" aria-live="polite"></div>
+<div class="keys">Not sure about something? Press Not sure or Skip: there are no wrong answers. Press <kbd>?</kbd> to see all the keyboard shortcuts (for example S, D, K, Z to undo, and the arrow keys to move). Shortcuts are off while you type in a box (press Esc to leave it).</div>
+<div id="sessionline" class="keys sessionline" aria-live="off"></div>
 <script src="js/common.js"></script>
 <script src="js/reviewlogic.js"></script>
+<script src="js/applogic.js"></script>
 <script src="js/api.js"></script>
 <script src="js/savequeue.js"></script>
 <script src="js/webcore.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/viewer.js"></script>
 <script src="js/review.js"></script>
 </body></html>

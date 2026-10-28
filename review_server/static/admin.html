@@ -3,18 +3,15 @@
 <meta name="referrer" content="no-referrer">
 <title>Admin - Museum photo review</title>
 <link rel="stylesheet" href="css/app.css">
-</head><body>
+</head><body data-page="admin">
 <a class="skip" href="#main">Skip to the content</a>
 <div id="banner" role="note">Private museum collection - do not share outside the team.</div>
 <div id="offline" class="hidden" role="alert">You appear to be offline. Check your connection.</div>
+<div id="appnav"></div>
 <header class="top">
-  <h1>Museum photo review: administration</h1>
+  <h1>Administration</h1>
   <span id="who" class="who"></span>
-  <div class="topbtns">
-    <a class="b ghost" href="review.html">Back to reviewing</a>
-    <a class="b ghost" href="password.html">Change password</a>
-    <button id="btn-logout" type="button" class="b ghost">Log out</button>
-  </div>
+  <div class="topbtns"><a class="b ghost" href="team.html">Team progress</a></div>
 </header>
 <div id="msg" class="msg" role="status" aria-live="polite"></div>
 <main id="main" class="wide" tabindex="-1">
@@ -61,7 +58,9 @@
   </div>
 </main>
 <script src="js/common.js"></script>
+<script src="js/applogic.js"></script>
 <script src="js/api.js"></script>
 <script src="js/webcore.js"></script>
+<script src="js/nav.js"></script>
 <script src="js/admin.js"></script>
 </body></html>

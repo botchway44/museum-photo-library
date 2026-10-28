@@ -29,7 +29,7 @@ class TestAnnotateStatic(unittest.TestCase):
                 self.assertFalse(src.startswith(("/", "http")), src)
         # scripts load in dependency order
         order = re.findall(r'<script src="js/([a-z]+\.js)"', h)
-        self.assertEqual(order, ["common.js", "annmath.js", "api.js", "savequeue.js", "webcore.js", "annotatecore.js", "annotate.js"])
+        self.assertEqual(order, ["common.js", "annmath.js", "applogic.js", "api.js", "nav.js", "savequeue.js", "webcore.js", "annotatecore.js", "annotate.js"])
 
     def test_policy_link_blind_banner_and_unlock_flow_elements(self):
         h = (STATIC / "annotate.html").read_text()
@@ -70,12 +70,13 @@ class TestAnnotateStatic(unittest.TestCase):
         self.assertNotRegex(js, r"\bel\([^)]*person_name")
 
     def test_navigation_links(self):
-        self.assertIn('id="link-annotate"', (STATIC / "review.html").read_text())
-        self.assertIn('href="annotate.html"', (STATIC / "review.html").read_text())
+        # Face labelling is reached from the shared navigation (built by nav.js from applogic.navItems), no longer from a button in review.html
+        self.assertIn('id="appnav"', (STATIC / "review.html").read_text())
+        self.assertIn("key: 'annotate', label: 'Face labelling', href: 'annotate.html'", (STATIC / "js" / "applogic.js").read_text())
+        self.assertIn("counts.annotate", (STATIC / "js" / "nav.js").read_text())
         admin = (STATIC / "admin.html").read_text()
         self.assertIn('id="ann-progress"', admin)
         self.assertIn('id="btn-ann-combined"', admin)
-        self.assertIn("link-annotate", (STATIC / "js" / "review.js").read_text())
         self.assertIn('id="link-admin"', (STATIC / "annotate.html").read_text())
 
 

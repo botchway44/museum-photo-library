@@ -264,6 +264,16 @@ MIGRATIONS = [
     ALTER TABLE annotation_suggest ADD COLUMN caption_link TEXT NOT NULL DEFAULT '';
     ALTER TABLE annotation_suggest ADD COLUMN caption_class TEXT NOT NULL DEFAULT '';
     """,
+    # v5: small per-user preferences for the web app (whitelisted keys, see routes_home.PREF_KEYS): whether the first-visit tour was dismissed.
+    """
+    CREATE TABLE user_prefs(
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(user_id, key)
+    );
+    """,
 ]
 
 

@@ -4,15 +4,16 @@
 <title>Face labelling - Museum photo review</title>
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/annotate.css">
-</head><body class="ann">
+</head><body class="ann" data-page="annotate">
 <div id="banner" role="note">Private museum collection - do not share outside the team.</div>
 <div id="offline" class="hidden" role="alert">You are offline. Your work is kept on this page and will be saved automatically when the connection returns. Do not close this tab.</div>
 <div id="authwarn" class="hidden" role="alert">Your session has ended. Your unsaved work is kept; sign in again to save it.</div>
 <div id="savefail" class="hidden" role="alert"><span id="savefail-text"></span> <button id="b-retry" type="button" class="b">Retry</button></div>
+<div id="appnav"></div>
 <div id="modebar" role="status"></div>
 <div id="policy"><span id="policy-text"></span> <a id="policy-link" href="/api/annotate/policy" target="_blank" rel="noopener">Full policy</a></div>
 <header class="annhead">
-  <a class="b ghost" href="review.html">Review tasks</a>
+  <a class="b ghost" href="home.html">Home</a>
   <button id="prev" type="button" class="b ghost" title="Previous image (left arrow / [)">&larr; Prev</button>
   <span id="pos"></span>
   <button id="next" type="button" class="b ghost" title="Next image (right arrow / ])">Next &rarr;</button>
@@ -111,7 +112,9 @@
 <div id="toast" role="status"></div>
 <script src="js/common.js"></script>
 <script src="js/annmath.js"></script>
+<script src="js/applogic.js"></script>
 <script src="js/api.js"></script>
+<script src="js/nav.js"></script>
 <script src="js/savequeue.js"></script>
 <script src="js/webcore.js"></script>
 <script src="js/annotatecore.js"></script>

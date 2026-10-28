@@ -98,8 +98,9 @@ def run(c, base, cfg, check):
     b0, b1 = blind[0], blind[1]
     p0, p1, p2 = plain[0], plain[1], plain[2]
     W.login_through(c, base, R1[0], R1[1], cfg["newpw"])
-    check("review page: face labelling link visible", c.ev("!document.getElementById('link-annotate').classList.contains('hidden')"))
-    c.click("#link-annotate")
+    c.wait("document.querySelector('#nav-links [data-key=annotate]')", 10, "navigation")
+    check("review page: face labelling link visible in the navigation", c.ev("!!document.querySelector('#nav-links [data-key=annotate]')"))
+    c.click("#nav-links [data-key=annotate]")
     c.wait("location.pathname.endsWith('annotate.html')", 10)
     c.wait("window.__annotate && window.__annotate.ready()", 15, "annotate ready")
 

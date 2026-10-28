@@ -49,7 +49,7 @@ function makeData() {
 function start(port, opts) {
   opts = opts || {};
   const D = makeData(), IMG = {}; D.images.forEach(i => IMG[i.id] = i);
-  const users = [], sessions = {}, decisions = {}, comments = {}, failures = [], attempts = {};
+  const users = [], sessions = {}, decisions = {}, comments = {}, failures = [], attempts = {}, prefs = {};
   let seq = 0, hasPackage = true, log = [];
   function addUser(username, display, role, pw, must) { const u = { id: ++seq, username, display_name: display, role, password: pw, must_change: !!must, disabled: false, created_at: new Date().toISOString(), last_login_at: null }; users.push(u); return u; }
   function seed() {
@@ -59,7 +59,7 @@ function start(port, opts) {
     addUser('rev2', 'Reviewer Two', 'reviewer', 'Second-pass-12345', false);
     addUser(HOSTILE, '<script>window.__xss=2</script>', 'reviewer', 'Hostile-pass-12345', false);
     Object.keys(decisions).forEach(k => delete decisions[k]); Object.keys(comments).forEach(k => delete comments[k]); failures.length = 0; log = []; hasPackage = true;
-    Object.keys(sessions).forEach(k => delete sessions[k]); Object.keys(attempts).forEach(k => delete attempts[k]);
+    Object.keys(prefs).forEach(k => delete prefs[k]); Object.keys(sessions).forEach(k => delete sessions[k]); Object.keys(attempts).forEach(k => delete attempts[k]);
   }
   seed();
 
@@ -137,6 +137,16 @@ function start(port, opts) {
       if (user.must_change) return err(res, 403, 'password_change_required', 'You must change your password first.');
       if (p === '/api/package') return send(res, 200, { package_id: 'PKG1', counts: { pair: 6, label: 4, dup: 3, alias: 2, image: 6 }, params: { dbl_frac: 0.25 } });
       if (p === '/api/progress') return send(res, 200, { package_id: 'PKG1', tasks: progressOf(user), comments: 0, flags: 0 });
+      if (p === '/api/overview' && m === 'GET') {   // own progress, like routes_home.overview
+        const mineD = mine(user), t = {}; let last = null, lastAt = '';
+        TASKS.forEach(k => {
+          const d = mineD[k] || {}, skipped = Object.values(d).filter(x => x.decision === 'skip').length, total = D.items[k].length;
+          Object.values(d).forEach(x => { if (x.updated_at > lastAt) { lastAt = x.updated_at; last = k; } });
+          t[k] = { total, done: Object.keys(d).length - skipped, skipped, answered: Object.keys(d).length, remaining: total - Object.keys(d).length, next_item_id: ordered(k, user).find(id => !d[id]) || null };
+        });
+        return send(res, 200, { package_id: 'PKG1', contact: '', prefs: { intro_done: !!prefs[user.id] }, last_task: last, last_active_at: lastAt || null, tasks: t, comments: 0, flags: 0, annotate: null });
+      }
+      if (p === '/api/me/prefs' && m === 'PUT') { const j = JSON.parse((await body(req)).toString() || '{}'); prefs[user.id] = !!j.intro_done; return send(res, 200, { prefs: { intro_done: !!prefs[user.id] } }); }
       let mm;
       if ((mm = p.match(/^\/api\/tasks\/([a-z]+)\/queue$/))) {
         if (!D.items[mm[1]]) return err(res, 404, 'not_found', 'No such task.');

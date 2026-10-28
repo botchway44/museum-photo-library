@@ -26,6 +26,10 @@ The easiest password that passes is a phrase of four or five unrelated words, fo
 
 If someone types the password wrong several times, the site makes them wait (30 seconds at first, doubling up to 15 minutes). That is normal protection and it also applies to the correct password during the wait. Wait and try again, or ask the person who runs the server. A stranger guessing at a name does not lock out the real person when they sign in from their usual computer.
 
+## What people see after signing in: the Home page
+
+Everyone lands on **Home** (the same page after a password change). It has one card per task (Same person?, Is the name right?, Same photograph?, Same name? (the spelling check), Face labelling when the package has it, and the optional Browse), each with the person's OWN progress bar and counts, a one-sentence purpose and a rough time guess. The time guesses are our assumptions (about 10 to 25 seconds an item, 2 to 3 minutes a photograph in face labelling), not measurements. The big button at the top (**Up next** / **Continue where you left off**) opens the task the person worked on last, on the first item they have not answered yet. The top bar (Home, Tasks, Help, and for administrators Team and Admin, plus a menu with Change password, the quick tour and Sign out) is on every page and highlights where you are. The first visit shows a four-step tour; it can be reopened from the **Help** page or the name menu. The Help page is plain-language text for reviewers; to show a contact line on it, set the environment variable `REVIEW_HELP_CONTACT` (for example a name and email address) and restart the server. Reviewers can zoom photographs (+ / - buttons, double-click, Ctrl or Cmd + scroll, pinch), press `?` for the shortcut list, undo the last answer (Z or the Undo button on the "Saved" message) and see a "you have finished" page at the end of a task.
+
 ## Adding a reviewer
 
 1. Sign in and open the **Admin** page (the "Admin" link at the top of the review pages).
@@ -50,6 +54,16 @@ Choose **Disable** next to their name. They are signed out immediately and canno
 For each user the table shows four columns, one per review task (Same person?, Is the name right?, Same photograph?, Same name?). A cell reads `done/total` and, when there are some, `(n skipped)`. For example `37/100 (4 skipped)` means the person has answered 37 of the 100 items in that task, 4 of them with "skip". Items they have not touched are the rest (here 59). Also shown: role, status (active or disabled, and "must change password" until the person has chosen their own), and the last sign-in.
 
 The section **Reviewer agreement** shows, for each pair of reviewers and task, how many items both answered and how often they gave the same answer (and a kappa value once there are at least 10 shared items). Agreement is not a score for any one person; some photographs are simply hard. "Not enough overlapping answers yet" just means no two people have answered the same items so far.
+
+### The Team page (administrators)
+
+Open **Team** in the top bar. It shows counts and usernames only: no photographs, notes, comments or typed names.
+
+- **Overview**: active accounts, how many people have answered anything, answers per task.
+- **Progress by reviewer**: answers given out of the items in each task (with the share marked not sure or skipped) and finished images in face labelling, plus **Last active** (the time of the person's latest answer, "never" if none).
+- **Do reviewers agree?**: for pairs of reviewers, how many items both answered with a real answer, how often they gave the same answer, and kappa once at least 10 items are shared. Skips and answers where Details were opened are left out. Rows with fewer than 10 shared items are shown in colour: read them as a hint only. It is not a score for any person.
+- **Control items in face labelling**: for each reviewer, how many control faces (the first "looks like" name was deliberately a weak match) they answered, how many of those they accepted, and the same for ordinary faces. A high rate on control faces suggests accepting the first suggestion without looking; compare with the ordinary-face rate and treat small counts as a hint. This is the same measure `scripts/score_suggestions.py` reports (admins only; reviewers are never shown which faces are controls).
+- **Download**: the same Excel-safe answers file, raw file, suggestion log and combined face-labelling file as on the Admin page.
 
 ### Face labelling: "Face labelling progress"
 

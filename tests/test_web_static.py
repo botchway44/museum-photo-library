@@ -11,7 +11,8 @@ STATIC = ROOT / "review_server" / "static"
 ORIGINAL = ROOT / "cv_experiments" / "js" / "reviewlogic.js"
 NODE = shutil.which("node")
 BANNER = "Private museum collection - do not share outside the team."
-PAGES = ["index.html", "login.html", "password.html", "review.html", "admin.html"]
+PAGES = ["index.html", "login.html", "password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html"]
+SIGNED_IN_PAGES = ["password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html"]
 SINKS = [r"\.innerHTML", r"\.outerHTML", r"insertAdjacentHTML", r"document\.write", r"\beval\s*\(", r"new\s+Function", r"setAttribute\(\s*['\"]style",
          r"setTimeout\(\s*['\"]", r"localStorage\s*[.\[]", r"createContextualFragment", r"\.srcdoc"]
 
@@ -71,8 +72,48 @@ class TestStaticCsp(unittest.TestCase):
             self.assertEqual(js, set(vals) - {"skip"}, task)
 
     def test_js_modules_present(self):
-        for f in ("api.js", "savequeue.js", "webcore.js", "common.js", "review.js", "admin.js", "login.js", "password.js", "reviewlogic.js"):
+        for f in ("api.js", "savequeue.js", "webcore.js", "common.js", "review.js", "admin.js", "login.js", "password.js", "reviewlogic.js",
+                  "applogic.js", "nav.js", "viewer.js", "home.js", "help.js", "team.js"):
             self.assertTrue((STATIC / "js" / f).is_file(), f)
+
+    def test_every_signed_in_page_has_the_shared_navigation(self):
+        for name in SIGNED_IN_PAGES:
+            h = (STATIC / name).read_text()
+            self.assertIn('<div id="appnav"></div>', h, name)
+            self.assertLess(h.index("js/applogic.js"), h.index("js/nav.js"), name + ": applogic.js must load before nav.js")
+            self.assertLess(h.index("js/api.js"), h.index("js/nav.js"), name + ": api.js must load before nav.js")
+            self.assertLess(h.index("js/common.js"), h.index("js/nav.js"), name)
+            self.assertRegex(h, r'<body[^>]*data-page="[a-z]+"', name)
+        for name in ("index.html", "login.html"):
+            self.assertNotIn("appnav", (STATIC / name).read_text(), name)
+
+    def test_home_help_team_are_reachable_and_the_login_default_is_home(self):
+        from_nav = (STATIC / "js" / "applogic.js").read_text()
+        for href in ("home.html", "help.html", "team.html", "admin.html", "annotate.html", "review.html?task="):
+            self.assertIn(href, from_nav)
+        self.assertIn("'home.html'", (STATIC / "js" / "common.js").read_text())
+        self.assertIn("fallback || 'home.html'", (STATIC / "js" / "api.js").read_text())
+
+    def test_css_has_dark_mode_and_reduced_motion(self):
+        css = (STATIC / "css" / "app.css").read_text()
+        self.assertIn("prefers-color-scheme:dark", css)
+        self.assertIn("prefers-reduced-motion", css)
+
+    def test_reviewer_facing_pages_avoid_jargon(self):
+        words = r"(?i)\b(embedding|IoU|cosine|kappa|ArcFace|SCRFD|detector)\b"
+        for name in ("home.html", "help.html", "review.html"):
+            self.assertNotRegex((STATIC / name).read_text(), words, name)
+        for name in ("home.js", "help.js", "applogic.js", "nav.js"):
+            self.assertNotRegex((STATIC / "js" / name).read_text(), words, name)
+        # "blind" is explained as "first pass without suggestions" and appears in the Help page only inside that explanation
+        for m in __import__("re").finditer(r"(?i)\bblind\b", (STATIC / "help.html").read_text()):
+            self.assertIn("without suggestions", (STATIC / "help.html").read_text()[max(0, m.start() - 400):m.end() + 100])
+        for name in ("home.html", "review.html"):
+            self.assertIsNone(__import__("re").search(r"(?i)\bblind\b", (STATIC / name).read_text()), name)
+        # the labels the home page builds from data (applogic.js) never use the word either: field names such as `blind:` are data keys only
+        labels = __import__("re").findall(r"label: '([^']*)'", (STATIC / "js" / "applogic.js").read_text())
+        self.assertTrue(labels)
+        self.assertEqual([x for x in labels if "blind" in x.lower()], [])
 
 
 if __name__ == "__main__":

@@ -25,6 +25,10 @@ Museum photo library (Brick Store Museum, ~2,140 distinct scans) + face detectio
 
 Latest verification: 637 Python tests, 72 JS tests, 28 desktop tests pass; var/outputs/verify/caption_real.py and suggest_real.py and blind_real.py report no failures on the real package.
 
+## Web app: one app, not separate pages (2026-10-28, uncommitted until reviewed)
+
+Sign-in now lands on `home.html`: a card per task with the person's own progress (GET /api/overview, counts and the id of the next unanswered item only), one Continue button, shared top navigation (static/js/nav.js, built from applogic.navItems), Help page (help.html), quick tour (pref `intro_done` in new table `user_prefs`, migration v5, PUT /api/me/prefs), photo zoom (viewer.js), '?' cheat sheet, Saved/Undo toast, done state, dark mode, and the admin Team page (team.html, GET /api/admin/team: per-reviewer counts, agreement, control-item results). Pure logic is in static/js/applogic.js (tests/js/applogic.test.js). review.html takes `?task=&item=`; plain review.html reopens the last task. Optional env `REVIEW_HELP_CONTACT` fills the Help page's contact line. Time estimates on the cards are assumed seconds per item, not measured. Task-name mapping used on cards: pair = Same person?, label = Is the name right? (name check), dup = Same photograph?, alias = Same name? (spelling check). Tests: tests/test_server_home.py, tests/test_web_home_e2e.py (+ web_cdp_home.py). Not tried on a real touch tablet or in Electron.
+
 ## Results so far, with honesty notes
 
 - Recognition on weak filename labels: top-1 about 0.73-0.82 (leave-one-photograph-out, same-photograph pairs excluded, ~20-38 people). The 0.899 after provisional aliases is NOT an accuracy gain: the merge uses face similarity, so it is circular. No identity accuracy can be claimed until reviewers verify.

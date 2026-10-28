@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  var C = window.Common, el = C.el, $ = C.$, RL = window.ReviewLogic, WC = window.WebCore;
+  var C = window.Common, el = C.el, $ = C.$, RL = window.ReviewLogic, WC = window.WebCore, L = window.AppLogic;
   var api = window.WebApi.createApi();
   var S = RL.newState(), SQ = null, me = null, params = { max_hops: 3, min_score: 0.3, weak_below: 0.3 };
   var TABS = WC.TASKS.concat([{ id: 'browse', title: 'Browse and comment' }]);
@@ -12,6 +12,15 @@
   var tab = 'pair', showPhotos = false, detailsOn = false, selFace = '', browseId = null, browseQuery = '', browseList = [], browseTotal = 0;
   var imgCache = {}, imgFail = {}, comments = {}, commentsLoaded = false, renderToken = 0, ready = false, loadError = '';
   var tickTimer = null;
+  var SESSION_KEY = 'museum-review-session-v1';
+  var sess = loadSession(), doneShown = {}, awaitingSaved = false, toastTimer = null, wantItem = null;
+
+  function loadSession() {
+    try { var j = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); if (j && typeof j === 'object' && j.start) return j; } catch (e) { /* none */ }
+    return L.newSession(Date.now());
+  }
+  function saveSession() { try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess)); } catch (e) { /* memory only */ } }
+  function taskTitle(id) { var t = tabCfg(id); return t ? t.title : id; }
 
   function tabCfg(id) { return TABS.filter(function (t) { return t.id === id; })[0]; }
   function btn(label, id, cls, fn, hint) {
@@ -58,31 +67,61 @@
     if (!requireReady()) return false;
     var f = fields || {}, noteEl = $('#note');
     var rec = { task: task, item_id: itemId, decision: decision, note: noteEl ? noteEl.value : '', face_id: f.face_id, corrected_name: f.corrected_name };
-    var r;
+    var r, before = RL.progress(S, task, itemsOf(task)).done;
     try { r = RL.setDecision(S, rec, null, ''); } catch (e) { setMsg(String(e.message), true); return false; }
     saveRecord(r);
+    sess = L.sessionAdd(sess, task, decision); saveSession();
+    var after = RL.progress(S, task, itemsOf(task)).done, mark = L.milestone(before, after, itemsOf(task).length);
+    awaitingSaved = true;
+    showToast('Saving...', false);
+    if (mark && mark < 100) celebrate(mark === 50 ? 'Halfway through \u201c' + taskTitle(task) + '\u201d.' : (mark === 25 ? 'A quarter of \u201c' : 'Three quarters of \u201c') + taskTitle(task) + '\u201d done.');
     return true;
+  }
+  // small, quiet feedback: a pill at the bottom ("Saving..." then "Saved" with an Undo button) and an occasional note at a milestone
+  function showToast(text, saved) {
+    var t = $('#rtoast');
+    if (!t) return;
+    C.clear(t);
+    if (saved) t.append(el('span', { class: 'tick', 'aria-hidden': 'true' }, '\u2713'));
+    t.append(el('span', 0, text));
+    var u = el('button', { type: 'button', id: 'toast-undo' }, 'Undo');
+    u.addEventListener('click', doUndo);
+    t.append(u);
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    if (saved) toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3500);
+  }
+  function hideToast() { var t = $('#rtoast'); if (t) t.classList.remove('show'); awaitingSaved = false; }
+  function celebrate(text) {
+    var old = $('#milestone'); if (old) old.remove();
+    var m = el('div', { class: 'milestone', id: 'milestone', role: 'status' });
+    m.append(el('span', { class: 'tick', 'aria-hidden': 'true' }, '\u2713'), document.createTextNode(text));
+    document.body.append(m);
+    setTimeout(function () { m.remove(); }, 3200);
   }
   function advance(task) {
     var q = itemsOf(task), n = RL.nextUndecided(S, task, q, cur[task] + 1);
     if (n >= 0) cur[task] = n;
-    else setMsg('Every item in this task has an answer. Thank you!');
+    else doneShown[task] = true;
     resetItemUi();
   }
   function decideAndAdvance(task, itemId, decision, fields) {
     if (decide(task, itemId, decision, fields)) { advance(task); renderAll(); }
   }
   function doUndo() {
+    var undone = S.undo.length ? S.undo[S.undo.length - 1] : null, undoneRec = undone ? S.decisions[undone.k] : null;
     var k = RL.undo(S);
     if (!k) { setMsg('Nothing to undo.'); return; }
     var task = k.split('|')[0], id = k.slice(task.length + 1), rec = S.decisions[k];
+    if (undoneRec) { sess = L.sessionUndo(sess, task, undoneRec.decision); saveSession(); }
+    doneShown[task] = false; hideToast();
     if (rec) SQ.enqueue({ op: 'put', task: task, id: id, body: WC.toBody(rec, new Date().toISOString()) });
     else SQ.enqueue({ op: 'delete', task: task, id: id });
     tab = task;
     var q = ids(task);
     for (var i = 0; i < q.length; i++) if (q[i] === id) cur[task] = i;
     resetItemUi(); renderAll();
-    setMsg('Undid your last answer.');
+    setMsg('Undid your last answer.'); updateSessionLine();
   }
   function resetItemUi() { detailsOn = false; selFace = ''; setMsg(''); }
 
@@ -92,9 +131,12 @@
     var im = meta(item, imageId), w = el('div', { class: 'wrap' });
     // explicit width so percent-based boxes sit on the picture itself (same approach as the offline page)
     if (im && im.w && im.h) { w.style.width = 'min(100%,' + (opts.maxw || 760) + 'px,calc(58vh * ' + (im.w / im.h).toFixed(4) + '))'; w.style.aspectRatio = im.w + ' / ' + im.h; }
+    var inner = el('div', { class: 'zoominner' });
     var img = el('img', { src: WC.mediaUrl('thumb', imageId), alt: 'photograph' });
     img.addEventListener('error', function () { img.alt = '(photo not available)'; });
-    w.append(img);
+    inner.append(img);
+    w.append(inner);
+    if (window.Viewer) window.Viewer.attach(w, inner, { label: 'photograph' });
     if (im && im.faces) im.faces.forEach(function (f, k) {
       var hl = hlFaces && hlFaces.indexOf(f.id) >= 0;
       if (hlFaces && !hl && !opts.all) return;
@@ -108,7 +150,7 @@
         b.addEventListener('click', function (ev) { ev.stopPropagation(); opts.onBox(f); });
         b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); opts.onBox(f); } });
       }
-      w.append(b);
+      inner.append(b);
     });
     return w;
   }
@@ -155,6 +197,7 @@
   }
   function goTo(task, delta) {
     var q = ids(task); if (!q.length) return;
+    doneShown[task] = false;
     cur[task] = (cur[task] + delta + q.length) % q.length; resetItemUi(); renderTab();
   }
   var DETAIL_LABELS = { score: 'Similarity score', prov: 'Where this pair came from', rank: 'Rank', bin: 'Score band', src: 'Source', sn: 'Same-name flag' };
@@ -189,8 +232,11 @@
     root.append(el('p', { class: 'help' }, 'Do these two faces show the SAME person? Judge only from the faces (and the photos if you open them). They may be of different ages, in different clothes or photo styles. If you cannot tell, say so: that is a useful answer.'));
     var pr = el('div', { class: 'pairrow' });
     [it.fa, it.fb].forEach(function (f, k) {
-      var fig = el('figure');
-      fig.append(el('img', { src: WC.mediaUrl('crop', f), alt: 'Face ' + (k + 1) }), el('figcaption', 0, k === 0 ? 'Face 1' : 'Face 2'));
+      var fig = el('figure'), zf = el('div', { class: 'zoomfig' }), zin = el('div', { class: 'zoominner' });
+      zin.append(el('img', { src: WC.mediaUrl('crop', f), alt: 'Face ' + (k + 1) }));
+      zf.append(zin);
+      if (window.Viewer) window.Viewer.attach(zf, zin, { label: 'face ' + (k + 1) });
+      fig.append(zf, el('figcaption', 0, k === 0 ? 'Face 1' : 'Face 2'));
       var alb = k === 0 ? it.aa : it.ab;
       if (alb) fig.append(el('div', { class: 'tag album' }, 'Album folder: ' + alb));
       pr.append(fig);
@@ -199,8 +245,8 @@
     root.append(decisionRow('pair', it, [
       { decision: 'same', label: 'Same person ', cls: 'good', key: 'S' },
       { decision: 'different', label: 'Different people ', cls: 'bad', key: 'D' },
-      { decision: 'cant_tell', label: "Can't tell ", cls: '', key: 'C' },
-      { decision: 'skip', label: 'Skip ', cls: 'ghost', key: 'K' }
+      { decision: 'cant_tell', label: 'Not sure ', cls: '', key: 'C' },
+      { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }
     ]));
     root.append(noteBox('pair', it), currentTag('pair', it));
     var tg = el('div', { class: 'row small' });
@@ -228,12 +274,12 @@
     cn.value = rec ? rec.corrected_name : '';
     root.append(el('label', { class: 'lbl', for: 'corrected' }, 'Corrected name (only if the name is wrong)'), cn);
     var need = function (decision) {
-      if (decision === 'correct' && nf > 1 && !selFace) { setMsg('Please click the face that belongs to this name first (or press Unsure or Skip).', true); return null; }
+      if (decision === 'correct' && nf > 1 && !selFace) { setMsg('Please click the face that belongs to this name first (or press Not sure or Skip).', true); return null; }
       return { face_id: (decision === 'correct' || decision === 'wrong') ? selFace : '', corrected_name: decision === 'wrong' ? $('#corrected').value : '' };
     };
     root.append(decisionRow('label', it, [
       { decision: 'correct', label: 'Name is correct ', cls: 'good', key: 'Y' }, { decision: 'wrong', label: 'Name is wrong ', cls: 'bad', key: 'W' },
-      { decision: 'unsure', label: 'Unsure ', cls: '', key: 'U' }, { decision: 'skip', label: 'Skip ', cls: 'ghost', key: 'K' }], need));
+      { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' }, { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }], need));
     root.append(noteBox('label', it), currentTag('label', it));
     if (nf > 1) root.append(el('p', { class: 'tag', id: 'facehint' }, selFace ? 'Selected face: ' + (im.faces.map(function (f) { return f.id; }).indexOf(selFace) + 1) : 'Click the face that matches the name.'));
     if (nf === 0) root.append(el('p', { class: 'tag' }, 'No face was found in this photo by the computer.'));
@@ -247,8 +293,8 @@
       { decision: 'same_exposure', label: 'Same exposure ', cls: 'good', key: 'E' },
       { decision: 'same_sitting', label: 'Different exposure, same sitting ', cls: '', key: 'T' },
       { decision: 'different', label: 'Different photo ', cls: 'bad', key: 'D' },
-      { decision: 'unsure', label: 'Unsure ', cls: '', key: 'U' },
-      { decision: 'skip', label: 'Skip ', cls: 'ghost', key: 'K' }
+      { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' },
+      { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }
     ]));
     root.append(noteBox('dup', it), currentTag('dup', it));
     var ph = el('div', { class: 'photos big' });
@@ -266,8 +312,8 @@
     root.append(decisionRow('alias', it, [
       { decision: 'same', label: 'Same person ', cls: 'good', key: 'S' },
       { decision: 'different', label: 'Different people ', cls: 'bad', key: 'D' },
-      { decision: 'unsure', label: 'Unsure ', cls: '', key: 'U' },
-      { decision: 'skip', label: 'Skip ', cls: 'ghost', key: 'K' }
+      { decision: 'unsure', label: 'Not sure ', cls: '', key: 'U' },
+      { decision: 'skip', label: 'Skip for now ', cls: 'ghost', key: 'K' }
     ]));
     root.append(noteBox('alias', it), currentTag('alias', it));
     var cols = el('div', { class: 'cols' });
@@ -394,7 +440,37 @@
     if (n) n.textContent = browseTotal + ' photos' + (browseTotal > browseList.length ? ' (showing ' + browseList.length + '; refine the search)' : '');
   }
 
+  // ---------------------------------------------------------------- "you are done with this set"
+  function renderDone(root, task) {
+    var t = RL.tally(S, task), total = ids(task).length;
+    var notSure = (t.skip || 0) + (t.unsure || 0) + (t.cant_tell || 0);
+    var card = el('div', { class: 'donecard', id: 'donecard' });
+    card.append(el('h2', { id: 'done-title', tabindex: '-1' }, '\u2713 You have finished \u201c' + taskTitle(task) + '\u201d'));
+    card.append(el('p', 0, 'Thank you. All ' + total + ' items in this task now have an answer' + (notSure ? ', ' + notSure + ' of them marked \u201cnot sure\u201d or skipped. That is fine: an honest \u201cnot sure\u201d is a useful answer.' : '.')));
+    var g = el('div', { class: 'sumgrid' });
+    [[String(total), 'items answered'], [String(notSure), 'not sure or skipped'], [String(sess.n || 0), 'answers this session']].forEach(function (x) {
+      var d = el('div'); d.append(el('b', 0, x[0]), el('span', 0, x[1])); g.append(d);
+    });
+    card.append(g);
+    var row = el('div', { class: 'row' });
+    row.append(el('a', { class: 'b primary', id: 'btn-home', href: 'home.html' }, 'Back to Home'));
+    var other = WC.taskIds().filter(function (x) { return x !== task && RL.nextUndecided(S, x, itemsOf(x), 0) >= 0; })[0];
+    if (other) row.append(btn('Next: ' + taskTitle(other), 'btn-next-task', 'good', function () { tab = other; resetItemUi(); renderAll(); }));
+    row.append(btn('Look back at my answers', 'btn-lookback', 'ghost', function () { doneShown[task] = false; cur[task] = 0; resetItemUi(); renderTab(); }));
+    row.append(btn('Undo last answer', 'btn-undo', 'ghost', doUndo, 'Z'));
+    card.append(row);
+    root.append(card);
+    var mm = $('#milestone'); if (mm) mm.remove();
+    var h = $('#done-title'); if (h) h.focus();
+  }
+
   // ---------------------------------------------------------------- shell
+  function syncPage() {
+    if (window.AppNav) window.AppNav.setCurrent('task:' + tab);
+    try { history.replaceState(null, '', 'review.html?task=' + encodeURIComponent(tab)); } catch (e) { /* ignore */ }
+    document.title = taskTitle(tab) + ' - Museum photo review';
+  }
+  function updateSessionLine() { var s = $('#sessionline'); if (s) s.textContent = L.sessionText(sess, Date.now()); }
   function renderTab() {
     var root = $('#main'), token = ++renderToken;
     C.clear(root);
@@ -409,6 +485,7 @@
       else renderBrowse(root);
       return;
     }
+    if (doneShown[tab]) { renderDone(root, tab); return; }
     var id = curId(tab);
     if (!id) { root.append(el('p', 0, 'No items in this task.')); return; }
     var k = dkey(tab, id);
@@ -444,13 +521,17 @@
       nav.append(b);
     });
   }
-  function renderAll() { renderTabs(); renderTab(); }
+  function renderAll() { renderTabs(); renderTab(); if (ready) { syncPage(); updateSessionLine(); } }
 
   function onSaveStatus(st) {
     var v = WC.saveView(st, navigator.onLine !== false, Date.now()), box = $('#savebox');
     if (box) { box.textContent = v.text; box.className = 'savebox ' + v.cls; }
     var off = $('#offline'); if (off) off.classList.toggle('hidden', navigator.onLine !== false && !(st.state === 'retrying' && st.netdown));
     var aw = $('#authwarn'); if (aw) aw.classList.toggle('hidden', st.state !== 'paused');
+    if (awaitingSaved) {
+      if (st.state === 'idle' && !st.pending) { awaitingSaved = false; showToast('Saved', true); }
+      else if (st.state === 'failed' || st.state === 'paused' || st.state === 'retrying') hideToast();
+    }
     if (st.state === 'retrying' && !tickTimer) tickTimer = setInterval(function () { onSaveStatus(SQ.status()); }, 1000);
     if (st.state !== 'retrying' && tickTimer) { clearInterval(tickTimer); tickTimer = null; }
   }
@@ -484,6 +565,20 @@
     if (map && map[kl]) { var b = $('#btn-' + map[kl]); if (b) { b.click(); e.preventDefault(); } }
   }
 
+  function shortcuts() {
+    var per = {
+      pair: [['S', 'Same person'], ['D', 'Different people'], ['C', 'Not sure'], ['K', 'Skip for now'], ['P', 'Show or hide the full photographs']],
+      label: [['Y', 'Name is correct'], ['W', 'Name is wrong'], ['U', 'Not sure'], ['K', 'Skip for now'], ['1 / 2 / 3', 'Choose the face (by number) that goes with the name']],
+      dup: [['E', 'Same exposure (the same picture)'], ['T', 'Different exposure, same sitting'], ['D', 'Different photograph'], ['U', 'Not sure'], ['K', 'Skip for now']],
+      alias: [['S', 'Same person'], ['D', 'Different people'], ['U', 'Not sure'], ['K', 'Skip for now']],
+      browse: [['/', 'Jump to the search box']]
+    };
+    var out = [{ h: tab === 'browse' ? 'Browsing' : taskTitle(tab), rows: per[tab] || [] }];
+    if (tab !== 'browse') out.push({ h: 'Moving around and notes', rows: [['\u2190 / \u2192', 'Previous or next item'], ['Z', 'Undo your last answer'], ['N', 'Write a note'], ['I', 'Show details (not needed, and your answer is then set aside)']] });
+    out.push({ h: 'Photographs', rows: [['+ / -', 'Zoom in or out on the picture you last pointed at'], ['0', 'Show the whole picture again'], ['Ctrl / Cmd + scroll', 'Zoom at the pointer'], ['Double-click', 'Zoom in or out'], ['Drag', 'Move a zoomed picture']] });
+    return out;
+  }
+
   function applyServerQueue(task, j) {
     queues[task] = (j.item_ids || []).map(String); qItems[task] = null;
     var d = j.decisions || {};
@@ -505,11 +600,13 @@
 
   function init() {
     C.watchOnline(function (on) { if (SQ) SQ.setOnline(on); });
-    $('#btn-logout').addEventListener('click', function () {
-      $('#btn-logout').disabled = true;
-      api.logout().then(function () { C.go('login.html'); }, function () { C.go('login.html'); });
-    });
     document.addEventListener('keydown', onKey);
+    if (window.AppNav) window.AppNav.setShortcuts(shortcuts);
+    var qp = null;
+    try { qp = new URLSearchParams(location.search); } catch (e) { qp = null; }
+    var wantTask = qp && qp.get('task');
+    wantItem = qp && qp.get('item');
+    if (wantTask && TABS.some(function (t) { return t.id === wantTask; })) tab = wantTask;
     window.addEventListener('beforeunload', function (e) { if (SQ && SQ.status().pending) { e.preventDefault(); e.returnValue = ''; } });
     renderAll();
     api.me().then(function (m) {
@@ -517,15 +614,20 @@
       if (m.must_change) { C.go('password.html?next=' + encodeURIComponent('/review.html')); return null; }
       S.reviewer = m.user.username;
       $('#who').textContent = 'Signed in as ' + (m.user.display_name || m.user.username);
-      if (m.user.role === 'admin') $('#link-admin').classList.remove('hidden');
       SQ = window.SaveQueue.createSaveQueue({ api: api, userId: m.user.id, onChange: onSaveStatus });
       var restored = SQ.restore();
       onSaveStatus(SQ.status());
-      return api.packageInfo().then(function (p) { if (p && p.counts && p.counts.annotate) $('#link-annotate').classList.remove('hidden'); if (p && p.params) Object.keys(params).forEach(function (k) { if (p.params[k] !== undefined) params[k] = p.params[k]; }); }, function () {})
+      return api.packageInfo().then(function (p) { if (p && p.params) Object.keys(params).forEach(function (k) { if (p.params[k] !== undefined) params[k] = p.params[k]; }); }, function () {})
         .then(function () { return Promise.all(WC.taskIds().map(function (t) { return api.queue(t).then(function (j) { applyServerQueue(t, j); }); })); })
         .then(function () {
           applyPending();
           WC.taskIds().forEach(function (t) { var n = RL.nextUndecided(S, t, itemsOf(t), 0); cur[t] = n >= 0 ? n : 0; });
+          if (wantTask && wantItem && ids(wantTask).indexOf(wantItem) >= 0) cur[wantTask] = ids(wantTask).indexOf(wantItem);   // Home: jump to the next unanswered item
+          if (wantTask) return null;
+          // no task in the address: reopen the task worked on last (the server knows it from the newest answer); any failure keeps the first tab
+          return api.overview().then(function (o) { if (o && WC.validTask(o.last_task)) tab = o.last_task; }, function () {});
+        })
+        .then(function () {
           ready = true;
           renderAll();
           if (restored) setMsg('Restored ' + restored + ' unsaved answer' + (restored === 1 ? '' : 's') + '; saving them now.');

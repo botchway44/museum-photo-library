@@ -23,7 +23,7 @@ const ME = { user: { id: 1, username: 'a', role: 'reviewer' }, csrf: 'TOK1', mus
 test('safeNext only allows same-site absolute paths', () => {
   assert.equal(safeNext('/review.html?x=1'), '/review.html?x=1');
   for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '', null, undefined, 'review.html', '/a\nb', '/login.html', '/'])
-    assert.equal(safeNext(bad), 'review.html', String(bad));
+    assert.equal(safeNext(bad), 'home.html', String(bad));
 });
 
 test('requests send credentials and, for writes only, the CSRF token from /api/me (kept in memory)', async () => {

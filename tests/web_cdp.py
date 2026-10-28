@@ -160,14 +160,29 @@ def login(c, base, user, pw, expect_forced=False):
     c.click("#login-submit")
 
 
-def login_through(c, base, user, pw, newpw):
-    """Sign in; if the account must change its password first (as on a fresh account), do that. Ends on review.html, ready."""
+def login_home(c, base, user, pw, newpw):
+    """Sign in; if the account must change its password first (as on a fresh account), do that. Ends on home.html, loaded."""
     login(c, base, user, pw)
-    c.wait("location.pathname.endsWith('review.html') || location.pathname.endsWith('password.html')", 15)
+    c.wait("location.pathname.endsWith('home.html') || location.pathname.endsWith('password.html')", 15)
     if c.ev("location.pathname").endswith("password.html"):
         c.wait("!document.getElementById('forced').classList.contains('hidden')", 10)
         c.type_into("#old", pw); c.type_into("#new1", newpw); c.type_into("#new2", newpw); c.click("#pw-submit")
-        c.wait("location.pathname.endsWith('review.html')", 15)
+        c.wait("location.pathname.endsWith('home.html')", 15)
+    c.wait("window.__home && window.__home.overview()", 15)
+
+
+def dismiss_tour(c):
+    """The first visit to Home opens the quick tour; close it the way a person would."""
+    if c.ev("!!document.querySelector('.overlay')"):
+        c.click("#tour-skip")
+        c.wait("!document.querySelector('.overlay')", 5)
+
+
+def login_through(c, base, user, pw, newpw):
+    """Sign in (see login_home), then open the review page. Ends on review.html, ready."""
+    login_home(c, base, user, pw, newpw)
+    dismiss_tour(c)
+    c.goto(base + "/review.html")
     c.wait("window.__review && window.__review.ready()", 15)
 
 
@@ -219,14 +234,27 @@ def run_scenario(c, base, cfg, check):
     c.wait("document.querySelector('#pw-error').textContent.length>0 && document.querySelector('#pw-error').textContent.indexOf('not the same')<0 && document.querySelector('#pw-error').textContent.indexOf('12')<0", 10)
     check("password: wrong current password message", "incorrect" in c.ev("document.querySelector('#pw-error').textContent").lower(), c.ev("document.querySelector('#pw-error').textContent"))
     c.type_into("#old", R1[1]); c.type_into("#new1", newpw); c.type_into("#new2", newpw); c.click("#pw-submit")
-    c.wait("location.pathname.endsWith('review.html')", 15)
-    check("password: changed, continues to review page", True)
+    c.wait("location.pathname.endsWith('home.html')", 15)
+    check("password: changed, continues to the home page", True)
+    c.wait("window.__home && window.__home.overview()", 15)
+    c.wait("document.querySelector('.overlay')", 10, "quick tour on the first visit")
+    check("home: the quick tour opens on the first visit", c.ev("document.querySelector('.overlay h2').textContent") == "Welcome")
+    c.click("#tour-skip")
+    c.wait("!document.querySelector('.overlay')", 5)
+    for _ in range(50):  # the preference is saved in the background
+        if page_get(c, "/api/overview")["json"]["prefs"]["intro_done"]:
+            break
+        time.sleep(0.1)
+    check("home: the tour was dismissed on the server", page_get(c, "/api/overview")["json"]["prefs"]["intro_done"] is True)
 
     # ---- review page
+    c.goto(base + "/review.html")
     c.wait("window.__review && window.__review.ready()", 15)
+    c.wait("document.getElementById('nav-user')", 10, "navigation")
     tabs = c.ev("Array.from(document.querySelectorAll('.tab')).map(t=>t.textContent)")
     check("review: 5 tabs", len(tabs) == 5, str(tabs))
-    check("review: no admin link for reviewer", c.ev("document.getElementById('link-admin').classList.contains('hidden')"))
+    check("review: no admin link for reviewer", c.ev("!document.querySelector('[data-key=admin]') && !document.querySelector('[data-key=team]')"))
+    check("review: the current task is highlighted in the navigation", c.ev("document.querySelector('#nav-links a[aria-current=page]').textContent") == "Same person?")
     check("review: banner", "do not share" in c.ev("document.getElementById('banner').textContent"))
     c.wait("document.querySelector('.pairrow img')")
     check("pair: default view shows no score/provenance", c.ev("!/score|sug_|control/i.test(document.getElementById('main').innerText)"))
@@ -369,7 +397,7 @@ def run_scenario(c, base, cfg, check):
     # ---- logout
     c.goto(base + "/review.html")
     c.wait("window.__review && window.__review.ready()", 15)
-    c.click("#btn-logout")
+    c.click("#nav-logout")
     c.wait("location.pathname.endsWith('login.html')", 10)
     check("logout: back on login page", True)
     c.goto(base + "/review.html")
@@ -384,12 +412,13 @@ def run_scenario(c, base, cfg, check):
         if cfg.get("hostile_display"):
             check("xss: hostile display name rendered as text", "<" in who and c.ev("window.__xss===undefined") and c.ev("document.querySelectorAll('#who *').length") == 0, who)
         check("reviewer 2 sees none of reviewer 1's answers", len(c.ev("Object.keys(__review.state().decisions)")) == 0)
-        c.click("#btn-logout")
+        c.click("#nav-logout")
         c.wait("location.pathname.endsWith('login.html')", 10)
 
     # ---- admin
     login_through(c, base, A[0], A[1], newpw + "-admin")
-    check("admin: sees the Admin link", c.ev("!document.getElementById('link-admin').classList.contains('hidden')"))
+    c.wait("document.getElementById('nav-user')", 10, "navigation")
+    check("admin: sees the Admin and Team links", c.ev("!!document.querySelector('[data-key=admin]') && !!document.querySelector('[data-key=team]')"))
     c.goto(base + "/admin.html")
     c.wait("document.querySelectorAll('#users tbody tr').length>0", 10)
     rows = c.ev("Array.from(document.querySelectorAll('#users tbody tr')).map(r=>r.innerText)")
@@ -451,7 +480,7 @@ def run_scenario(c, base, cfg, check):
         check("admin: 60+ MB package imported through the page", res.startswith("Imported package") and cfg.get("big_id", "") in res, "%s (%.1f s)" % (res, time.time() - t0))
         info = page_get(c, "/api/package")
         check("admin: the big package is the active one", info["status"] == 200 and json.loads(info["text"])["package_id"] == cfg.get("big_id", ""), info["text"][:120])
-    c.click("#btn-logout")
+    c.click("#nav-logout")
     c.wait("location.pathname.endsWith('login.html')", 10)
 
     # ---- global checks
