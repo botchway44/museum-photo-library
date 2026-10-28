@@ -1,0 +1,35 @@
+{
+ "adapter_config": {
+  "chosen": {
+   "dims": 64,
+   "kind": "pca_whiten",
+   "pool": "labelled_only",
+   "shrink": 0.3
+  },
+  "seed": 0
+ },
+ "adapter_sha256": "2de1a6d5011c582f0523a1789fc7670602129c370b07bfa687b6a87835b68376",
+ "evaluated": true,
+ "mode": "weak_filename_labels",
+ "n_boot": 2000,
+ "n_split": {
+  "test": 49,
+  "train": 99,
+  "validation": 49
+ },
+ "retest": false,
+ "seed": 0,
+ "test_reliability": {
+  "insufficient": true,
+  "persons": 8,
+  "queries": 17,
+  "why": "fewer than 15 held-out persons; fewer than 40 queries"
+ },
+ "validation_reliability": {
+  "insufficient": true,
+  "persons": 7,
+  "queries": 20,
+  "why": "fewer than 15 held-out persons; fewer than 40 queries"
+ },
+ "version": "adapter-v1"
+}
