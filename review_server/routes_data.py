@@ -49,6 +49,9 @@ def package_info(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
     n_ann = conn.execute("SELECT COUNT(*) AS n FROM annotate_images WHERE package_id=?", (pkg["package_id"],)).fetchone()["n"]
     if n_ann:
         out["annotate"] = n_ann
+    n_nb = conn.execute("SELECT COUNT(DISTINCT face_id) AS n FROM neighbors WHERE package_id=?", (pkg["package_id"],)).fetchone()["n"]
+    if n_nb:
+        out["neighbors"] = n_nb      # faces with 'looks like' neighbours; absent in packages built without them
     return {"package_id": pkg["package_id"], "built": pkg["built"], "seed": pkg["seed"], "counts": out, "params": json.loads(pkg["params_json"])}
 
 

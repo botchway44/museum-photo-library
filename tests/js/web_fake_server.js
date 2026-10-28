@@ -190,6 +190,19 @@ function start(port, opts) {
         const im = IMG[decodeURIComponent(mm[1])]; if (!im) return err(res, 404, 'not_found', 'Not found.');
         return send(res, 200, { image: im });
       }
+      // Browse / Photo page (the new pages): the shapes of review_server/routes_explore.py, without neighbours
+      if (p === '/api/browse') {
+        const q = (url.searchParams.get('q') || '').toLowerCase(), lim = +url.searchParams.get('limit') || 60;
+        const l = D.images.filter(i => !q || (i.file + ' ' + i.lead).toLowerCase().includes(q));
+        return send(res, 200, { total: l.length, offset: 0, limit: lim, has_similar: false, name_note: 'file name says (provisional)', albums: [], cats: [],
+          items: l.slice(0, lim).map(i => ({ id: i.id, name: i.lead || '', name_note: i.lead ? 'file name says (provisional)' : '', file: i.file, album: i.album || '', thumb: '/media/thumb/' + i.id, cat: i.cat, n_faces: i.faces.length, has_suggestions: false })) });
+      }
+      if ((mm = p.match(/^\/api\/photo\/([^/]+)$/))) {
+        const im = IMG[decodeURIComponent(mm[1])]; if (!im) return err(res, 404, 'not_found', 'Not found.');
+        const c = comments[user.id + '|' + im.id];
+        return send(res, 200, { id: im.id, name: im.lead || '', name_note: im.lead ? 'file name says (provisional)' : '', file: im.file, album: im.album || '', cat: im.cat, w: im.w, h: im.h, thumb: '/media/thumb/' + im.id,
+          faces: im.faces.map(f => ({ id: f.id, x: f.x, y: f.y, w: f.w, h: f.h, detector_score: f.score, suggestions: [], n_similar: 0 })), n_similar: 0, has_similar: false, mine: c || null, similarity_note: 'x' });
+      }
       if (p === '/api/browse/images') {
         const q = (url.searchParams.get('q') || '').toLowerCase(), lim = +url.searchParams.get('limit') || 60;
         const l = D.images.filter(i => !q || (i.file + ' ' + i.lead).toLowerCase().includes(q));

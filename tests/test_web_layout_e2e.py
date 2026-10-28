@@ -1,7 +1,7 @@
 """End-to-end: headless Chrome (CDP) against the REAL review_server with a synthetic package that is awkward on purpose (portrait, wide and square photographs,
 long names and album folders, several faces, an alias with many photographs). Every reviewer task view must fit its window without page scrolling at
 1366x768, 1280x720, 1440x900, 1024x768 and 1024x600, in the light and the dark scheme, with the answer buttons and the progress line inside the window and
-zero CSP violations. Synthetic data only. Set LAYOUT_SHOTS=<folder> to also write screenshots at 1366x768."""
+zero CSP violations; the same for Browse, the Photo page and the Graph (tests/web_cdp_explore.py goes deeper on those). Synthetic data only. Set LAYOUT_SHOTS=<folder> to also write screenshots at 1366x768."""
 import json
 import os
 import socket
@@ -81,6 +81,16 @@ def make_awkward_package(pkg):
     return data
 
 
+def add_neighbors(pkg, data):
+    """'Looks like' neighbours for the new pages: every face of the photographs img00.. is similar to the next faces (blind ann* images are left out)."""
+    faces = [f["id"] for im in data["images"] if im["id"].startswith("img") for f in im["faces"]]
+    neigh = {}
+    for k, f in enumerate(faces):
+        picks = [g for g in (faces[(k + j) % len(faces)] for j in (1, 2, 3, 5, 8)) if g.rsplit("_", 1)[0] != f.rsplit("_", 1)[0]]
+        neigh[f] = [(g, round(0.6 - 0.05 * i, 4)) for i, g in enumerate(picks)]
+    (pkg / "neighbors.json").write_text(json.dumps({"format": "museum-neighbors-v1", "k": 8, "min_face_px": 0, "faces": {f: [list(x) for x in v] for f, v in neigh.items()}}))
+
+
 @unittest.skipUnless(HAVE and Path(W.CHROME).exists(), "needs the server dependencies (fastapi, uvicorn, argon2), Chrome, Pillow and websocket-client")
 class TestLayoutEndToEnd(unittest.TestCase):
     @classmethod
@@ -92,6 +102,7 @@ class TestLayoutEndToEnd(unittest.TestCase):
         imgs = annotate_images(3, 3, None, 2)
         cls.package, cls.section = make_annotate_package(cls.pkg, imgs, suggest={"controls": ["ann04_0"]})
         cls.package = make_awkward_package(cls.pkg)
+        add_neighbors(cls.pkg, cls.package)
         cls.env = dict(os.environ, REVIEW_INSECURE_COOKIES="1", REVIEW_SECRET_KEY="k" * 40, REVIEW_DATA_DIR=str(cls.data_dir), REVIEW_ENV="dev")
         cls.pw = dict(r1="Initial-pass-1234", admin="Violet-tractor-lantern-9")
 
@@ -141,7 +152,7 @@ class TestLayoutEndToEnd(unittest.TestCase):
             ("same name (6 photos)", "alias", d["aliases"][0]["id"], None),
             ("same name (12 photos)", "alias", d["aliases"][1]["id"], None),
         ]
-        cfg = dict(r1=("review1", self.pw["r1"]), newpw="Brand-new-passphrase-77", views=views, pair_item="P000", shots=shots)
+        cfg = dict(r1=("review1", self.pw["r1"]), newpw="Brand-new-passphrase-77", views=views, pair_item="P000", shots=shots, photo_id="img00")
         if os.environ.get("LAYOUT_QUICK"):      # while tuning the layout: two sizes, light only
             cfg.update(sizes=[(1366, 768), (1024, 600)], schemes=("light",))
         summary = None

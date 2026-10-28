@@ -70,7 +70,7 @@ class TestWebAgainstFakeServer(unittest.TestCase):
             self.assertLessEqual(c.ev("document.documentElement.scrollWidth"), c.ev("window.innerWidth"), "home")
             c.goto(self.base + "/review.html")
             c.wait("window.__review && window.__review.ready()", 15)
-            for tab in ("pair", "label", "dup", "alias", "browse"):
+            for tab in ("pair", "label", "dup", "alias"):
                 c.click("#tab-" + tab)
                 time.sleep(0.6)
                 self.assertLessEqual(c.ev("document.documentElement.scrollWidth"), c.ev("window.innerWidth"), tab)

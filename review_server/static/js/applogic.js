@@ -25,15 +25,19 @@
   var ANNOTATE_INFO = { id: 'annotate', title: 'Face labelling', sub: 'Mark and name faces',
     purpose: 'Draw a box around each face in a photograph and, where you can tell, say who it is.',
     why: 'The computer tries to find the faces in old photographs. Your boxes and names show us what it found, what it missed and who is who.' };
-  var BROWSE_INFO = { id: 'browse', title: 'Browse and comment', sub: 'Optional',
-    purpose: 'Look around the collection, and leave a comment or flag a photograph that looks wrong. Best done last, because it shows the computer’s suggestions.',
+  var BROWSE_INFO = { id: 'browse', title: 'Browse', sub: 'Names, albums and similar photographs',
+    purpose: 'Look up photographs by name or album folder, see which ones look alike, and flag anything that looks wrong. Best done last: it shows the computer\u2019s suggestions.',
     why: 'Look around the collection and tell us about anything that looks wrong. Your notes help us fix mistakes.' };
+  var GRAPH_INFO = { id: 'graph', title: 'Graph', sub: 'A map of similar faces',
+    purpose: 'A map of which photographs and people the computer finds similar. The lines are suggestions, not confirmed identities.',
+    why: 'The computer finds faces that look alike across photographs. The map shows those suggestions and the ones reviewers have confirmed.' };
   var TASK_IDS = TASK_INFO.map(function (t) { return t.id; });
   var NOT_SURE = { skip: 1, unsure: 1, cant_tell: 1 };
 
   function info(id) {
     if (id === 'annotate') return ANNOTATE_INFO;
     if (id === 'browse') return BROWSE_INFO;
+    if (id === 'graph') return GRAPH_INFO;
     for (var i = 0; i < TASK_INFO.length; i++) if (TASK_INFO[i].id === id) return TASK_INFO[i];
     return null;
   }
@@ -179,14 +183,17 @@
   }
 
   // ---------------------------------------------------------------- navigation
-  // which nav entry is "current" for a page: home | task:<id> | annotate | help | team | admin | account
+  // which nav entry is "current" for a page: home | task:<id> | annotate | browse (also the photo page) | graph | help | team | admin | account
   function navKey(pathname, search) {
     var p = String(pathname || '').replace(/^.*\//, '').replace(/\?.*$/, '');
     if (p === '' || p === 'home.html') return 'home';
     if (p === 'review.html') {
       var m = /[?&]task=([a-z]+)/.exec(search || '');
-      return 'task:' + (m && TASK_IDS.indexOf(m[1]) >= 0 ? m[1] : (m && m[1] === 'browse' ? 'browse' : 'pair'));
+      if (m && m[1] === 'browse') return 'browse';
+      return 'task:' + (m && TASK_IDS.indexOf(m[1]) >= 0 ? m[1] : 'pair');
     }
+    if (p === 'browse.html' || p === 'photo.html') return 'browse';
+    if (p === 'graph.html') return 'graph';
     if (p === 'annotate.html') return 'annotate';
     if (p === 'help.html') return 'help';
     if (p === 'team.html') return 'team';
@@ -198,8 +205,9 @@
   function navItems(role, hasAnnotate) {
     var items = [{ key: 'home', label: 'Home', href: 'home.html', group: 'main' }];
     TASK_INFO.forEach(function (t) { items.push({ key: 'task:' + t.id, label: t.title, href: reviewHref(t.id), group: 'tasks' }); });
-    items.push({ key: 'task:browse', label: 'Browse and comment', href: 'review.html?task=browse', group: 'tasks' });
     if (hasAnnotate) items.push({ key: 'annotate', label: 'Face labelling', href: 'annotate.html', group: 'tasks' });
+    items.push({ key: 'browse', label: 'Browse', href: 'browse.html', group: 'explore' });
+    items.push({ key: 'graph', label: 'Graph', href: 'graph.html', group: 'explore' });
     items.push({ key: 'help', label: 'Help', href: 'help.html', group: 'main' });
     if (role === 'admin') {
       items.push({ key: 'team', label: 'Team', href: 'team.html', group: 'admin' });
@@ -290,7 +298,7 @@
   function whyShow(list, task) { return (Array.isArray(list) ? list : []).filter(function (t) { return WHY_TASKS.indexOf(t) >= 0 && t !== task; }); }
 
   var exp = {
-    TASK_INFO: TASK_INFO, ANNOTATE_INFO: ANNOTATE_INFO, BROWSE_INFO: BROWSE_INFO, TASK_IDS: TASK_IDS, DEFAULT_SEC: DEFAULT_SEC, info: info,
+    TASK_INFO: TASK_INFO, ANNOTATE_INFO: ANNOTATE_INFO, BROWSE_INFO: BROWSE_INFO, GRAPH_INFO: GRAPH_INFO, TASK_IDS: TASK_IDS, DEFAULT_SEC: DEFAULT_SEC, info: info,
     paceFor: paceFor, leftText: leftText, fitInside: fitInside, bestGrid: bestGrid, whyHidden: whyHidden, whyHide: whyHide, whyShow: whyShow,
     ago: ago, percent: percent, taskProgress: taskProgress, minutesLeft: minutesLeft, timeText: timeText, milestone: milestone,
     reviewHref: reviewHref, annotateHref: annotateHref, annotateSummary: annotateSummary, cards: cards, ctaText: ctaText,

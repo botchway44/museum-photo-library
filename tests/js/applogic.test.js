@@ -183,7 +183,10 @@ test('navKey highlights the current page', () => {
   assert.equal(A.navKey('/', ''), 'home');
   assert.equal(A.navKey('/review.html', '?task=dup&item=D1'), 'task:dup');
   assert.equal(A.navKey('/review.html', ''), 'task:pair');
-  assert.equal(A.navKey('/review.html', '?task=browse'), 'task:browse');
+  assert.equal(A.navKey('/review.html', '?task=browse'), 'browse', 'the old Browse tab address still highlights Browse (it redirects)');
+  assert.equal(A.navKey('/browse.html', ''), 'browse');
+  assert.equal(A.navKey('/photo.html', '?id=x'), 'browse', 'the photo page belongs to Browse');
+  assert.equal(A.navKey('/graph.html', ''), 'graph');
   assert.equal(A.navKey('/review.html', '?task=bogus'), 'task:pair');
   assert.equal(A.navKey('/annotate.html', ''), 'annotate');
   assert.equal(A.navKey('/help.html', ''), 'help');
@@ -195,11 +198,12 @@ test('navKey highlights the current page', () => {
 
 test('navItems: Team and Admin only for admins, Face labelling only when the package has it', () => {
   const keys = (r, a) => A.navItems(r, a).map(i => i.key);
-  assert.deepEqual(keys('reviewer', false), ['home', 'task:pair', 'task:label', 'task:dup', 'task:alias', 'task:browse', 'help']);
+  assert.deepEqual(keys('reviewer', false), ['home', 'task:pair', 'task:label', 'task:dup', 'task:alias', 'browse', 'graph', 'help']);
   assert.ok(keys('reviewer', true).includes('annotate'));
   assert.ok(!keys('reviewer', true).includes('team') && !keys('reviewer', true).includes('admin'));
   assert.deepEqual(keys('admin', true).slice(-2), ['team', 'admin']);
   A.navItems('admin', true).forEach(i => assert.ok(/^[a-z]+\.html(\?task=[a-z]+)?$/.test(i.href), i.href));
+  assert.deepEqual(A.navItems('reviewer', false).filter(i => i.group === 'explore').map(i => i.href), ['browse.html', 'graph.html']);
 });
 
 test('session summary counts answers, not-sure answers and undo', () => {

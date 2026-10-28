@@ -125,6 +125,41 @@ def verdict(m, need_buttons=True, min_pic=70, need_pos=True):
     return bad
 
 
+# the new pages (Browse, Photo page, Graph): same rule as the task pages, with their own parts
+EXPLORE_MEASURE = r"""(function(){
+  var de=document.documentElement, iw=innerWidth, ih=innerHeight, out={sh:de.scrollHeight, sw:de.scrollWidth, ih:ih, iw:iw};
+  function rect(e){var r=e.getBoundingClientRect();return {t:r.top,b:r.bottom,l:r.left,r:r.right,w:r.width,h:r.height}}
+  function inside(r){return r.t>=-1 && r.l>=-1 && r.b<=ih+1 && r.r<=iw+1 && r.w>0 && r.h>0}
+  var m=document.getElementById('main'); out.mainOverflow=m?m.scrollHeight-m.clientHeight:0;
+  var ctl=document.querySelector('.ctl'); out.ctl=ctl?inside(rect(ctl)):false;
+  out.buttons=Array.from(document.querySelectorAll('.ctl .b')).filter(function(b){var r=b.getBoundingClientRect();return r.width>0}).map(function(b){return {id:b.id,ok:inside(rect(b))}});
+  var g=document.getElementById('xgrid'); out.grid=g?{ok:inside(rect(g)),h:g.clientHeight,scrolls:g.scrollHeight>g.clientHeight+1}:null;
+  var p=document.querySelector('.pbox > .wrap'); out.pic=p?{ok:inside(rect(p)),min:Math.min(rect(p).w,rect(p).h)}:null;
+  var gs=document.getElementById('gstage'); out.gstage=gs?{ok:inside(rect(gs)),h:rect(gs).h}:null;
+  return out;
+})()"""
+
+
+def explore_problems(m, kind):
+    bad = []
+    if m["sh"] > m["ih"] + 1:
+        bad.append("page scrolls vertically (%d > %d)" % (m["sh"], m["ih"]))
+    if m["sw"] > m["iw"] + 1:
+        bad.append("page scrolls sideways")
+    if m["mainOverflow"] > 1:
+        bad.append("main overflows itself by %d px" % m["mainOverflow"])
+    if not m["ctl"]:
+        bad.append("the bottom bar is not inside the window")
+    bad += ["button %s outside the window" % b["id"] for b in m["buttons"] if not b["ok"]]
+    if kind == "browse" and (not m["grid"] or not m["grid"]["ok"] or m["grid"]["h"] < 100):
+        bad.append("the thumbnail grid is %s" % (m["grid"],))
+    if kind == "photo" and (not m["pic"] or not m["pic"]["ok"] or m["pic"]["min"] < 80):
+        bad.append("the picture is %s" % (m["pic"],))
+    if kind == "graph" and (not m["gstage"] or not m["gstage"]["ok"] or m["gstage"]["h"] < 120):
+        bad.append("the graph area is %s" % (m["gstage"],))
+    return bad
+
+
 def goto_item(c, base, task, item):
     c.goto("%s/review.html?task=%s&item=%s" % (base, task, item))
     c.wait("window.__review && window.__review.ready()", 15)
@@ -184,26 +219,19 @@ def run(c, base, cfg, check):
             check("fits %dx%d %s: pair with note and details open" % (w, h, scheme), not bad, "; ".join(bad))
             if shots and (w, h, scheme) == (1366, 768, "light"):
                 screenshot(c, "%s/task_pair_drawers_open_1366x768.png" % shots)
-            # browse: the list (scrolls inside itself) and one photograph with its comment drawer
-            c.goto(base + "/review.html?task=browse")
-            c.wait("window.__review && window.__review.ready() && document.querySelector('#grid .card')", 15, "browse list")
-            settle(c, 0.3)
-            m = c.ev(MEASURE)
-            bad = verdict(m, need_buttons=False)
-            if m["why"] is None:
-                bad.append("no why line")
-            check("fits %dx%d %s: browse list" % (w, h, scheme), not bad, "; ".join(bad))
-            if shots and (w, h, scheme) == (1366, 768, "light"):
-                screenshot(c, "%s/task_browse_list_1366x768.png" % shots)
-            c.ev("document.querySelector('#grid .card').click()")
-            c.wait("document.getElementById('btn-commentbox')", 10, "browse detail")
-            settle(c, 0.4)
-            bad = verdict(c.ev(MEASURE), need_pos=False)
-            bb = bar_problems(c.ev(BAR))
-            check("control bar aligned %dx%d %s: browse photograph" % (w, h, scheme), not bb, "; ".join(bb))
-            check("fits %dx%d %s: browse photograph" % (w, h, scheme), not bad, "; ".join(bad))
-            if shots and (w, h, scheme) == (1366, 768, "light"):
-                screenshot(c, "%s/task_browse_photo_1366x768.png" % shots)
+            # Browse (the grid scrolls inside itself), the Photo page and the Graph: no page scroll, everything inside the window
+            for label, url, ready, kind in (
+                    ("browse list", "/browse.html", "window.__browse && window.__browse.ready() && document.querySelector('.xcard')", "browse"),
+                    ("photo page", "/photo.html?id=" + cfg["photo_id"], "window.__photo && window.__photo.ready() && document.querySelector('.pbox img')", "photo"),
+                    ("graph around a photograph", "/graph.html?center=" + cfg["photo_id"] + "&depth=2", "window.__graph && window.__graph.ready() && document.querySelector('#gsvg .gnode')", "graph"),
+                    ("graph overview", "/graph.html", "window.__graph && window.__graph.ready() && document.querySelector('#gsvg .gnode')", "graph")):
+                c.goto(base + url)
+                c.wait(ready, 15, label)
+                settle(c, 0.5)
+                bad = explore_problems(c.ev(EXPLORE_MEASURE), kind)
+                check("fits %dx%d %s: %s" % (w, h, scheme, label), not bad, "; ".join(bad))
+                if shots and (w, h, scheme) == (1366, 768, "light"):
+                    screenshot(c, "%s/page_%s_1366x768.png" % (shots, label.replace(" ", "_")))
             # face labelling
             c.goto(base + "/annotate.html")
             c.wait("window.__annotate && window.__annotate.ready()", 20, "annotate ready")
@@ -227,20 +255,20 @@ def run(c, base, cfg, check):
             check("fits %dx%d %s: face labelling" % (w, h, scheme), not bad, "; ".join(bad) + " asideScrolls=%s viewer=%s" % (m["asideScrolls"], v))
             if shots and (w, h, scheme) == (1366, 768, "light"):
                 screenshot(c, "%s/task_face_labelling_1366x768.png" % shots)
-    # home: the six cards on one screen at the common laptop sizes
+    # home: the cards (Browse and Graph share one slot) on one screen at the common laptop sizes
     set_scheme(c, "light")
     home_ok = {}
     for (w, h) in sizes:
         set_size(c, w, h)
         c.goto(base + "/home.html")
         c.wait("window.__home && window.__home.overview() && document.querySelector('#tcards article')", 15)
-        c.wait("document.querySelectorAll('.tcard .why').length>=6", 5)
+        c.wait("document.querySelectorAll('.tcard .why').length>=5", 5)
         settle(c, 0.6)
         m = c.ev("(function(){var de=document.documentElement;return {sh:de.scrollHeight,ih:innerHeight,sw:de.scrollWidth,iw:innerWidth,cards:document.querySelectorAll('#tcards article').length,"
                  "last:Math.max.apply(null,Array.from(document.querySelectorAll('#tcards article')).map(function(a){return a.getBoundingClientRect().bottom}))}})()")
         home_ok["%dx%d" % (w, h)] = (m["sh"], m["ih"], m["cards"])
         if (w, h) in ((1366, 768), (1440, 900)):   # Home may scroll on shorter windows; on the common laptop sizes it fits
-            check("home fits %dx%d (six cards on one screen)" % (w, h), m["sh"] <= m["ih"] + 1 and m["sw"] <= m["iw"] + 1 and m["cards"] == 6, str(m))
+            check("home fits %dx%d (all cards on one screen)" % (w, h), m["sh"] <= m["ih"] + 1 and m["sw"] <= m["iw"] + 1 and m["cards"] == 7, str(m))
         else:
             check("home %dx%d: no sideways scrolling (height %d of %d is allowed to scroll)" % (w, h, m["sh"], m["ih"]), m["sw"] <= m["iw"] + 1, str(m))
         if shots and (w, h) == (1366, 768):

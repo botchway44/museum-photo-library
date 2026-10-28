@@ -13,6 +13,10 @@ Small first package (a short first ask; docs/REVIEW_WORKFLOW.md, "Small first pa
 or the individual limits --pairs-limit N [--pair-strategy informative|random] --labels-limit N --dups-limit N --aliases-limit N --groups-limit N.
 A limited build writes to NEW names (var/outputs/review_package_small_<date>/, museum-review-small-<date>.zip,
 review_package_small_<date>.config.json) and refuses to overwrite any of them. Without limits the behaviour is unchanged.
+
+Neighbours (Browse, Photo page, Graph): add --neighbors [--neighbors-k 8] to write neighbors.json (for each face its most similar faces
+in OTHER photographs: cosine + ids only, never embeddings; the blind subset is excluded as source and target). Such a build also goes to
+NEW names (review_package_[small_]nb_<date>/, museum-review-[small-]nb-<date>.zip, ...config.json) and refuses to overwrite.
 """
 import argparse
 import hashlib
@@ -38,6 +42,7 @@ from cv_experiments import suggest_pkg as SP  # noqa: E402
 
 JS_DIR = ROOT / "cv_experiments" / "js"
 ZIP_BUDGET_MB = 200
+NEIGHBORS_FILE = "neighbors.json"
 
 README = """MUSEUM PHOTO REVIEW - INSTRUCTIONS FOR REVIEWERS
 ==================================================
@@ -203,6 +208,14 @@ def assemble(args):
                n_ident_deep=args.n_ident_deep, control_frac=args.control_frac, dbl_frac=args.dbl_frac,
                min_face_px=args.min_face_px, n_adjacent=args.n_adjacent)
     pairs = RB.build_pair_pool(face_ids, face_images, face_group, emb, face_width, face_cat, face_key, sug_rows, alias_pairs, cfg)
+    neighbors = None
+    if getattr(args, "neighbors", False):
+        # 'looks like' neighbours for Browse / Photo page / Graph. The blind subset is removed from sources AND targets (the face arrays above
+        # already leave out `exclude`; the blind file is added in case --exclude-images was pointed elsewhere).
+        blind_all = exclude | (set(AP.read_ids(args.blind_file)) if Path(args.blind_file).exists() else set())
+        neigh = RB.build_neighbors(face_ids, face_images, face_group, emb, face_width, args.neighbors_k, args.neighbors_min_face_px, blind_all)
+        neighbors = RB.neighbors_section(neigh, args.neighbors_k, args.neighbors_min_face_px)
+        assert not any(f.rsplit("_", 1)[0] in blind_all or n.rsplit("_", 1)[0] in blind_all for f, v in neigh.items() for n, _ in v)
     faces_by_image = {im: faces for im, faces in det.items()}
     labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed, exclude)
     dup_cands = L.read_rows(args.dup_candidates) if Path(args.dup_candidates).exists() else []
@@ -256,7 +269,7 @@ def assemble(args):
         for f in (p["fa"], p["fb"]):
             im = f.rsplit("_", 1)[0]
             need_crops[im].append((f, box_of[f]))
-    info = dict(selection=selection, n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude),
+    info = dict(selection=selection, neighbors=neighbors, n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude),
                 ctx=dict(image_groups=groups, people_rows=people_rows, image_leads=image_leads, sug_rows=sug_rows, box_of=box_of))
     data = dict(format=RB.FORMAT, built=args.date, seed=args.seed, images=bd["images"], pairs=pairs, labels=labels,
                 dups=dups, aliases=alias_items,
@@ -386,6 +399,13 @@ def main(argv=None):
     ap.add_argument("--captions", action=argparse.BooleanOptionalAction, default=True, help="embed caption crops (only with the 'looks like' section)")
     ap.add_argument("--policy", default=str(ANN.POLICY_PATH))
     ap.add_argument("--leads", default=str(d / "people_leads.csv"))
+    nb = ap.add_argument_group("neighbours (Browse, Photo page and Graph)")
+    nb.add_argument("--neighbors", action="store_true",
+                    help="add neighbors.json: for each face its most similar faces in OTHER photographs (cosine and rounded score only, no embeddings); "
+                         "the blind subset is left out completely. The package goes to NEW names (...-nb-...) and never overwrites an existing one")
+    nb.add_argument("--neighbors-k", type=int, default=RB.NEIGHBORS_K, help="neighbours kept per face (default %(default)s)")
+    nb.add_argument("--neighbors-min-face-px", type=int, default=d0["min_face_px"],
+                    help="faces narrower than this are not sources or targets (default: the pair tasks' %(default)s px)")
     sm = ap.add_argument_group("small first package (default: everything, unchanged)")
     sm.add_argument("--small-first-ask", action="store_true",
                     help="preset for a first short ask: pairs %(p)d (informative), name check %(l)d, same photograph %(d)d, same name %(a)d, groups images %(g)d; "
@@ -407,11 +427,13 @@ def main(argv=None):
             if not getattr(args, field):
                 setattr(args, field, RB.SMALL_FIRST_ASK[k])
     small = any((args.pairs_limit, args.labels_limit, args.dups_limit, args.aliases_limit, args.groups_limit))
-    if small:   # a limited package goes to NEW names and never replaces an existing package, its folder or its version record
-        tag = "small_" + args.date
+    zip_path_small = cfg_path_small = None
+    if small or args.neighbors:   # a limited or neighbour package goes to NEW names and never replaces an existing package, its folder or its version record
+        tag = ("small_" if small else "") + ("nb_" if args.neighbors else "") + args.date
+        ztag = ("small-" if small else "") + ("nb-" if args.neighbors else "") + args.date
         if args.out == str(ROOT / "var/outputs/review_package"):
             args.out = str(ROOT / "var/outputs" / ("review_package_" + tag))
-        zip_path_small = Path(args.zip_dir) / ("museum-review-small-%s.zip" % args.date)
+        zip_path_small = Path(args.zip_dir) / ("museum-review-%s.zip" % ztag)
         cfg_path_small = Path(args.zip_dir) / ("review_package_%s.config.json" % tag)
         clash = [str(p) for p in (Path(args.out), zip_path_small, cfg_path_small) if p.exists()]
         if clash:
@@ -490,7 +512,19 @@ def main(argv=None):
                            detections_fingerprint=section["detections_fingerprint"], groups_fingerprint=section["groups_fingerprint"],
                            names=len(section["names"]), suggestions=SP.section_stats(section["suggest"]) if section.get("suggest") else None,
                            captions=cap_stats)
-    pkg_id = finalize(data, out, annotate_bytes + caption_digest)  # the id covers the caption crops too
+    nb_bytes, nb_summary = b"", None
+    if info["neighbors"] is not None:
+        if failed_images:   # an image that could not be made into a thumbnail is not in the package: no link may point at it
+            bad = set(failed_images)
+            nf0 = info["neighbors"]["faces"]
+            info["neighbors"]["faces"] = {f: [x for x in v if x[0].rsplit("_", 1)[0] not in bad] for f, v in nf0.items() if f.rsplit("_", 1)[0] not in bad}
+            info["neighbors"]["faces"] = {f: v for f, v in info["neighbors"]["faces"].items() if v}
+        nb_bytes = RB.neighbors_bytes(info["neighbors"])
+        (out / NEIGHBORS_FILE).write_bytes(nb_bytes)
+        nf = info["neighbors"]["faces"]
+        nb_summary = dict(k=info["neighbors"]["k"], min_face_px=info["neighbors"]["min_face_px"], source_faces=len(nf), links=sum(len(v) for v in nf.values()),
+                          bytes=len(nb_bytes), sha256=hashlib.sha256(nb_bytes).hexdigest())
+    pkg_id = finalize(data, out, annotate_bytes + caption_digest + nb_bytes)  # the id covers the caption crops and the neighbours too
 
     counts = dict(pairs=len(data["pairs"]), labels=len(data["labels"]), dups=len(data["dups"]), aliases=len(data["aliases"]))
     prov = {k: sum(1 for p in data["pairs"] if p["prov"] == k) for k in RB.PAIR_KINDS}
@@ -499,20 +533,20 @@ def main(argv=None):
     zip_path = None
     if not args.no_zip:
         Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
-        zip_path = zip_path_small if small else Path(args.zip_dir) / ("museum-review-%s.zip" % args.date)
+        zip_path = zip_path_small if zip_path_small else Path(args.zip_dir) / ("museum-review-%s.zip" % args.date)
         make_zip(out, zip_path)
     summary = dict(package_id=pkg_id, folder_mb=round(size / 1e6, 1), zip=str(zip_path) if zip_path else None,
                    zip_mb=round(zip_path.stat().st_size / 1e6, 1) if zip_path else None, items=counts, pair_kinds=prov,
                    doubly_reviewed=dbl, minutes_if_all_items_at_25s=RB.workload_estimate(counts, 25.0),
                    thumbs=len(list((out / "thumbs").glob("*.jpg"))), crops=len(list((out / "crops").glob("*.jpg"))),
                    failed_images=len(failed_images), failed_faces=len(failed_faces), annotate=ann_summary,
-                   excluded_blind_from_tasks=info["excluded_from_tasks"], small=small, selection=info["selection"] or None,
+                   excluded_blind_from_tasks=info["excluded_from_tasks"], neighbors=nb_summary, small=small, selection=info["selection"] or None,
                    shared_core_items_per_task={t: min(20, max(1, n // 2)) if n else 0 for t, n in counts.items()})
     cfg = dict(args={k: v for k, v in vars(args).items()}, summary=summary,
                inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads", "groups", "caption_names", "caption_leads")
                        if Path(getattr(args, k)).exists()})
     Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
-    (cfg_path_small if small else Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))
+    (cfg_path_small if cfg_path_small else Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))
     print(json.dumps(summary, indent=1))
     if zip_path and summary["zip_mb"] > ZIP_BUDGET_MB:
         print("WARNING: zip is larger than %d MB; lower --thumb-max / --browse-thumb-max / --thumb-quality" % ZIP_BUDGET_MB, file=sys.stderr)

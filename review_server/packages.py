@@ -33,6 +33,10 @@ CAPTION_MAX_W, CAPTION_MAX_H, MAX_CAPTION_FILE = 700, 1400, 1024 * 1024
 CAPTION_LINKS = ("linked", "group", "ambiguous")
 CAPTION_CLASSES = ("typed_label", "light_region", "unlabelled")
 ANNOTATE_FILE = "annotate/annotate.json"
+NEIGHBORS_FILE = "neighbors.json"
+NEIGHBORS_FORMAT = "museum-neighbors-v1"
+MAX_NEIGHBORS_JSON = 24 * 1024 * 1024
+MAX_NEIGHBORS_PER_FACE = 20
 ANNOTATE_FORMAT = "museum-annotate-v1"
 SUGGEST_FORMAT = "museum-suggest-v1"
 ANNOTATE_SETS = ("pilot", "groups")
@@ -168,7 +172,7 @@ class _ZipArchive(_Archive):
             if mode and stat.S_ISLNK(mode):
                 continue
             rel = zi.filename[len(prefix):]
-            if rel == "data.json" or rel == ANNOTATE_FILE or MEDIA_RE.match(rel):
+            if rel == "data.json" or rel == ANNOTATE_FILE or rel == NEIGHBORS_FILE or MEDIA_RE.match(rel):
                 self.members[rel] = zi
                 self.rels[rel] = zi.file_size
 
@@ -197,6 +201,9 @@ class _DirArchive(_Archive):
         if not p.is_file() or p.is_symlink():
             raise PackageError("bad_source", "data.json not found.")
         self.rels["data.json"] = p.stat().st_size
+        p = base / NEIGHBORS_FILE
+        if p.is_file() and not p.is_symlink():
+            self.rels[NEIGHBORS_FILE] = p.stat().st_size
         ann = base / "annotate"
         if ann.is_dir() and not ann.is_symlink():
             p = ann / "annotate.json"
@@ -481,6 +488,48 @@ def _validate_suggest(sg, clean, blind_ids):
             "faces": faces, "controls": set(ctl), "crops": crops, "captions": caption_keys}
 
 
+def _validate_neighbors(sec, images, blind_ids):
+    """Strict validation of neighbors.json (cv_experiments/review_build.neighbors_section). `images` = the data.json image items.
+    Returns rows (face_id, rank, nb_face_id, image_id, nb_image_id, cos). Fails closed: a face or neighbour that is not a face of a listed
+    photograph, a link inside one photograph, or ANY mention of a blind-subset photograph refuses the whole package."""
+    if not isinstance(sec, dict) or sec.get("format") != NEIGHBORS_FORMAT:
+        raise PackageError("bad_package", "neighbors.json is not a neighbours file (format).")
+    k = sec.get("k")
+    if isinstance(k, bool) or not isinstance(k, int) or not (1 <= k <= MAX_NEIGHBORS_PER_FACE):
+        raise PackageError("bad_package", "neighbors: invalid k.")
+    face_image = {}
+    for im in images:
+        for f in im.get("faces") or []:
+            if isinstance(f, dict) and isinstance(f.get("id"), str):
+                face_image[f["id"]] = im["id"]
+    fl = sec.get("faces")
+    if not isinstance(fl, dict) or len(fl) > 100000:
+        raise PackageError("bad_package", "neighbors: invalid faces.")
+    rows = []
+    for fid, lst in fl.items():
+        src = face_image.get(fid)
+        if src is None or not isinstance(lst, list) or len(lst) > k:
+            raise PackageError("bad_package", "neighbors: a face is unknown or has too many neighbours.")
+        if src in blind_ids:
+            raise PackageError("bad_package", "neighbors: a blind-subset photograph is a source; rebuild the package so it is excluded.")
+        seen, prev = set(), None
+        for rank, e in enumerate(lst):
+            if not isinstance(e, list) or len(e) != 2 or not isinstance(e[0], str):
+                raise PackageError("bad_package", "neighbors: invalid neighbour entry.")
+            nb, cos = e
+            tgt = face_image.get(nb)
+            if tgt is None or tgt == src or nb in seen:
+                raise PackageError("bad_package", "neighbors: a neighbour is unknown, duplicated or in the same photograph.")
+            if tgt in blind_ids:
+                raise PackageError("bad_package", "neighbors: a blind-subset photograph is a target; rebuild the package so it is excluded.")
+            if isinstance(cos, bool) or not isinstance(cos, (int, float)) or cos != cos or not (-1.0 <= cos <= 1.0) or (prev is not None and cos > prev):
+                raise PackageError("bad_package", "neighbors: invalid or unsorted similarity.")
+            seen.add(nb)
+            prev = cos
+            rows.append((fid, rank, nb, src, tgt, float(cos)))
+    return rows
+
+
 def _jpeg_size(path):
     """(width, height) from the first SOF marker of a JPEG file, or None when it cannot be found (no image library needed)."""
     with open(path, "rb") as fh:
@@ -551,6 +600,7 @@ def _import(settings, source, imported_by, force):
         if data is None:
             raise PackageError("bad_source", "data.json not found.")
         annotate_raw = _load_json(arc, ANNOTATE_FILE, MAX_ANNOTATE_JSON, budget, "annotate.json")
+        neighbors_raw = _load_json(arc, NEIGHBORS_FILE, MAX_NEIGHBORS_JSON, budget, "neighbors.json")
         pid, items = _validate_data(data)
         present, where = {}, {}
         for rel in arc.rels:
@@ -583,14 +633,18 @@ def _import(settings, source, imported_by, force):
                                    % (len(captions_present), len(expected_captions)))
         elif displays or captions_present:
             raise PackageError("bad_package", "annotate display images or caption crops without annotate.json.")
+        nb_rows = None
+        if neighbors_raw is not None:
+            nb_rows = _validate_neighbors(neighbors_raw, items["image"], ann["blind_ids"] if ann is not None else set())
+        del neighbors_raw
         wanted = sorted({("thumb", k) for k in ref_thumbs} | {("crop", k) for k in ref_crops} | {("display", k) for k in displays} | {("caption", k) for k in captions_present})
         unreferenced = sum(len(keys) for keys in present.values()) - len(wanted)
-        return _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, items, ann, policy_html, wanted, where, unreferenced)
+        return _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, items, ann, policy_html, wanted, where, unreferenced, nb_rows)
     finally:
         arc.close()
 
 
-def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, items, ann, policy_html, wanted, where, unreferenced):
+def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, items, ann, policy_html, wanted, where, unreferenced, nb_rows=None):
     media_root = data_dir / "media"
     media_root.mkdir(parents=True, exist_ok=True)
     stage = media_root / (".staging-" + secrets.token_hex(6))
@@ -628,6 +682,7 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
                 if existing is not None:
                     conn.execute("DELETE FROM items WHERE package_id=?", (pid,))
                     conn.execute("DELETE FROM media WHERE package_id=?", (pid,))
+                    conn.execute("DELETE FROM neighbors WHERE package_id=?", (pid,))
                     conn.execute("DELETE FROM annotate_suggest WHERE package_id=?", (pid,))
                     conn.execute("DELETE FROM annotate_images WHERE package_id=?", (pid,))
                     conn.execute("DELETE FROM annotate_meta WHERE package_id=?", (pid,))
@@ -674,6 +729,11 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
                         if sug["captions"]:
                             counts["caption_crops"] = len(sug["captions"])
                             counts["caption_faces"] = sum(1 for e in sug["faces"].values() if e["cap"])
+                if nb_rows:
+                    conn.executemany("INSERT INTO neighbors(package_id, face_id, rank, nb_face_id, image_id, nb_image_id, cos) VALUES (?,?,?,?,?,?,?)",
+                                     [(pid,) + r for r in nb_rows])
+                    counts["neighbor_faces"] = len({r[0] for r in nb_rows})
+                    counts["neighbor_links"] = len(nb_rows)
                 repo.audit(conn, settings.clock, imported_by, "package_import", {"package_id": pid, "counts": counts, "force": bool(force),
                                                                                    "replaced_active": removed_old or (active["package_id"] if active else None)})
                 if final.exists():

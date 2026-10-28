@@ -7,10 +7,10 @@
   var C = window.Common, el = C.el, $ = C.$, RL = window.ReviewLogic, WC = window.WebCore, L = window.AppLogic;
   var api = window.WebApi.createApi();
   var S = RL.newState(), SQ = null, me = null, params = { max_hops: 3, min_score: 0.3, weak_below: 0.3 };
-  var TABS = WC.TASKS.concat([{ id: 'browse', title: 'Browse and comment' }]);
+  var TABS = WC.TASKS;   // Browse, the photo page and the graph live on their own pages (browse.html, photo.html, graph.html)
   var queues = {}, qItems = {}, cache = {}, detailsCache = {}, cur = { pair: 0, label: 0, dup: 0, alias: 0 };
-  var tab = 'pair', showPhotos = false, detailsOn = false, drafts = {}, commentDrafts = {}, selFace = '', browseId = null, browseQuery = '', browseList = [], browseTotal = 0;
-  var imgCache = {}, imgFail = {}, comments = {}, commentsLoaded = false, renderToken = 0, ready = false, loadError = '';
+  var tab = 'pair', showPhotos = false, detailsOn = false, drafts = {}, selFace = '';
+  var imgCache = {}, imgFail = {}, renderToken = 0, ready = false, loadError = '';
   var tickTimer = null;
   var SESSION_KEY = 'museum-review-session-v1';
   var sess = loadSession(), doneShown = {}, awaitingSaved = false, toastTimer = null, wantItem = null;
@@ -413,135 +413,6 @@
   }
   var TASK_RENDER = { pair: renderPair, label: renderLabel, dup: renderDup, alias: renderAlias };
 
-  // ---------------------------------------------------------------- browse and comment
-  function loadBrowse() {
-    return api.browse({ q: browseQuery, limit: 200 }).then(function (j) {
-      browseList = j.items || j.images || []; browseTotal = j.total !== undefined ? j.total : browseList.length;
-    });
-  }
-  function openBrowse(id) {
-    if (imgCache[id] && imgCache[id].faces) { browseId = id; renderTab(); window.scrollTo(0, 0); return; }
-    api.browseImage(id).then(function (im) {
-      imgCache[im.id] = im;
-      browseId = id; renderTab(); window.scrollTo(0, 0);
-    }, function (e) { setMsg('Could not open that photo: ' + e.message, true); });
-  }
-  function browseLink(id) {
-    var im = imgCache[id];
-    var a = el('button', { type: 'button', class: 'linkbtn' }, im ? im.file : id);
-    a.addEventListener('click', function () { openBrowse(id); });
-    return a;
-  }
-  function renderBrowse(root) {
-    if (!browseId) {
-      var bar = el('div', { class: 'row browsebar' });
-      var lab = el('label', { class: 'lbl', for: 'q' }, 'Search by name or file name');
-      var q = el('input', { id: 'q', type: 'search' });
-      q.value = browseQuery;
-      var timer = null;
-      q.addEventListener('input', function () {
-        browseQuery = q.value; clearTimeout(timer);
-        timer = setTimeout(function () { loadBrowse().then(renderGrid, function (e) { setMsg('Search failed: ' + e.message, true); }); }, 250);
-      });
-      bar.append(lab, q, el('span', { id: 'count', class: 'tag' }));
-      question(root, 'Look around the collection. Names are provisional (from file names) and “looks like” lists are computer suggestions, not facts. Finish the other tasks first so these lists do not influence your answers there. Select a photo to comment on it or flag a problem.');
-      root.append(bar, el('div', { id: 'grid', class: 'grid gridscroll' }));
-      renderGrid();
-      return;
-    }
-    var im = imgCache[browseId];
-    if (!im) { root.append(el('p', 0, 'Photo not found.')); root.append(btn('< back to all photos', 'btn-browseback', 'ghost', function () { browseId = null; renderTab(); })); return; }
-    var st = el('div', { class: 'stage single browsedetail' });
-    st.append(photoCell(im, im.id, null, { all: true }));
-    var side = el('aside', { class: 'side wide', 'aria-label': 'About this photograph' });
-    side.append(el('h3', 0, im.file), el('div', { class: 'tag' }, 'category: ' + (im.cat || '') + (im.album ? ' | album folder: ' + im.album : '') + (im.lead ? ' | file name says (provisional): ' + im.lead : '')));
-    var faces = im.faces || [];
-    if (im.blind_locked) side.append(el('p', { class: 'tag' }, 'The computer boxes for this photo are hidden: it belongs to the blind face-labelling subset. Annotate it under Face labelling first.'));
-    else if (!faces.length) side.append(el('p', 0, 'No faces were detected in this photo.'));
-    faces.forEach(function (f, k) {
-      side.append(el('h4', 0, 'Face ' + (k + 1) + ' (detector confidence ' + f.score + ')'));
-      if (!(f.sug || []).length) side.append(el('div', 0, 'No suggestions.'));
-      (f.sug || []).forEach(function (s) {
-        var p = el('div', { class: 'sug' });
-        p.append(el('span', 0, 'looks like ' + s.name + ' (' + s.score + ') - via '), browseLink(s.img), el('span', { class: 'tag' }, '  suggestion, not confirmed; similarity, not probability'));
-        side.append(p);
-      });
-    });
-    if (!im.blind_locked) side.append(el('h4', 0, 'Photos connected by “looks like” hops (at most ' + params.max_hops + ' hops, similarity >= ' + params.min_score + ')'));
-    if (!im.blind_locked && !(im.chain || []).length) side.append(el('div', 0, 'None.'));
-    var ch = el('div', { class: 'chain' });
-    (im.chain || []).forEach(function (h) {
-      var s = el('div');
-      s.append(browseLink(h.img), el('span', { class: 'tag' }, ' hop ' + h.hop + ', similarity ' + h.score + (h.via ? ', via ' : '')));
-      if (h.via) s.append(browseLink(h.via));
-      if (h.weak) s.append(el('span', { class: 'weak' }, ' [weak chain: a link on it scores below ' + params.weak_below + ']'));
-      ch.append(s);
-    });
-    side.append(ch);
-    st.append(side);
-    root.append(st);
-    // comment and flag: one button opens a popup (text kept if it is closed by accident)
-    var cm = comments[im.id] || {};
-    function openComment() {
-      if (!window.AppNav || document.querySelector('.overlay')) return;
-      var dft = commentDrafts[im.id] || { c: cm.comment || '', t: cm.flag_extra || 'missing_face', n: cm.flag ? (cm.flag_note || '') : '' }, refs = {};
-      window.AppNav.openDialog('cm-title', function (box) {
-        box.append(el('h2', { id: 'cm-title' }, 'Comment on, or flag, this photo'));
-        var ct = el('textarea', { id: 'comment', rows: 4 });
-        ct.value = dft.c;
-        var fs = el('select', { id: 'flagtype' });
-        [['missing_face', 'A face is missing (not boxed)'], ['wrong_box', 'A box is in the wrong place or is not a face'], ['other', 'Something else (say what in the note)']].forEach(function (o) { fs.append(el('option', { value: o[0] }, o[1])); });
-        fs.value = dft.t;
-        var fn = el('input', { id: 'flagnote', type: 'text' });
-        fn.value = dft.n;
-        refs.ct = ct; refs.fs = fs; refs.fn = fn;
-        box.append(el('label', { class: 'lbl', for: 'comment' }, 'Your comment on this photo'), ct,
-                   el('label', { class: 'lbl', for: 'flagtype' }, 'Flag a problem: kind of problem'), fs,
-                   el('label', { class: 'lbl', for: 'flagnote' }, 'Flag note (optional)'), fn,
-                   el('p', { class: 'help' }, 'What you type is kept if you close this by accident.'));
-        var row = el('div', { class: 'row' });
-        function save(flag, msg) {
-          var body = { comment: ct.value, flag: flag, flag_note: flag ? fn.value : '', flag_extra: flag ? fs.value : '' };
-          comments[im.id] = body;
-          delete commentDrafts[im.id]; refs.saved = true;
-          SQ.enqueue({ key: 'comment|' + im.id, op: 'comment', task: 'comment', id: im.id, body: body });
-          window.AppNav.closeDialog();
-          setMsg(msg); renderAll();
-        }
-        row.append(btn('Save comment', 'btn-comment', 'good', function () { save(!!cm.flag, 'Comment saved.'); }));
-        row.append(btn(cm.flag ? 'Update flag' : 'Flag this photo', 'btn-flag', 'bad', function () { save(true, 'Photo flagged.'); }));
-        if (cm.flag) row.append(btn('Remove flag', 'btn-unflag', 'ghost', function () { save(false, 'Flag removed.'); }));
-        row.append(btn('Close', 'btn-comment-close', 'ghost', function () { window.AppNav.closeDialog(); }));
-        box.append(row);
-      }, function () { if (!refs.saved && refs.ct) commentDrafts[im.id] = { c: refs.ct.value, t: refs.fs.value, n: refs.fn.value }; });
-      var c0 = $('#comment'); if (c0) c0.focus();
-    }
-    var ctl = el('div', { class: 'ctl' }), row1 = el('div', { class: 'row answers', 'data-n': '1' });
-    row1.append(btn('Comment or flag this photo', 'btn-commentbox', 'primary', openComment));
-    ctl.append(row1, toolbar([tbtn('Back to all photos', 'btn-browseback', function () { browseId = null; renderTab(); }), tbtn('Undo', 'btn-undo', doUndo, 'Z')],
-                             [el('span', { class: 'pos', id: 'pos' }, (comments[im.id] && (comments[im.id].comment || comments[im.id].flag)) ? 'You have written a note on this photo' : 'No note on this photo yet'), sessionSpan()],
-                             [keysButton()]));
-    root.append(ctl);
-  }
-  function renderGrid() {
-    var g = $('#grid'); if (!g) return;
-    C.clear(g);
-    browseList.forEach(function (i) {
-      var c = el('button', { type: 'button', class: 'card', 'data-id': i.id });
-      c.append(el('img', { src: WC.mediaUrl('thumb', i.id), loading: 'lazy', alt: '' }), el('div', 0, i.file));
-      if (i.lead) c.append(el('div', { class: 'tag' }, 'name: ' + i.lead));
-      c.append(el('div', { class: 'tag' }, i.blind_locked ? 'boxes hidden (blind subset)' : (i.n_faces !== undefined ? i.n_faces : (i.faces || []).length) + ' face(s)'));
-      var cm = comments[i.id], marks = [];
-      if (cm && cm.comment) marks.push('commented');
-      if (cm && cm.flag) marks.push('flagged');
-      if (marks.length) c.append(el('div', { class: 'weak' }, marks.join(', ')));
-      c.addEventListener('click', function () { openBrowse(i.id); });
-      g.append(c);
-    });
-    var n = $('#count');
-    if (n) n.textContent = browseTotal + ' photos' + (browseTotal > browseList.length ? ' (showing ' + browseList.length + '; refine the search)' : '');
-  }
-
   // ---------------------------------------------------------------- "you are done with this set"
   function renderDone(root, task) {
     var t = RL.tally(S, task), total = ids(task).length;
@@ -581,15 +452,6 @@
     fits = [];
     if (loadError) { root.append(el('p', { class: 'err' }, loadError)); return; }
     if (!ready) { root.append(el('p', { class: 'loading' }, 'Loading your tasks...')); return; }
-    if (tab === 'browse') {
-      var go = function () { if (token === renderToken) { C.clear(root); fits = []; renderBrowse(root); layoutFits(); } };
-      if (!commentsLoaded) {
-        root.append(el('p', { class: 'loading' }, 'Loading photos...'));
-        Promise.all([api.comments().then(function (j) { comments = (j && j.comments) || {}; commentsLoaded = true; }), loadBrowse()]).then(go, function (e) { if (token === renderToken) { C.clear(root); root.append(el('p', { class: 'err' }, 'Could not load the photos: ' + e.message)); } });
-      } else if (!browseList.length && !browseQuery) loadBrowse().then(go, go);
-      else { renderBrowse(root); layoutFits(); }
-      return;
-    }
     if (doneShown[tab]) { renderDone(root, tab); return; }
     var id = curId(tab);
     if (!id) { root.append(el('p', 0, 'No items in this task.')); return; }
@@ -619,10 +481,8 @@
     TABS.forEach(function (t) {
       var b = el('button', { type: 'button', id: 'tab-' + t.id, class: 'tab' + (t.id === tab ? ' on' : ''), role: 'tab' });
       b.setAttribute('aria-selected', t.id === tab ? 'true' : 'false');
-      var label = t.title;
-      if (t.id !== 'browse') { var p = RL.progress(S, t.id, itemsOf(t.id)); label += '  ' + p.done + '/' + p.total; }
-      else { var nc = 0; Object.keys(comments).forEach(function (i) { if (comments[i].comment || comments[i].flag) nc++; }); label += '  (' + nc + ' notes)'; }
-      b.textContent = label;
+      var p = RL.progress(S, t.id, itemsOf(t.id));
+      b.textContent = t.title + '  ' + p.done + '/' + p.total;
       b.addEventListener('click', function () { tab = t.id; resetItemUi(); renderAll(); });
       nav.append(b);
     });
@@ -652,7 +512,6 @@
     if (!ready) return;
     var k = e.key, kl = k.length === 1 ? k.toLowerCase() : k;
     if (kl === 'z') { doUndo(); e.preventDefault(); return; }
-    if (tab === 'browse') { if (kl === 'c' && $('#btn-commentbox')) { $('#btn-commentbox').click(); e.preventDefault(); return; } if (kl === '/') { var q = $('#q'); if (q) { q.focus(); e.preventDefault(); } } return; }
     if (kl === 'ArrowRight') { goTo(tab, 1); return; }
     if (kl === 'ArrowLeft') { goTo(tab, -1); return; }
     var map = {
@@ -677,11 +536,10 @@
       pair: [['S', 'Same person'], ['D', 'Different people'], ['C', 'Not sure'], ['K', 'Skip for now'], ['P', 'Show or hide the full photographs']],
       label: [['Y', 'Name is correct'], ['W', 'Name is wrong'], ['U', 'Not sure'], ['K', 'Skip for now'], ['1 / 2 / 3', 'Choose the face (by number) that goes with the name']],
       dup: [['E', 'Same exposure (the same picture)'], ['T', 'Different exposure, same sitting'], ['D', 'Different photograph'], ['U', 'Not sure'], ['K', 'Skip for now']],
-      alias: [['S', 'Same person'], ['D', 'Different people'], ['U', 'Not sure'], ['K', 'Skip for now']],
-      browse: [['/', 'Jump to the search box']]
+      alias: [['S', 'Same person'], ['D', 'Different people'], ['U', 'Not sure'], ['K', 'Skip for now']]
     };
-    var out = [{ h: tab === 'browse' ? 'Browsing' : taskTitle(tab), rows: per[tab] || [] }];
-    if (tab !== 'browse') out.push({ h: 'Moving around and notes', rows: [['\u2190 / \u2192', 'Previous or next item'], ['Z', 'Undo your last answer'], ['N', 'Write a note'], ['I', 'Show details (not needed, and your answer is then set aside)']] });
+    var out = [{ h: taskTitle(tab), rows: per[tab] || [] }];
+    out.push({ h: 'Moving around and notes', rows: [['\u2190 / \u2192', 'Previous or next item'], ['Z', 'Undo your last answer'], ['N', 'Write a note'], ['I', 'Show details (not needed, and your answer is then set aside)']] });
     out.push({ h: 'Photographs', rows: [['+ / -', 'Zoom in or out on the picture you last pointed at'], ['0', 'Show the whole picture again'], ['Ctrl / Cmd + scroll', 'Zoom at the pointer'], ['Double-click', 'Zoom in or out'], ['Drag', 'Move a zoomed picture']] });
     return out;
   }
@@ -698,7 +556,7 @@
   }
   function applyPending() {
     SQ.pending().forEach(function (e) {
-      if (e.op === 'comment') { if (e.body) comments[e.id] = e.body; return; }
+      if (e.op === 'comment') return;      // a comment saved by an older version of the page: the queue still sends it
       var k = dkey(e.task, e.id);
       if (e.op === 'delete') delete S.decisions[k];
       else if (e.body && RL.validDecision(e.task, e.body.decision)) S.decisions[k] = WC.fromServer(e.task, e.id, e.body, S.reviewer);
@@ -715,6 +573,7 @@
     var qp = null;
     try { qp = new URLSearchParams(location.search); } catch (e) { qp = null; }
     var wantTask = qp && qp.get('task');
+    if (wantTask === 'browse') { location.replace('browse.html'); return; }    // the old Browse tab moved to its own page
     wantItem = qp && qp.get('item');
     if (wantTask && TABS.some(function (t) { return t.id === wantTask; })) tab = wantTask;
     window.addEventListener('beforeunload', function (e) { if (SQ && SQ.status().pending) { e.preventDefault(); e.returnValue = ''; } });

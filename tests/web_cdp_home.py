@@ -53,7 +53,7 @@ def run(c, base, cfg, check):
     # ---------------------------------------------------------------- home page content
     check("home: greeting uses the display name", "Reviewer One" in c.ev("document.getElementById('greeting').textContent"))
     cards = c.ev("Array.from(document.querySelectorAll('#tcards article')).map(a=>a.getAttribute('data-task'))")
-    check("home: a card per task, face labelling and browse (no team card for a reviewer)", cards == ["pair", "label", "dup", "alias", "annotate", "browse"], str(cards))
+    check("home: a card per task, face labelling, and Browse and Graph (no team card for a reviewer)", cards == ["pair", "label", "dup", "alias", "annotate", "browse", "graph"], str(cards))
     pair = home_card(c, "pair")
     check("home: purpose sentence, progress bar and estimate on a card", "same person" in pair["text"].lower() and pair["now"] == "0" and "left" in pair["text"], pair["text"][:200])
     check("home: first card says Start", pair["cta"] == "Start" and pair["answered"] == "0")

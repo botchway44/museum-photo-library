@@ -3,7 +3,7 @@
  */
 (function () {
   'use strict';
-  var SAFE_ATTR = /^(id|class|type|href|src|alt|title|name|value|placeholder|rows|for|role|tabindex|download|loading|colspan|scope|accept|autocomplete|disabled|checked|aria-[a-z]+|data-[a-z-]+)$/;
+  var SAFE_ATTR = /^(id|class|type|href|src|alt|title|name|value|placeholder|rows|for|role|tabindex|download|loading|colspan|scope|accept|autocomplete|disabled|checked|maxlength|min|max|step|open|aria-[a-z]+|data-[a-z-]+)$/;
   function el(tag, attrs, text) {
     var e = document.createElement(tag);
     if (attrs) Object.keys(attrs).forEach(function (k) {

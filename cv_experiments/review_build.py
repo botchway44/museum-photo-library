@@ -526,3 +526,55 @@ def select_small_ids(ids, limit, seed, tag):
     """First `limit` of ids by a seeded hash (groups set for a first ask); returned in the original order."""
     keep = set(sorted(ids, key=lambda i: (hash32("%s|small|%s|%s" % (seed, tag, i)), i))[:limit])
     return [i for i in ids if i in keep]
+
+
+# ---------------------------------------------------------------- 'looks like' neighbours (Browse, Photo page, Graph)
+
+NEIGHBORS_FORMAT = "museum-neighbors-v1"
+NEIGHBORS_K = 8
+
+
+def build_neighbors(face_ids, face_images, face_group, emb, face_width=None, k=NEIGHBORS_K, min_face_px=0, blocked_images=()):
+    """For every face, its `k` most similar faces from OTHER photographs, by cosine similarity (embeddings are L2-normalised).
+    Returns {face_id: [(neighbour_face_id, cosine), ...]} best first; faces with no eligible neighbour are left out.
+      * the same image and every face of the same same-photograph/near-duplicate group (`face_group`, the groups the pair tasks use) are
+        never neighbours, so a copy of the photograph can not be 'the most similar face';
+      * faces of `blocked_images` (the blind annotation subset) are neither a source nor a target: they are removed before anything is computed;
+      * faces narrower than `min_face_px` (when face_width is given) are neither source nor target;
+      * ties are broken by face id, so the result is deterministic. Only ids and cosines leave this function (never an embedding)."""
+    blocked = set(blocked_images)
+    keep = [i for i in range(len(face_ids)) if face_images[i] not in blocked and (face_width is None or float(face_width[i]) >= min_face_px)]
+    if len(keep) < 2:
+        return {}
+    ids = [face_ids[i] for i in keep]
+    imgs = [face_images[i] for i in keep]
+    grp = [face_group[i] for i in keep]
+    e = np.asarray(emb)[keep].astype(np.float64)
+    sims = e @ e.T
+    gcode = {}
+    gv = np.array([gcode.setdefault(g, len(gcode)) for g in grp])
+    sims[gv[:, None] == gv[None, :]] = -np.inf          # same group (includes the same image and the face itself)
+    icode = {}
+    iv = np.array([icode.setdefault(g, len(icode)) for g in imgs])
+    sims[iv[:, None] == iv[None, :]] = -np.inf
+    order = sorted(range(len(ids)), key=lambda j: ids[j])  # tie-break rank: by face id
+    rank_of = np.empty(len(ids), dtype=np.int64)
+    rank_of[order] = np.arange(len(ids))
+    out = {}
+    for s in range(len(ids)):
+        row = sims[s]
+        best = np.lexsort((rank_of, -row))[:k]           # best cosine first, then face id (exact ties are deterministic)
+        best = [int(j) for j in best if np.isfinite(row[j])]
+        if best:
+            out[ids[s]] = [(ids[j], round(float(row[j]), 4)) for j in best]
+    return out
+
+
+def neighbors_section(neigh, k=NEIGHBORS_K, min_face_px=0):
+    """JSON-ready neighbours file (neighbors.json): {format, k, min_face_px, faces: {face_id: [[neighbour, cosine], ...]}}."""
+    return {"format": NEIGHBORS_FORMAT, "k": int(k), "min_face_px": int(min_face_px),
+            "faces": {f: [[n, c] for n, c in v] for f, v in sorted(neigh.items())}}
+
+
+def neighbors_bytes(section):
+    return json.dumps(section, sort_keys=True, separators=(",", ":")).encode("utf-8")

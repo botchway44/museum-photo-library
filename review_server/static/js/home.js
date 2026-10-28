@@ -69,6 +69,23 @@
     return art;
   }
 
+  // Browse and Graph share one card slot (two short rows, no progress bar) so the cards stay on one screen
+  function exploreCard(rows) {
+    var box = el('section', { class: 'tcard explore', 'aria-label': 'Explore the collection' });
+    var head = el('div', { class: 'cardhead' });
+    head.append(el('h3', 0, 'Explore the collection'), el('span', { class: 'sub' }, 'Optional'));
+    box.append(head);
+    rows.forEach(function (r) {
+      var art = el('article', { class: 'xrow', 'data-task': r.id, 'aria-labelledby': 'h-' + r.id });
+      var txt = el('div', { class: 'xrowtext' });
+      txt.append(el('b', { id: 'h-' + r.id }, r.info.title), el('span', { class: 'sub' }, ' ' + r.info.sub), el('p', { class: 'purpose' }, r.info.purpose));
+      if (r.extra) txt.append(el('p', { class: 'est' }, r.extra));
+      art.append(txt, el('a', { class: 'b', href: r.href, 'data-cta': r.id }, r.cta));
+      box.append(art);
+    });
+    return box;
+  }
+
   function render() {
     var root = $('#home'); C.clear(root);
     var name = me.user.display_name || me.user.username;
@@ -101,8 +118,9 @@
 
     var grid = el('div', { class: 'tcards', id: 'tcards' });
     L.cards(ov).forEach(function (c) { grid.append(card(c)); });
-    grid.append(simpleCard('browse', L.BROWSE_INFO.title, L.BROWSE_INFO.sub, L.BROWSE_INFO.purpose, L.BROWSE_INFO.why,
-      'review.html?task=browse', 'Browse photographs', ov.comments || ov.flags ? 'You have written ' + (ov.comments || 0) + ' comment' + (ov.comments === 1 ? '' : 's') + ' and flagged ' + (ov.flags || 0) + '.' : ''));
+    grid.append(exploreCard([
+      { id: 'browse', info: L.BROWSE_INFO, href: 'browse.html', cta: 'Browse', extra: ov.comments || ov.flags ? 'You have written ' + (ov.comments || 0) + ' comment' + (ov.comments === 1 ? '' : 's') + ' and flagged ' + (ov.flags || 0) + '.' : '' },
+      { id: 'graph', info: L.GRAPH_INFO, href: 'graph.html', cta: 'Open the graph', extra: '' }]));
     if (me.user.role === 'admin') grid.append(simpleCard('team', 'Team progress', 'Administrators', 'See how far each reviewer has got, where reviewers agree, and download the answers.',
       'Shows whether every item has been answered by enough people, so we know when we have enough.', 'team.html', 'Open the team page'));
     root.append(grid);

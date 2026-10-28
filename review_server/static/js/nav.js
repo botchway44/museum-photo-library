@@ -53,6 +53,7 @@
     var tasks = menu('Tasks', 'nav-tasks');
     items.filter(function (i) { return i.group === 'tasks'; }).forEach(function (i) { tasks.panel.append(link(i, true)); });
     links.append(tasks.wrap);
+    items.filter(function (i) { return i.group === 'explore'; }).forEach(function (i) { links.append(link(i)); });
     items.filter(function (i) { return i.key === 'help'; }).forEach(function (i) { links.append(link(i)); });
     items.filter(function (i) { return i.group === 'admin'; }).forEach(function (i) { links.append(link(i)); });
     links.append(el('span', { class: 'navspacer' }));
@@ -120,9 +121,20 @@
   function closeDialog() {
     if (!dialog) return;
     var d = dialog; dialog = null;
+    document.removeEventListener('keydown', docKey, true);
     d.overlay.remove();
     if (d.onClose) d.onClose();
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  }
+  // while a window is open, Esc closes it and Tab cannot leave it, even when the focused button was just removed and focus fell back to the page
+  function docKey(ev) {
+    if (!dialog || dialog.overlay.contains(ev.target)) return;
+    if (ev.key === 'Escape') { ev.stopPropagation(); closeDialog(); return; }
+    if (ev.key === 'Tab') {
+      var f = focusables(dialog.box);
+      ev.preventDefault();
+      if (f.length) (ev.shiftKey ? f[f.length - 1] : f[0]).focus(); else dialog.box.focus();
+    }
   }
   function openDialog(titleId, build, onClose) {
     if (dialog) closeDialog();
@@ -133,6 +145,7 @@
     build(box);
     document.body.append(overlay);
     dialog = { overlay: overlay, box: box, onClose: onClose };
+    document.addEventListener('keydown', docKey, true);
     overlay.addEventListener('mousedown', function (ev) { if (ev.target === overlay) closeDialog(); });
     overlay.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') { ev.stopPropagation(); closeDialog(); return; }

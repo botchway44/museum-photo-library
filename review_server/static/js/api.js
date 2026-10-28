@@ -165,6 +165,14 @@
       comments: function () { return request('GET', '/api/comments'); },
       putComment: function (imageId, body) { return request('PUT', '/api/comments/' + enc(imageId), { body: body }); },
       browse: function (params) { return request('GET', '/api/browse/images' + q(params)); },
+      explore: {
+        browse: function (params) { return request('GET', '/api/browse' + q(params)); },
+        people: function (params) { return request('GET', '/api/browse/people' + q(params)); },
+        albums: function () { return request('GET', '/api/browse/albums'); },
+        photo: function (id) { return request('GET', '/api/photo/' + enc(id)); },
+        similar: function (id, params) { return request('GET', '/api/photo/' + enc(id) + '/similar' + q(params)); },
+        graph: function (params) { return request('GET', '/api/graph' + q(params)); }
+      },
       browseImage: function (id) { return request('GET', '/api/browse/images/' + enc(id)).then(function (j) { return j && j.image ? j.image : j; }); },
       annotate: {
         images: function (set) { return request('GET', '/api/annotate/images' + (set ? '?set=' + enc(set) : '')); },

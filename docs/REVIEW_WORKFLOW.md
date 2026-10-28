@@ -18,6 +18,8 @@ Selection rule for pairs (`--pair-strategy informative`, default when a limit is
 
 Built 2026-10-28 (seed 0, package fc08378f0684, zip 73.3 MB, not imported anywhere): pairs 50 (30 near the cutoff with scores 0.270-0.284, 10 clear positives >= 0.415, 10 clear negatives <= 0.092; 8 anchors fall in the first 20), name check 30 of 365, same photograph 20 of 326, same name 12 of 36, face labelling 80 pilot + 10 groups images. At 25 s per item, one reviewer doing everything: pairs 20.8 min, name check 12.5, same photograph 8.3, same name 5.0 (46.7 minutes, plus face labelling). The shared core alone (20 pairs, 15 names, 10 photographs, 6 spellings) is about 13 minutes.
 
+Add `--neighbors` to also write `neighbors.json` for Browse, the photo page and the Graph (for each face its 8 most similar faces in other photographs: face ids and cosine only, same-photograph copies and the 20 blind-subset images excluded, faces under 40 px wide left out). The package then goes to names with `nb` in them (`museum-review-small-nb-<date>.zip`, `review_package_small_nb_<date>/`, `review_package_small_nb_<date>.config.json`), the package id covers the file, and old packages without it keep importing. Built 2026-10-28 (seed 0, same options as above plus `--neighbors`): package dd616fb89817, zip 73.6 MB, 3700 faces with neighbours, 29600 links, neighbors.json 974 KB; not imported anywhere (checked in a scratch data dir: `var/outputs/verify/explore_real.py`, 6507 responses, 0 blind leaks).
+
 ### Reviewer shares (hosted app)
 
 With two or more reviewers each person gets their own order of the pool (`review_server/tasks.reviewer_order`): first a shared core, the same items in the same order for everybody (20 items, at most half of a small pool; the lowest `pri` when the package has one, else lowest hash), then everything else in an order that depends on the reviewer (hash of user and item), with items that nobody else has answered yet before those somebody has (a skip does not count as an answer). So stopping anywhere still leaves at least the core answered by everybody (needed for agreement), and later reviewers are sent to uncovered items. A person's own answers never reorder their own queue; other people's answers can, between page loads. The Team page shows coverage per task (items with 0, 1, 2 or more answers). The old doubly-reviewed order (`dbl`) is still used by the offline page only.
@@ -55,7 +57,7 @@ Minutes below are the old planning figure of 4 s per item, which was wrong: one 
 | Same name? | 16 | 4 | 1 |
 | Face labelling, pilot set (hosted app only) | 80 images (20 blind first), 243 model boxes | - | not on the 4 s scale: assumption of 1 to 2 minutes per image gives roughly 80 to 160 minutes for the whole pilot; time the first five images and adjust |
 | Face labelling, groups set (hosted app only) | 66 images (all assisted, none blind), 273 model boxes | - | assumption: 1.5 to 3 minutes per image because each face is also named: about 100 to 200 minutes; answering the suggestions of a face is about 5 to 10 s, so the 516 faces of both sets with suggestions add about 45 to 85 minutes if every one is answered; reading a caption crop is about 10 s for each of the 15 captioned faces (about 3 minutes in all). Estimates, not measurements |
-| Browse and comment | optional | - | - |
+| Browse, photo page and Graph | optional | - | - |
 
 Whole review package for one reviewer (four tasks): about 80 minutes at 4 s per decision, so plan 2 to 3 sessions of 30 minutes; face labelling is in addition. With three reviewers who each do about 40% of the queue, every doubly-reviewed item still gets answered by everybody, which is what makes agreement measurable.
 
@@ -69,7 +71,7 @@ Task notes:
 - *Is the name right?* shows the file-name name (that is the point of the task) with face boxes; for multi-face photos the reviewer clicks the face that matches. A correct answer on a multi-face photo needs the face to be picked.
 - *Same photograph?* mixes duplicate candidates not yet decided in `dup_decisions.csv`, same-photograph pairs (collapsed from face pairs to image pairs) and a seeded sample of 100 adjacent-exposure pairs. Answers: same exposure, different exposure same sitting, different photo, unsure.
 - *Same name?* is the 13 rows of `person_alias_suggestions.csv`, with up to 4 photos per spelling.
-- *Browse and comment* is the existing link browser. It shows names and "looks like" lists, so reviewers are told to do it last.
+- *Browse* (own pages: Browse, a photograph's page, More like this, Graph) shows names, "looks like" lists and other reviewers' agreed 'Same person?' answers, so reviewers are told to do it last. Comments and flags are made on a photograph's page (popup).
 
 ### Groups set, suggestions and controls (task A5) and captions (task A6)
 

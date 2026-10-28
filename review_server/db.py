@@ -274,6 +274,22 @@ MIGRATIONS = [
       PRIMARY KEY(user_id, key)
     );
     """,
+    # v6: precomputed 'looks like' neighbours (Browse, Photo page, Graph): per face its most similar faces in OTHER photographs.
+    # Ids and cosine only (no embeddings). The importer refuses a file that mentions a blind-subset image, so no row ever does.
+    """
+    CREATE TABLE neighbors(
+      package_id TEXT NOT NULL REFERENCES packages(package_id) ON DELETE CASCADE,
+      face_id TEXT NOT NULL,
+      rank INTEGER NOT NULL,
+      nb_face_id TEXT NOT NULL,
+      image_id TEXT NOT NULL,
+      nb_image_id TEXT NOT NULL,
+      cos REAL NOT NULL,
+      PRIMARY KEY(package_id, face_id, rank)
+    );
+    CREATE INDEX neighbors_image ON neighbors(package_id, image_id);
+    CREATE INDEX neighbors_nb_image ON neighbors(package_id, nb_image_id);
+    """,
 ]
 
 

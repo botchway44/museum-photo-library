@@ -217,3 +217,23 @@ test('logic copy: undo and details flag work as in the offline page', () => {
   assert.equal(s.decisions['pair|P1'].details_used, 1);
   assert.equal(RL.undo(s), 'pair|P1'); assert.equal(s.decisions['pair|P1'], undefined);
 });
+
+test('explore calls are read-only GETs with encoded ids and parameters; empty text parameters are left out', async () => {
+  const f = mockFetch(async () => resp(200, { items: [] }));
+  const api = createApi({ fetch: f, location: loc() });
+  await api.explore.browse({ q: 'ada lovelace', album: '', has_suggestions: 1, offset: 0, limit: 90 });
+  await api.explore.people({ q: 'x&y', limit: 60 });
+  await api.explore.albums();
+  await api.explore.photo('a/b c');
+  await api.explore.similar('img1', { face: 'img1_0', limit: 12 });
+  await api.explore.graph({ center: 'p:ada lovelace', depth: 2, min_score: 0.3, show: 'proposed,confirmed', album: '' });
+  assert.deepEqual(f.calls.map(c => c.url), [
+    '/api/browse?q=ada%20lovelace&has_suggestions=1&offset=0&limit=90',
+    '/api/browse/people?q=x%26y&limit=60',
+    '/api/browse/albums',
+    '/api/photo/a%2Fb%20c',
+    '/api/photo/img1/similar?face=img1_0&limit=12',
+    '/api/graph?center=p%3Aada%20lovelace&depth=2&min_score=0.3&show=proposed%2Cconfirmed'
+  ]);
+  assert.ok(f.calls.every(c => c.init.method === 'GET' && !c.headers['X-CSRF-Token']), 'no CSRF header, no writes');
+});
