@@ -18,7 +18,7 @@
   var DEBOUNCE_MS = 500;
 
   var me = null, SQ = null, ready = false, loadError = '';
-  var ENTRIES = [], BYID = {}, NAMES = [], POLICY = {}, SET = 'pilot', SETS = [], SUG = {}, sugFaceKey = null, capUrl = null;
+  var ENTRIES = [], BYID = {}, NC = {}, POLICY = {}, SET = 'pilot', SETS = [], SUG = {}, sugFaceKey = null, capUrl = null;
   var S = { blind: M.newState(), assisted: M.newState() };
   var H = { blind: M.newHistory(), assisted: M.newHistory() };
   var META = {}, LOADED = {}, LOADING = {}, BASES = {}, CONFLICTS = {}, DIRTY = {}, SHOW_BLIND = {};
@@ -304,7 +304,7 @@
     var ro = blocked();
     $('#f-title').textContent = 'Face ' + (sel + 1) + ' (' + f.face_id + ')';
     $('#f-box').textContent = 'x ' + f.x + '  y ' + f.y + '  w ' + f.w + '  h ' + f.h + ' (original px)';
-    if (document.activeElement !== $('#f-name')) $('#f-name').value = f.person_name;
+    if (document.activeElement !== $('#f-name')) { $('#f-name').value = f.person_name; if (NC.name) NC.name.sync(); }
     $('#f-cert').value = f.certainty;
     if (document.activeElement !== $('#f-evid')) $('#f-evid').value = f.evidence;
     ['f-name', 'f-cert', 'f-evid'].forEach(function (id) { $('#' + id).disabled = ro; });
@@ -331,13 +331,13 @@
     $('#cap').setAttribute('data-kind', note.kind);
     $('#cap-note').textContent = note.text;
   }
-  function clearSuggest() { $('#sug').hidden = true; C.clear($('#sug-list')); $('#sug-answer').textContent = ''; $('#sug-typed').value = ''; sugFaceKey = null; }
+  function clearSuggest() { $('#sug').hidden = true; C.clear($('#sug-list')); $('#sug-answer').textContent = ''; $('#sug-typed').value = ''; if (NC.typed) NC.typed.sync(); sugFaceKey = null; }
   function renderSuggest(f, ro) {
     var box = $('#sug'), entry = curMode() === 'assisted' ? AC.suggestEntry(SUG[curKey()], f) : null;
     if (!AC.hasSuggestions(entry)) { clearSuggest(); return; }
     box.hidden = false;
     var fk = curKey() + '|' + f.face_id;
-    if (sugFaceKey !== fk) { sugFaceKey = fk; $('#sug-typed-row').hidden = true; $('#sug-typed').value = ''; }
+    if (sugFaceKey !== fk) { sugFaceKey = fk; $('#sug-typed-row').hidden = true; $('#sug-typed').value = ''; if (NC.typed) NC.typed.sync(); }
     var list = $('#sug-list'); C.clear(list);
     var sg = f.sg || null;
     entry.candidates.forEach(function (c) {
@@ -655,10 +655,19 @@
     $('#b-zin').addEventListener('click', function () { zoomBy(1.5); }); $('#b-zout').addEventListener('click', function () { zoomBy(1 / 1.5); }); $('#b-zreset').addEventListener('click', zoomReset);
     $('#f-del').addEventListener('click', deleteSel); $('#f-reset').addEventListener('click', resetSel);
     $('#b-save').addEventListener('click', saveNow);
+    // name fields: choose from the known names (GET /api/names, blind-only names excluded) or type any spelling.
+    // Independence: only the assisted pass shows the computer's 'looks like' names, in their own labelled group; never the file name's own name.
+    var namesLoad = window.NameCombo.loader(function () { return api.names(); });
+    NC.name = window.NameCombo.attach($('#f-name'), { load: namesLoad, suggestions: function () {
+      var img = ready && meta() ? curImg() : null, f = img && sel !== null ? img.faces[sel] : null;
+      var en = f && curMode() === 'assisted' ? AC.suggestEntry(SUG[curKey()], f) : null;
+      return en && en.candidates ? en.candidates.map(function (c) { return c.name; }) : [];
+    } });
+    NC.typed = window.NameCombo.attach($('#sug-typed'), { load: namesLoad });
     $('#sug-not').addEventListener('click', function () { answer({ type: 'notthem' }); });
     $('#sug-skip').addEventListener('click', function () { answer({ type: 'skip' }); });
     $('#sug-else').addEventListener('click', function () { $('#sug-typed-row').hidden = false; $('#sug-typed').focus(); });
-    $('#sug-typed-ok').addEventListener('click', function () { var v = $('#sug-typed').value.trim(); if (v) { answer({ type: 'typed', name: v }); $('#sug-typed').value = ''; $('#sug-typed-row').hidden = true; } });
+    $('#sug-typed-ok').addEventListener('click', function () { var v = window.NameCombo.tidy($('#sug-typed').value); if (v) { answer({ type: 'typed', name: v }); $('#sug-typed').value = ''; NC.typed.sync(); $('#sug-typed-row').hidden = true; } });
     $('#sug-typed').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#sug-typed-ok').click(); } });
     $('#set-switch').addEventListener('change', function (e) { flushDirty(); var v = e.target.value; setTimeout(function () { window.location.hash = '#set=' + v; window.location.reload(); }, 50); });
     $('#b-unlock').addEventListener('click', askUnlock);
@@ -723,8 +732,7 @@
           SETS.forEach(function (s) { var o = document.createElement('option'); o.value = s.name; o.textContent = (s.name === 'groups' ? 'Groups set' : 'Pilot set') + ' (' + s.total + ')'; ss.appendChild(o); });
           ss.value = SET; ss.hidden = false;
         }
-        NAMES = j.names || []; POLICY = j.policy || {};
-        var dl = $('#names'); NAMES.forEach(function (n) { var o = document.createElement('option'); o.value = n; dl.appendChild(o); });
+        POLICY = j.policy || {};
         $('#policy-text').textContent = 'Policy: ' + (POLICY.line || '') + (POLICY.sha256 ? '  [policy ' + POLICY.sha256.slice(0, 8) + ']' : '');
         ready = true;
         order = ENTRIES.slice(); cur = 0;

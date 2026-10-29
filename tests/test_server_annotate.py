@@ -196,6 +196,20 @@ class TestImport(ServerCase):
 
 
 class TestRoutes(AnnotateCase):
+    def test_list_names_omit_a_name_found_only_on_blind_photographs(self):
+        conn = self.conn()        # canary: "Alma Test" becomes the file-name lead of a blind photograph and of no other
+        try:
+            for iid in self.blind[:1]:
+                row = conn.execute("SELECT payload_json FROM items WHERE task='image' AND item_id=?", (iid,)).fetchone()
+                p = json.loads(row["payload_json"]); p["lead"] = "Alma Test"
+                conn.execute("UPDATE items SET payload_json=? WHERE task='image' AND item_id=?", (json.dumps(p), iid))
+            conn.commit()
+        finally:
+            conn.close()
+        j = self.client_for("alice").get("/api/annotate/images").json()
+        self.assertEqual(j["names"], ["Bo Tester"])
+        self.assertNotIn("Alma Test", json.dumps(j))
+
     def test_list_blind_first_without_any_box_data(self):
         a = self.client_for("alice")
         r = a.get("/api/annotate/images")

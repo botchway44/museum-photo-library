@@ -237,3 +237,13 @@ test('explore calls are read-only GETs with encoded ids and parameters; empty te
   ]);
   assert.ok(f.calls.every(c => c.init.method === 'GET' && !c.headers['X-CSRF-Token']), 'no CSRF header, no writes');
 });
+
+test('names() reads /api/names with a plain GET (no CSRF header, no body)', async () => {
+  const f = mockFetch(async () => resp(200, { names: [{ name: 'A B', count: 2 }], total: 1 }));
+  const api = createApi({ fetch: f, location: loc() });
+  const j = await api.names();
+  assert.equal(j.names[0].name, 'A B');
+  assert.equal(f.calls[0].url, '/api/names');
+  assert.equal(f.calls[0].init.method, 'GET');
+  assert.equal(f.calls[0].headers['X-CSRF-Token'], undefined);
+});

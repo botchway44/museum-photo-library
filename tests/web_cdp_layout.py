@@ -87,7 +87,8 @@ def set_scheme(c, scheme):
 
 def settle(c, t=0.35):
     time.sleep(t)
-    c.ev("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))", True)
+    # two animation frames, but never wait for them longer than 0.5 s (headless Chrome sometimes holds frames back after a key press)
+    c.ev("new Promise(r=>{var t=setTimeout(r,500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(t);r()}))})", True)
 
 
 def screenshot(c, path):

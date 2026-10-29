@@ -407,8 +407,8 @@ def run_suggest(c, base, cfg, check):
     goto(c, p2)
     select_face(c, 1)
     c.click("#sug-else")
-    check("suggest: Someone else opens a name box with autocomplete from the leads", c.ev("!document.getElementById('sug-typed-row').hidden") and c.ev("document.getElementById('sug-typed').getAttribute('list')") == "names"
-          and c.ev("document.querySelectorAll('#names option').length") > 0)
+    check("suggest: Someone else opens a name box that is a combobox over the known names (tests/web_cdp_namecombo.py goes deeper)",
+          c.ev("!document.getElementById('sug-typed-row').hidden") and c.ev("document.getElementById('sug-typed').getAttribute('role')") == "combobox")
     c.type_into("#sug-typed", "Zed Typed")
     c.click("#sug-typed-ok")
     check("suggest: typed name becomes the answer and the face's name", c.ev("__annotate.state().images[%s].faces[1].sg.action" % js(p2)) == "typed"

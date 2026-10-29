@@ -34,6 +34,7 @@ MATRIX = [
     ("GET", "/api/browse/images/{image_id}", None, False),
     ("GET", "/api/browse", None, False),
     ("GET", "/api/browse/people", None, False),
+    ("GET", "/api/names", None, False),
     ("GET", "/api/browse/albums", None, False),
     ("GET", "/api/photo/{image_id}", None, False),
     ("GET", "/api/photo/{image_id}/similar", None, False),

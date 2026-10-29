@@ -82,7 +82,15 @@ def list_images(set: str = Query("pilot", max_length=10), conn=Depends(get_conn)
         images.append({"id": r["image_id"], "blind": bool(r["blind"]), "category": m["category"], "album": m["album"], "w": m["w"], "h": m["h"],
                        "unlocked": r["image_id"] in unlocked, "mode": "assisted" if (not r["blind"]) or r["image_id"] in unlocked else "blind",
                        "blind_status": st.get("blind"), "assisted_status": st.get("assisted")})
-    return {"package_id": pid, "page_id": meta["page_id"], "set": set, "images": images, "names": json.loads(meta["names_json"]),
+    blind_ids = {r["image_id"] for r in conn.execute("SELECT image_id FROM annotate_images WHERE package_id=? AND blind=1", (pid,))}
+    seen_blind, seen_other = {}, {}       # dicts as ordered sets: the parameter `set` shadows the builtin here
+    for r in conn.execute("SELECT item_id, payload_json FROM items WHERE package_id=? AND task='image'", (pid,)):
+        lead = " ".join(str(json.loads(r["payload_json"]).get("lead") or "").split())
+        if lead:
+            (seen_blind if r["item_id"] in blind_ids else seen_other)[lead] = 1
+    blind_only = [n for n in seen_blind if n not in seen_other]         # a name that exists only on blind-subset photographs is never sent
+    names = [n for n in json.loads(meta["names_json"]) if " ".join(str(n).split()) not in blind_only]
+    return {"package_id": pid, "page_id": meta["page_id"], "set": set, "images": images, "names": names,
             "sets": [{"name": s, "total": counts.get(s, 0)} for s in store.SETS if counts.get(s, 0)],
             "policy": {"sha256": meta["policy_sha256"], "line": meta["policy_line"]},
             "progress": store.progress_counts(rows, statuses, unlocked)}

@@ -122,6 +122,82 @@ class TestBlindNeverAppears(ExploreCase):
         self.assertEqual(self.client_for("bob").get("/api/photo/img00").json()["faces"], j["faces"])
 
 
+class TestNames(ExploreCase):
+    """GET /api/names: the list behind the name combobox."""
+
+    def test_auth_methods_and_headers(self):
+        c = self.new_client()
+        r = c.get("/api/names")
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (401, "unauthenticated"))
+        self.add_user("newbie", must_change=True)
+        self.assertEqual(self.client_for("newbie").get("/api/names").status_code, 403)
+        for u in ("alice", "admin1"):
+            a = self.client_for(u)
+            r = a.get("/api/names")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers["cache-control"], "private, no-cache")
+            self.assertIn("cookie", r.headers["vary"].lower())
+            for m in ("post", "put", "delete"):
+                self.assertEqual(getattr(a, m)(*(["/api/names"]), headers=a.h).status_code, 405, m)
+
+    def test_names_counts_sorted_and_no_scores_or_ids(self):
+        j = self.client_for("alice").get("/api/names").json()
+        got = {n["name"]: n["count"] for n in j["names"]}
+        self.assertEqual(got["Ada Lovelace"], 3)
+        self.assertEqual(got["Grace Hopper"], 2)
+        self.assertEqual(j["total"], len(j["names"]))
+        self.assertEqual([n["name"] for n in j["names"]], sorted(got, key=lambda x: (x.lower(), x)))
+        self.assertTrue(all(set(n) == {"name", "count"} for n in j["names"]))
+
+    def test_blind_canary_is_not_listed_or_counted(self):
+        a = self.client_for("alice")
+        r = a.get("/api/names")
+        for w in list(walk(r.json())) + [r.text]:
+            self.assertNotIn(CANARY_LEAD.lower(), w.lower())
+        for i in self.blind:
+            self.assertNotIn(i, r.text)
+        # a name that is on a blind photograph AND on a normal one is listed, counted over the normal ones only
+        c = self.conn()
+        try:
+            for iid in (self.blind[0],):
+                row = c.execute("SELECT payload_json FROM items WHERE task='image' AND item_id=?", (iid,)).fetchone()
+                p = json.loads(row["payload_json"])
+                p["lead"] = "Ada Lovelace"
+                c.execute("UPDATE items SET payload_json=? WHERE task='image' AND item_id=?", (json.dumps(p), iid))
+            c.execute("UPDATE packages SET imported_at=imported_at || 'x'")
+        finally:
+            c.close()
+        j = a.get("/api/names").json()
+        self.assertEqual({n["name"]: n["count"] for n in j["names"]}["Ada Lovelace"], 3)
+
+    def test_variants_are_not_merged_and_whitespace_is_normalised(self):
+        c = self.conn()
+        try:
+            for iid, lead in (("img04", "Gracie  Hopper"), ("img08", "grace hopper"), ("img11", "Grace Hopper")):
+                row = c.execute("SELECT payload_json FROM items WHERE task='image' AND item_id=?", (iid,)).fetchone()
+                p = json.loads(row["payload_json"])
+                p["lead"] = lead
+                c.execute("UPDATE items SET payload_json=? WHERE task='image' AND item_id=?", (json.dumps(p), iid))
+            c.execute("UPDATE packages SET imported_at=imported_at || 'x'")
+        finally:
+            c.close()
+        got = {n["name"]: n["count"] for n in self.client_for("alice").get("/api/names").json()["names"]}
+        self.assertEqual((got["Gracie Hopper"], got["grace hopper"], got["Grace Hopper"]), (1, 1, 3))
+
+    def test_etag_and_304(self):
+        a = self.client_for("alice")
+        r = a.get("/api/names")
+        et = r.headers["etag"]
+        self.assertTrue(et.startswith('"'))
+        r2 = a.get("/api/names", headers={"If-None-Match": et})
+        self.assertEqual((r2.status_code, r2.content), (304, b""))
+        self.assertEqual(r2.headers["etag"], et)
+        self.assertEqual(a.get("/api/names", headers={"If-None-Match": '"other"'}).status_code, 200)
+        self.assertEqual(self.client_for("bob").get("/api/names").headers["etag"], et)
+        # still needs a session when the ETag is right
+        self.assertEqual(self.new_client().get("/api/names", headers={"If-None-Match": et}).status_code, 401)
+
+
 class TestBrowse(ExploreCase):
     def test_list_search_filters_and_paging(self):
         a = self.client_for("alice")

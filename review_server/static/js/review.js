@@ -6,6 +6,7 @@
   'use strict';
   var C = window.Common, el = C.el, $ = C.$, RL = window.ReviewLogic, WC = window.WebCore, L = window.AppLogic;
   var api = window.WebApi.createApi();
+  var namesLoader = window.NameCombo.loader(function () { return api.names(); });
   var S = RL.newState(), SQ = null, me = null, params = { max_hops: 3, min_score: 0.3, weak_below: 0.3 };
   var TABS = WC.TASKS;   // Browse, the photo page and the graph live on their own pages (browse.html, photo.html, graph.html)
   var queues = {}, qItems = {}, cache = {}, detailsCache = {}, cur = { pair: 0, label: 0, dup: 0, alias: 0 };
@@ -354,14 +355,16 @@
     if (it.album) side.append(el('div', { class: 'tag album' }, 'Album folder: ' + it.album));
     if (nf > 1) side.append(el('p', { class: 'tag', id: 'facehint' }, selFace ? 'Selected face: ' + (im.faces.map(function (f) { return f.id; }).indexOf(selFace) + 1) : 'Click the face that matches the name.'));
     if (nf === 0) side.append(el('p', { class: 'tag' }, 'No face was found in this photo by the computer.'));
-    var cn = el('input', { id: 'corrected', type: 'text' });
+    var cn = el('input', { id: 'corrected', type: 'text', maxlength: '200' });
     cn.value = rec ? rec.corrected_name : '';
     side.append(el('label', { class: 'lbl', for: 'corrected' }, 'Corrected name (only if the name is wrong)'), cn);
     st.append(side);
     root.append(st);
+    // pick from the known names or type your own; no computer suggestion and not the file name's own name (it is shown above)
+    if (window.NameCombo) window.NameCombo.attach(cn, { load: namesLoader });
     var need = function (decision) {
       if (decision === 'correct' && nf > 1 && !selFace) { setMsg('Please click the face that belongs to this name first (or press Not sure or Skip).', true); return null; }
-      return { face_id: (decision === 'correct' || decision === 'wrong') ? selFace : '', corrected_name: decision === 'wrong' ? $('#corrected').value : '' };
+      return { face_id: (decision === 'correct' || decision === 'wrong') ? selFace : '', corrected_name: decision === 'wrong' ? window.NameCombo.tidy($('#corrected').value) : '' };
     };
     taskBottom(root, 'label', it, [
       { decision: 'correct', label: 'Name is correct ', cls: 'good', key: 'Y' }, { decision: 'wrong', label: 'Name is wrong ', cls: 'bad', key: 'W' },

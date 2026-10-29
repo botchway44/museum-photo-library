@@ -74,7 +74,14 @@ aside input[type=text],aside select,aside textarea{width:100%;max-width:none;fon
 .sugrow button.chosen{background:#2e6b3a;border-color:#6c6}
 .sugactions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .sugactions button.chosen{background:#2e6b3a;border-color:#6c6}
-#sug-typed-row{margin-top:6px;display:flex;gap:6px}
+#sug-typed-row{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
+#sug-typed-row .nc-wrap{flex:1 1 140px;min-width:0;order:1}
+#sug-typed-row #sug-typed-ok{order:2}
+#sug-typed-row .nc-status{order:3;flex:1 0 100%;min-height:0}
+#sug-typed-row .nc-status:empty{display:none}
+.ann .nc-wrap .nc-input{padding-right:40px}
+.ann .nc-toggle{width:34px;color:#e8e8e8;background:#33363d;border-left-color:#666}
+.ann .nc-status{min-height:2.5em;font-size:12px}
 #sug-answer{margin-top:6px;font-size:12px}
 
 #cap{margin:8px 0;padding:6px;background:#23262b;border:1px solid #6a8f6a;border-radius:6px}
@@ -93,3 +100,4 @@ aside input[type=text],aside select,aside textarea{width:100%;max-width:none;fon
 #started-list{list-style:none;margin:4px 0 0;padding:0;max-height:140px;overflow:auto}
 #started-list li{margin:2px 0}
 #started-list .b{min-height:26px;font-size:12px;padding:2px 8px;width:100%;text-align:left}
+.ann .nc-gh.nc-sug{color:#ffd77a}

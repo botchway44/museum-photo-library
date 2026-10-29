@@ -29,7 +29,7 @@ class TestAnnotateStatic(unittest.TestCase):
                 self.assertFalse(src.startswith(("/", "http")), src)
         # scripts load in dependency order
         order = re.findall(r'<script src="js/([a-z]+\.js)"', h)
-        self.assertEqual(order, ["common.js", "annmath.js", "applogic.js", "api.js", "nav.js", "why.js", "savequeue.js", "webcore.js", "annotatecore.js", "annotate.js"])
+        self.assertEqual(order, ["common.js", "annmath.js", "applogic.js", "api.js", "nav.js", "why.js", "savequeue.js", "webcore.js", "annotatecore.js", "nicknames.js", "namematch.js", "combobox.js", "annotate.js"])
 
     def test_policy_link_blind_banner_and_unlock_flow_elements(self):
         h = (STATIC / "annotate.html").read_text()
@@ -48,7 +48,7 @@ class TestAnnotateStatic(unittest.TestCase):
     def test_scripts_have_no_injection_sinks(self):
         sinks = [r"\.innerHTML", r"\.outerHTML", r"insertAdjacentHTML", r"document\.write", r"\beval\s*\(", r"new\s+Function", r"setAttribute\(\s*['\"]style",
                  r"setTimeout\(\s*['\"]", r"localStorage\s*[.\[]", r"createContextualFragment", r"\.srcdoc", r"https?://"]
-        for name in ("annotate.js", "annotatecore.js", "annmath.js"):
+        for name in ("annotate.js", "annotatecore.js", "annmath.js", "combobox.js", "namematch.js"):
             t = (STATIC / "js" / name).read_text()
             for pat in sinks:
                 self.assertIsNone(re.search(pat, t), "%s uses %s" % (name, pat))

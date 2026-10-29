@@ -13,11 +13,13 @@ costs a few milliseconds.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import defaultdict
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import Response
 
 from review_server import repo
 from review_server.deps import Auth, get_conn, reviewer
@@ -117,6 +119,15 @@ class Index:
         for row in self.gadj.values():
             for lst in row.values():
                 lst.sort(key=lambda t: (-t[2], t[0], t[1]))
+        # known names for the name combobox: file-name leads exactly as written (whitespace normalised only; spelling variants stay separate
+        # entries, aliases are decided by reviewers), counted over non-blind photographs only
+        cnt = defaultdict(int)
+        for im in self.images.values():
+            nm = " ".join(im["lead"].split())
+            if nm:
+                cnt[nm] += 1
+        self.names = [{"name": n, "count": c} for n, c in sorted(cnt.items(), key=lambda kv: (kv[0].lower(), kv[0]))]
+        self.names_etag = '"%s"' % hashlib.sha256(json.dumps([self.pid, self.names], sort_keys=True).encode("utf-8")).hexdigest()[:24]
         # alphabetical order used by Browse
         self.order = sorted(self.images, key=lambda i: (self._sortkey(i), i))
 
@@ -285,6 +296,20 @@ def browse_people(request: Request, q: str = Query("", max_length=100), offset: 
     for g in groups[offset:offset + limit]:
         out.append({"key": g["id"][2:], "name": g["label"], "name_note": NAME_NOTE, "count": len(g["photos"]), "thumb": _thumb(g["photos"][0]), "albums": sorted(g["albums"])[:3]})
     return {"total": len(groups), "offset": offset, "limit": limit, "items": out, "name_note": NAME_NOTE}
+
+
+@router.get("/api/names")
+def known_names(request: Request, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    """Display names with photograph counts for the name combobox. Read-only; names that occur only on blind-subset photographs are not
+    listed and blind photographs are not counted. Variants of one spelling are NOT merged here. Revalidated with an ETag (304 without body);
+    `private, no-cache` keeps it out of shared caches and makes the browser ask again each time."""
+    pkg = _package(conn)
+    idx = _index(request, conn, pkg)
+    headers = {"Cache-Control": "private, no-cache", "Vary": "Cookie", "ETag": idx.names_etag}
+    if idx.names_etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    body = json.dumps({"names": idx.names, "total": len(idx.names), "note": NAME_NOTE}, separators=(",", ":"))
+    return Response(content=body, media_type="application/json", headers=headers)
 
 
 @router.get("/api/browse/albums")

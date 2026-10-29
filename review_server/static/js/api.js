@@ -155,6 +155,7 @@
       changePassword: function (oldPw, newPw) { return request('POST', '/api/me/password', { body: { old: oldPw, 'new': newPw } }).then(function (r) { return loadMe(true).then(function () { return r; }, function () { return r; }); }); },
       packageInfo: function () { return request('GET', '/api/package'); },
       progress: function () { return request('GET', '/api/progress'); },
+      names: function () { return request('GET', '/api/names'); },
       overview: function () { return request('GET', '/api/overview'); },
       prefs: function () { return request('GET', '/api/me/prefs'); },
       setPrefs: function (body) { return request('PUT', '/api/me/prefs', { body: body }); },

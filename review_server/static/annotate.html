@@ -78,14 +78,13 @@
           <button id="sug-skip" type="button" class="b ghost" title="Do not answer for this face">Skip</button>
         </div>
         <div id="sug-typed-row" hidden>
-          <input id="sug-typed" type="text" list="names" autocomplete="off" maxlength="200" aria-label="Name of someone else (suggestions come from file-name leads)">
+          <input id="sug-typed" type="text" autocomplete="off" maxlength="200" aria-label="Name of someone else: choose a known name or type it">
           <button id="sug-typed-ok" type="button" class="b good">Use this name</button>
         </div>
         <div id="sug-answer" class="tag"></div>
       </div>
-      <label for="f-name">Person name (free text; suggestions come from file-name leads, which are NOT ground truth)</label>
-      <input id="f-name" type="text" list="names" autocomplete="off" maxlength="200">
-      <datalist id="names"></datalist>
+      <label for="f-name">Person name (choose a known name or type your own; known names come from file names, which are NOT ground truth)</label>
+      <input id="f-name" type="text" autocomplete="off" maxlength="200">
       <label for="f-cert">Certainty</label>
       <select id="f-cert"><option value=""></option><option>certain</option><option>probable</option><option>uncertain</option></select>
       <label for="f-evid">Evidence (what supports this name?)</label>
@@ -121,5 +120,8 @@
 <script src="js/savequeue.js"></script>
 <script src="js/webcore.js"></script>
 <script src="js/annotatecore.js"></script>
+<script src="js/nicknames.js"></script>
+<script src="js/namematch.js"></script>
+<script src="js/combobox.js"></script>
 <script src="js/annotate.js"></script>
 </body></html>
