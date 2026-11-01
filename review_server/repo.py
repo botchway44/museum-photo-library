@@ -87,3 +87,23 @@ def user_decisions(conn, uid, package_id, task):
 def decision_public(r):
     return {"decision": r["decision"], "note": r["note"], "details_used": r["details_used"], "face_id": r["face_id"],
             "corrected_name": r["corrected_name"], "client_ts": r["client_ts"], "updated_at": r["updated_at"]}
+
+
+# ---------------------------------------------------------------- admin switches (table app_settings, migration v8)
+
+SETTING_KEYS = ("photo_search_enabled",)
+
+
+def get_setting(conn, key, default=""):
+    if key not in SETTING_KEYS:
+        raise KeyError(key)
+    r = conn.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+    return r["value"] if r else default
+
+
+def set_setting(conn, clock, key, value, actor):
+    if key not in SETTING_KEYS:
+        raise KeyError(key)
+    conn.execute("""INSERT INTO app_settings(key, value, updated_at, updated_by) VALUES (?,?,?,?)
+                    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+                 (key, str(value), iso(clock()), actor or ""))

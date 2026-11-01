@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from review_server import db, export, packages, repo, retention, security
+from review_server import db, export, packages, photosearch, repo, retention, security
 from review_server.config import ConfigError, Settings
 from review_server.errors import ApiError
 from review_server.routes_admin import create_user_checked
@@ -82,6 +82,9 @@ def main(argv=None):
     p.add_argument("--out-dir", required=True)
     p.add_argument("--package-id")
     p.add_argument("--excel-safe", action="store_true", help="Excel-safe variant (header `# excel_safe=1`, formula-looking cells quoted); merge_reviews.py reads it too")
+    p = sub.add_parser("import-gallery", help="photo search: write the face gallery of the ACTIVE package (blind subset left out) from an embeddings array and its index CSV")
+    p.add_argument("--embeddings", required=True, help="embeddings.npy (n x 512, unit length) written by scripts/run_detection.py")
+    p.add_argument("--index", required=True, help="embeddings_index.csv (embedding_index,face_id,image_id)")
     p = sub.add_parser("serve")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -170,6 +173,27 @@ def main(argv=None):
         path.write_text(export.to_csv(recs, safe=args.excel_safe), encoding="utf-8", newline="")
         os.chmod(path, 0o600)
         print("wrote %d rows to %s (merge with: scripts/merge_reviews.py --in-dir %s)" % (len(recs), path, out))
+    elif args.cmd == "import-gallery":
+        import csv
+        from review_server.routes_explore import Index
+        conn = _open(settings)
+        try:
+            pkg = repo.active_package(conn)
+            if pkg is None:
+                raise SystemExit("error: import a review package first")
+            idx = Index(conn, pkg["package_id"])
+            blind = set(idx.blind)
+            with open(args.index, newline="", encoding="utf-8") as fh:
+                rows = [(r["face_id"], r["image_id"]) for r in sorted(csv.DictReader(fh), key=lambda r: int(r["embedding_index"]))]
+            try:
+                meta = photosearch.build_gallery(settings.data_dir, pkg["package_id"], idx.face_image, blind, args.embeddings, rows, repo.iso(settings.clock()))
+            except (ValueError, OSError, KeyError) as e:
+                raise SystemExit("error: %s" % e)
+            repo.audit(conn, settings.clock, "cli", "photo_gallery_import", {"faces": meta["n_faces"], "package_id": pkg["package_id"]})
+        finally:
+            conn.close()
+        print("gallery for package %s: %d faces in %d photographs (%d blind-subset faces and %d faces outside the package left out)"
+              % (meta["package_id"], meta["n_faces"], meta["n_images"], meta["dropped_blind_subset"], meta["dropped_not_in_package"]))
     elif args.cmd == "serve":
         import uvicorn
         from review_server.app import create_app

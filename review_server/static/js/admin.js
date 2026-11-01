@@ -149,6 +149,44 @@
   }
   function stamp() { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); }
 
+  var ps = null;
+  function renderPhotoSearch(v) {
+    ps = v;
+    var box = $('#ps-state'); C.clear(box);
+    function stat(value, label, id) { var d = el('div', { class: 'stat', id: id }); d.append(el('b', 0, value), el('span', 0, label)); return d; }
+    box.append(stat(v.env_flag ? 'set' : 'not set', 'server setting REVIEW_PHOTO_SEARCH=1', 'ps-env'),
+               stat(v.enabled ? 'on' : 'off', 'switch on this page', 'ps-switch'),
+               stat(v.effective ? 'ON for reviewers' : 'OFF (not found)', 'result', 'ps-effective'),
+               stat(v.engine && v.engine.available ? 'installed' : 'missing', 'face model on the server' + (v.engine && !v.engine.available && v.engine.reason ? ': ' + v.engine.reason : ''), 'ps-engine'),
+               stat(v.gallery && v.gallery.available ? String(v.gallery.faces) : 'none', 'faces in the gallery' + (v.gallery && !v.gallery.available && v.gallery.reason ? ': ' + v.gallery.reason : ''), 'ps-gallery'));
+    var b = $('#ps-toggle');
+    b.textContent = v.enabled ? 'Switch off' : 'Switch on';
+    b.disabled = !v.enabled && !v.env_flag;
+    b.setAttribute('title', !v.enabled && !v.env_flag ? 'The server setting REVIEW_PHOTO_SEARCH=1 is not set.' : '');
+  }
+  function wirePhotoSearch() {
+    function apply(want) {
+      var b = $('#ps-toggle'); b.disabled = true;
+      api.admin.setPhotoSearch(want).then(function (v) { renderPhotoSearch(v); C.setMsg('Photo search is now ' + (v.enabled ? 'on' : 'off') + '.'); },
+        function (e) { b.disabled = false; C.setMsg('Could not change it: ' + e.message, true); });
+    }
+    $('#ps-toggle').addEventListener('click', function () {
+      if (!ps) return;
+      if (ps.enabled) { apply(false); return; }
+      var nav = window.AppNav;
+      if (!nav || !nav.openDialog) { apply(true); return; }
+      nav.openDialog('ps-confirm-title', function (box) {
+        box.append(el('h2', { id: 'ps-confirm-title' }, 'Switch on photo search?'),
+                   el('p', 0, 'Only do this if the museum has approved it. Reviewers will be able to upload photographs. They are looked at in memory and are not kept.'));
+        var row = el('div', { class: 'row' });
+        var yes = el('button', { type: 'button', class: 'b primary', id: 'ps-confirm-yes' }, 'Switch on'), no = el('button', { type: 'button', class: 'b ghost', id: 'ps-confirm-no' }, 'Cancel');
+        yes.addEventListener('click', function () { nav.closeDialog(); apply(true); });
+        no.addEventListener('click', function () { nav.closeDialog(); });
+        row.append(no, yes); box.append(row);
+      });
+    });
+    api.admin.photoSearchSettings().then(renderPhotoSearch, function () { C.setMsg('Photo search settings could not be loaded.', true); });
+  }
   function init() {
     C.watchOnline();
     api.me().then(function (m) {
@@ -158,6 +196,7 @@
       if (m.user.role !== 'admin') { $('#denied').classList.remove('hidden'); return; }
       $('#admin-content').classList.remove('hidden');
       wire();
+      wirePhotoSearch();
       return refresh();
     }).catch(function (e) { if (e && e.status !== 401) C.setMsg('Could not load: ' + e.message, true); });
     window.__admin = { users: function () { return users; } };

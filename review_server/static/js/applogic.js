@@ -209,6 +209,7 @@
     if (p === 'hierarchy.html') return 'hierarchy';
     if (p === 'picturetree.html') return 'picturetree';
     if (p === 'family.html') return 'family';
+    if (p === 'photosearch.html') return 'photosearch';
     if (p === 'annotate.html') return 'annotate';
     if (p === 'help.html') return 'help';
     if (p === 'team.html') return 'team';
@@ -217,12 +218,13 @@
     return '';
   }
   // ordered nav entries for a role: [{key, label, href, group}]
-  function navItems(role, hasAnnotate) {
+  function navItems(role, hasAnnotate, features) {
     var items = [{ key: 'home', label: 'Home', href: 'home.html', group: 'main' }];
     TASK_INFO.forEach(function (t) { items.push({ key: 'task:' + t.id, label: t.title, href: reviewHref(t.id), group: 'tasks' }); });
     if (hasAnnotate) items.push({ key: 'annotate', label: 'Face labelling', href: 'annotate.html', group: 'tasks' });
     items.push({ key: 'browse', label: 'Browse', href: 'browse.html', group: 'explore' });
     items.push({ key: 'graph', label: 'Graph', href: 'graph.html', group: 'explore' });
+    if (features && features.photo_search) items.push({ key: 'photosearch', label: 'Find faces', href: 'photosearch.html', group: 'explore' });   // only while the admin has switched it on
     items.push({ key: 'hierarchy', label: 'Hierarchy', href: 'hierarchy.html', group: 'trees' });
     items.push({ key: 'picturetree', label: 'Picture tree', href: 'picturetree.html', group: 'trees' });
     items.push({ key: 'family', label: 'Family tree', href: 'family.html', group: 'trees' });

@@ -48,6 +48,10 @@
       <p class="help">Both files have the same columns as the offline page's export and scripts/merge_reviews.py reads either. <strong>Download for Excel (safe)</strong> is the one to open in a spreadsheet: it starts with the line <code># excel_safe=1</code> and puts a quote in front of any cell that begins with = + - @ (a reviewer's note could otherwise run as a formula). The raw file is the unmodified machine format for scripts only.</p>
       <button id="btn-export" type="button" class="b good">Download for Excel (safe)</button>
       <button id="btn-export-raw" type="button" class="b ghost">Download raw CSV (for scripts)</button></section>
+    <section aria-labelledby="h-ps"><h2 id="h-ps">Find faces from a photo (off by default)</h2>
+      <p class="help" id="ps-approval"><strong>Museum approval is required before you switch this on.</strong> It lets a reviewer upload one photograph and see which faces of the collection look closest to the faces in it. The upload is looked at in memory and thrown away; nothing about it is saved, and only a count is written to the audit log. It also needs the server setting <code>REVIEW_PHOTO_SEARCH=1</code> and a gallery of faces built with <code>python -m review_server import-gallery</code>. While it is off, the page and its address answer “not found” and the top bar has no entry for it.</p>
+      <div id="ps-state" class="stats" aria-live="polite"></div>
+      <button id="ps-toggle" type="button" class="b" disabled>Switch on</button></section>
     <section aria-labelledby="h-pkg"><h2 id="h-pkg">Import review package</h2>
       <form id="pkg-form" class="card-box" novalidate>
         <div class="field"><label for="pkg-file">Package zip (made by build_review_package.py)</label><input id="pkg-file" type="file" accept=".zip,application/zip"></div>

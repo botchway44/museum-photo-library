@@ -14,6 +14,11 @@ REVIEW_ARGON2_CONCURRENCY  argon2 runs allowed at once in the whole process (def
 REVIEW_TRUSTED_IP_DAYS     an address that logged in as a user within this many days is not locked out by other people's guesses (30)
 REVIEW_HELP_CONTACT    optional one line shown on the Help page as 'who to contact' (for example a name and an email address; default empty)
 REVIEW_AUDIT_RETENTION_DAYS  `purge` deletes audit rows older than this (default 365)
+REVIEW_PHOTO_SEARCH    1 = the 'Find similar faces from a photo' feature MAY be switched on (default off; museum approval first, see docs/PHOTO_SEARCH.md).
+                       It still needs an administrator to switch it on (Admin page) and is a 404 for everybody until both are on
+REVIEW_PHOTO_SEARCH_MAX_MB / _MAX_MP   largest upload (default 8 MB) and largest decoded picture (default 36 megapixels)
+REVIEW_PHOTO_SEARCH_PER_HOUR           searches one person may start per hour (default 12; and 3 per minute)
+REVIEW_PHOTO_SEARCH_MODEL_DIR          folder that holds models/buffalo_l/ (default <repo>/var/models; the same one the detection scripts use)
 """
 from __future__ import annotations
 
@@ -71,6 +76,12 @@ class Settings:
     audit_throttle_s: int = 300              # one login_locked audit row per account per this many seconds
     audit_fail_per_ip: int = 30              # login_failed audit rows one address can cause per audit_fail_window_s
     audit_fail_window_s: int = 600
+    photo_search_env: bool = False           # REVIEW_PHOTO_SEARCH=1: the feature may be enabled (an admin must also switch it on)
+    photo_search_max_bytes: int = 8 * 1024 * 1024
+    photo_search_max_pixels: int = 36_000_000
+    photo_search_per_min: int = 3
+    photo_search_per_hour: int = 12
+    photo_search_model_dir: Path = ROOT / "var" / "models"
     help_contact: str = ""                  # shown on the Help page (REVIEW_HELP_CONTACT); plain text, at most 200 characters
     clock: Callable[[], float] = field(default=time.time, repr=False)
 
@@ -100,6 +111,7 @@ class Settings:
         if not self.secret_key:
             self.secret_key = secrets.token_urlsafe(48)  # dev: ephemeral, sessions die with the process
         self.data_dir = Path(self.data_dir)
+        self.photo_search_model_dir = Path(self.photo_search_model_dir)
         return self
 
     @classmethod
@@ -125,6 +137,15 @@ class Settings:
                                      ("REVIEW_TRUSTED_IP_DAYS", "trusted_ip_days", int), ("REVIEW_AUDIT_RETENTION_DAYS", "audit_retention_days", int)):
             if e.get(env_name):
                 setattr(s, attr, cast(e[env_name]))
+        s.photo_search_env = e.get("REVIEW_PHOTO_SEARCH", "") == "1"
+        if e.get("REVIEW_PHOTO_SEARCH_MAX_MB"):
+            s.photo_search_max_bytes = max(1024, int(float(e["REVIEW_PHOTO_SEARCH_MAX_MB"]) * 1024 * 1024))
+        if e.get("REVIEW_PHOTO_SEARCH_MAX_MP"):
+            s.photo_search_max_pixels = max(10_000, int(float(e["REVIEW_PHOTO_SEARCH_MAX_MP"]) * 1_000_000))
+        if e.get("REVIEW_PHOTO_SEARCH_PER_HOUR"):
+            s.photo_search_per_hour = max(1, int(e["REVIEW_PHOTO_SEARCH_PER_HOUR"]))
+        if e.get("REVIEW_PHOTO_SEARCH_MODEL_DIR"):
+            s.photo_search_model_dir = Path(e["REVIEW_PHOTO_SEARCH_MODEL_DIR"])
         if e.get("REVIEW_HELP_CONTACT"):
             s.help_contact = " ".join(e["REVIEW_HELP_CONTACT"].split())[:200]
         for k, v in overrides.items():

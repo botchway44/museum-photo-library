@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 from starlette.staticfiles import StaticFiles
 
-from review_server import db, errors, packages, routes_admin, routes_annotate, routes_auth, routes_data, routes_explore, routes_home, routes_tree, security
+from review_server import db, errors, packages, routes_admin, routes_annotate, routes_auth, routes_data, routes_explore, routes_home, routes_photosearch, routes_tree, security
 from review_server.config import Settings
 from review_server.middleware import Guard
 
@@ -49,6 +49,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(routes_data.router)
     app.include_router(routes_explore.router)
     app.include_router(routes_tree.router)
+    app.include_router(routes_tree.admin_router)
+    app.include_router(routes_photosearch.router)
+    app.include_router(routes_photosearch.admin_router)
     app.include_router(routes_admin.router)
     app.include_router(routes_home.router)
     app.include_router(routes_home.admin_router)

@@ -313,6 +313,16 @@ MIGRATIONS = [
     CREATE INDEX relationships_a ON relationships(key_a);
     CREATE INDEX relationships_b ON relationships(key_b);
     """,
+    # v8: server-side switches an administrator can flip (key/value, whitelisted keys in repo.SETTING_KEYS). 'photo_search_enabled' is the on/off
+    # toggle of the upload-a-photo face search; a missing row means off.
+    """
+    CREATE TABLE app_settings(
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 

@@ -122,6 +122,7 @@
     go($('#btn-export'), function () { return api.admin.exportCsv(true); }, 'review_decisions_excel_safe');
     go($('#btn-export-raw'), function () { return api.admin.exportCsv(false); }, 'review_decisions');
     go($('#btn-sug'), function () { return api.admin.annotateSuggestions(true); }, 'suggestion_answers_excel_safe');
+    go($('#btn-rel'), function () { return api.admin.relationshipsCsv(); }, 'family_relationships_excel_safe');
     go($('#btn-comb'), function () { return api.admin.annotateExportCombined(true); }, 'face_annotations_combined_excel_safe');
     var on = !!data.annotate;
     $('#btn-sug').disabled = !on; $('#btn-comb').disabled = !on;

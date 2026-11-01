@@ -18,23 +18,28 @@ Rules that hold for every response here:
 """
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import re
 from collections import defaultdict
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import Response
 from pydantic import Field
 
+from cv_experiments import csvsafe
 from review_server import repo
 from review_server.db import tx
-from review_server.deps import Auth, Model, body, get_conn, reviewer
+from review_server.deps import Auth, Model, admin, body, get_conn, reviewer
 from review_server.errors import ApiError
 from review_server.routes_explore import (CONFIRM_MIN, ID_RE, NAME_NOTE, SIMILAR_NOTE, Answers, _View, _edge_ok, _group_node, _image_or_404, _index,
                                           _norm, _package, _photo_node, _photo_summary, _thumb, extra_views)
 
 router = APIRouter()
+admin_router = APIRouter(prefix="/api/admin")
 
 TREE_NOTE = ("'Looks closer to' is the computer's proposal from how two faces look. It does not say who anyone is, and it says nothing about families. "
              "Names come from file names and are provisional.")
@@ -468,3 +473,59 @@ def delete_relationship(rel_id: int, request: Request, conn=Depends(get_conn), a
         conn.execute("DELETE FROM relationships WHERE id=?", (rel_id,))
         repo.audit(conn, auth.clock, auth.username, "relationship_removed", {"id": rel_id}, auth.ip)
     return {"ok": True, "id": rel_id}
+
+
+# ---------------------------------------------------------------- admin export of the entered relationships
+
+REL_COLUMNS = ["person_a", "person_b", "kind", "status", "agree", "disagree", "stance", "entered_by", "created_at", "note"]
+_STATUS_ORDER = {"confirmed": 0, "proposed": 1, "rejected": 2}
+
+
+def relationship_rows(conn, idx):
+    """One row per ENTRY (one reviewer's statement or disagreement), carrying the relationship's status and counts. Admin export only.
+    Same visibility rule as every other response: a row that names a person without an ordinary photograph (a name that exists only on
+    blind photographs, or an old row) is left out, and a note that mentions something that exists only on blind photographs is replaced.
+    A `child` entry is shown as the parent link the other way round (person_a is the parent), like the family tree draws it."""
+    rels = Rels(conn, idx, 0)
+    words = _blind_words(conn, idx)
+    rows = []
+    q = """SELECT r.id, r.key_a, r.key_b, r.kind, r.canon, r.stance, r.source_note, r.created_at, u.username
+           FROM relationships r JOIN users u ON u.id=r.entered_by ORDER BY r.id"""
+    for r in conn.execute(q):
+        kind, a, b = canonical(r["kind"], r["key_a"], r["key_b"])
+        e = rels.by.get(r["canon"])
+        if e is None or not (rels.known(a) and rels.known(b)):
+            continue
+        note = r["source_note"]
+        if note and any(w in note.lower() for w in words):
+            note = HIDDEN_NOTE
+        rows.append({"person_a": rels.label(a), "person_b": rels.label(b), "kind": kind, "status": rel_status(len(e["agree"]), len(e["disagree"])),
+                     "agree": len(e["agree"]), "disagree": len(e["disagree"]), "stance": r["stance"], "entered_by": r["username"],
+                     "created_at": r["created_at"], "note": note, "_id": r["id"]})
+    rows.sort(key=lambda d: (_STATUS_ORDER[d["status"]], d["kind"], _norm(d["person_a"]), _norm(d["person_b"]), d["created_at"], d["_id"]))
+    return rows
+
+
+def relationships_csv(rows):
+    """Always the Excel-safe variant (cv_experiments/csvsafe.py): first line `# excel_safe=1`, every cell that starts with = + - @ TAB CR LF or a quote
+    gets one leading quote. There is no raw variant: nothing reads this file but a person with a spreadsheet."""
+    buf = io.StringIO()
+    buf.write(csvsafe.MARKER + "\n")
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(REL_COLUMNS)
+    for d in rows:
+        w.writerow(csvsafe.protect_row(d[c] for c in REL_COLUMNS))
+    return buf.getvalue()
+
+
+@admin_router.get("/relationships.csv")
+def export_relationships(request: Request, conn=Depends(get_conn), auth: Auth = Depends(admin)):
+    """Admins only. Columns: person_a, person_b, kind, status (confirmed|proposed|rejected), agree, disagree, stance, entered_by (username),
+    created_at, note. Contains usernames and what reviewers typed: keep it private. Audited (row count only)."""
+    pkg = _package(conn)
+    idx = _index(request, conn, pkg)
+    rows = relationship_rows(conn, idx)
+    with tx(conn):
+        repo.audit(conn, auth.clock, auth.username, "relationships_export", {"rows": len(rows), "package_id": pkg["package_id"]}, auth.ip)
+    return Response(relationships_csv(rows), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="relationships-%s-excel-safe.csv"' % pkg["package_id"], "Cache-Control": "no-store"})

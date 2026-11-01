@@ -11,8 +11,8 @@ STATIC = ROOT / "review_server" / "static"
 ORIGINAL = ROOT / "cv_experiments" / "js" / "reviewlogic.js"
 NODE = shutil.which("node")
 BANNER = "Private museum collection - do not share outside the team."
-PAGES = ["index.html", "login.html", "password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html"]
-SIGNED_IN_PAGES = ["password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html"]
+PAGES = ["index.html", "login.html", "password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html", "photosearch.html"]
+SIGNED_IN_PAGES = ["password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html", "photosearch.html"]
 SINKS = [r"\.innerHTML", r"\.outerHTML", r"insertAdjacentHTML", r"document\.write", r"\beval\s*\(", r"new\s+Function", r"setAttribute\(\s*['\"]style",
          r"setTimeout\(\s*['\"]", r"localStorage\s*[.\[]", r"createContextualFragment", r"\.srcdoc"]
 
@@ -75,8 +75,18 @@ class TestStaticCsp(unittest.TestCase):
     def test_js_modules_present(self):
         for f in ("api.js", "savequeue.js", "webcore.js", "common.js", "review.js", "admin.js", "login.js", "password.js", "reviewlogic.js",
                   "applogic.js", "nav.js", "viewer.js", "home.js", "help.js", "team.js", "explore.js", "explorelogic.js", "graphlogic.js", "browse.js", "photo.js", "graph.js",
-                  "treelogic.js", "relform.js", "hierarchy.js", "picturetree.js", "family.js"):
+                  "treelogic.js", "relform.js", "hierarchy.js", "picturetree.js", "family.js", "photosearch.js", "photosearchlogic.js"):
             self.assertTrue((STATIC / "js" / f).is_file(), f)
+
+    def test_photo_search_page_keeps_nothing_in_the_browser(self):
+        t = (STATIC / "js" / "photosearch.js").read_text() + (STATIC / "js" / "photosearchlogic.js").read_text()
+        for pat in (r"localStorage", r"sessionStorage", r"indexedDB", r"\bcaches\b", r"createObjectURL", r"serviceWorker", r"history\.(push|replace)State", r"location\.(search|hash)"):
+            self.assertIsNone(re.search(pat, t), pat)
+        self.assertIn("not kept", (STATIC / "js" / "photosearchlogic.js").read_text().lower())
+        self.assertIn("museum allows", (STATIC / "js" / "photosearchlogic.js").read_text())
+        h = (STATIC / "photosearch.html").read_text()
+        self.assertNotIn("<img", h)
+        self.assertIn('class="tk"', h)
 
     def test_every_signed_in_page_has_the_shared_navigation(self):
         for name in SIGNED_IN_PAGES:
@@ -95,7 +105,8 @@ class TestStaticCsp(unittest.TestCase):
                 "graph.html": ["common", "applogic", "explorelogic", "graphlogic", "api", "nav", "combobox", "treelogic", "relform", "explore", "graph"],
                 "hierarchy.html": ["common", "applogic", "explorelogic", "treelogic", "api", "nav", "nicknames", "namematch", "combobox", "relform", "explore", "hierarchy"],
                 "picturetree.html": ["common", "applogic", "explorelogic", "treelogic", "api", "nav", "nicknames", "namematch", "combobox", "relform", "explore", "picturetree"],
-                "family.html": ["common", "applogic", "explorelogic", "treelogic", "api", "nav", "nicknames", "namematch", "combobox", "relform", "explore", "family"]}
+                "family.html": ["common", "applogic", "explorelogic", "treelogic", "api", "nav", "nicknames", "namematch", "combobox", "relform", "explore", "family"],
+                "photosearch.html": ["common", "applogic", "explorelogic", "photosearchlogic", "api", "nav", "explore", "photosearch"]}
         for name, order in need.items():
             h = (STATIC / name).read_text()
             pos = [h.index("js/%s.js" % m) for m in order]
@@ -108,7 +119,7 @@ class TestStaticCsp(unittest.TestCase):
 
     def test_home_help_team_are_reachable_and_the_login_default_is_home(self):
         from_nav = (STATIC / "js" / "applogic.js").read_text()
-        for href in ("home.html", "help.html", "team.html", "admin.html", "annotate.html", "review.html?task=", "browse.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html"):
+        for href in ("home.html", "help.html", "team.html", "admin.html", "annotate.html", "review.html?task=", "browse.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html", "photosearch.html"):
             self.assertIn(href, from_nav)
         self.assertIn("'home.html'", (STATIC / "js" / "common.js").read_text())
         self.assertIn("fallback || 'home.html'", (STATIC / "js" / "api.js").read_text())

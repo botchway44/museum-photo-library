@@ -6,7 +6,7 @@
   var C = window.Common, el = C.el, $ = C.$, L = window.AppLogic, api = window.WebApi.createApi();
   var mount = $('#appnav');
   if (!mount) return;
-  var state = { me: null, hasAnnotate: false, current: L.navKey(location.pathname, location.search), links: {}, menus: [] };
+  var state = { me: null, hasAnnotate: false, features: {}, current: L.navKey(location.pathname, location.search), links: {}, menus: [] };
   var lastFocus = null, dialog = null, shortcutProvider = null;
 
   // ---------------------------------------------------------------- building the bar
@@ -42,7 +42,7 @@
     mount.setAttribute('role', 'navigation');
     mount.setAttribute('aria-label', 'Main');
     var me = state.me, role = me && me.user ? me.user.role : 'reviewer';
-    var items = L.navItems(role, state.hasAnnotate);
+    var items = L.navItems(role, state.hasAnnotate, state.features);
     var brand = el('a', { class: 'brand', href: 'home.html' }, 'Museum photo review');
     var toggle = el('button', { type: 'button', class: 'b ghost navtoggle', id: 'nav-toggle', 'aria-expanded': 'false', 'aria-controls': 'nav-links' }, 'Menu');
     var links = el('div', { class: 'navlinks', id: 'nav-links' });
@@ -236,7 +236,7 @@
   var me = api.me().then(function (m) {
     state.me = m;
     if (m.must_change) { build(); return; }
-    return api.packageInfo().then(function (p) { state.hasAnnotate = !!(p && p.counts && p.counts.annotate); }, function () {}).then(build);
+    return api.packageInfo().then(function (p) { state.hasAnnotate = !!(p && p.counts && p.counts.annotate); state.features = (p && p.features) || {}; }, function () {}).then(build);
   }, function () {});
   window.AppNav = { me: function () { return state.me; }, setCurrent: setCurrent, current: function () { return state.current; }, openTour: openTour, openShortcuts: openShortcuts, closeDialog: closeDialog,
                     setShortcuts: setShortcuts, openDialog: openDialog, ready: me };

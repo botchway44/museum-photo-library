@@ -85,6 +85,7 @@
       return pre.then(function () {
         if (state && csrf) headers['X-CSRF-Token'] = csrf;
         if (o.form) init.body = o.form;
+        else if (o.rawBody) { headers['Content-Type'] = o.contentType || 'application/octet-stream'; init.body = o.body; }
         else if (o.body !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(o.body); }
         return fetchFn(path, init);
       }, null).then(function (res) {
@@ -189,6 +190,8 @@
         save: function (id, body) { return request('PUT', '/api/annotate/images/' + enc(id), { body: body }); },
         unlock: function (id) { return request('POST', '/api/annotate/images/' + enc(id) + '/unlock', { body: {} }); }
       },
+      photoSearchStatus: function () { return request('GET', '/api/photo-search'); },
+      photoSearch: function (file) { return request('POST', '/api/photo-search', { body: file, rawBody: true, contentType: file && file.type && /^image\//.test(file.type) ? file.type : 'application/octet-stream' }); },
       admin: {
         annotateProgress: function () { return request('GET', '/api/admin/annotate/progress'); },
         annotateExport: function (user, mode, safe, set) { return request('GET', '/api/admin/annotate/export.csv' + q({ user: user, mode: mode, safe: safe ? 1 : '', set: set || '' }), { raw: true }).then(function (r) { return r.text(); }); },
@@ -201,6 +204,9 @@
         progress: function () { return request('GET', '/api/admin/progress'); },
         agreement: function () { return request('GET', '/api/admin/agreement'); },
         team: function () { return request('GET', '/api/admin/team'); },
+        relationshipsCsv: function () { return request('GET', '/api/admin/relationships.csv', { raw: true }).then(function (r) { return r.text(); }); },
+        photoSearchSettings: function () { return request('GET', '/api/admin/photo-search'); },
+        setPhotoSearch: function (enabled) { return request('PUT', '/api/admin/photo-search', { body: { enabled: !!enabled } }); },
         exportCsv: function (safe) { return request('GET', '/api/admin/export.csv' + q({ safe: safe ? 1 : '' }), { raw: true }).then(function (r) { return r.text(); }); },
         importPackage: function (file, force) { var f = new FormData(); f.append('file', file); return request('POST', '/api/admin/package' + (force ? '?force=1' : ''), { form: f }); }
       }

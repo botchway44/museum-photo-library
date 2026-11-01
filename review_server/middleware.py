@@ -8,6 +8,7 @@ from review_server.errors import BodyTooLarge, error_response
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 PACKAGE_PATH = "/api/admin/package"
+PHOTO_SEARCH_PATH = "/api/photo-search"      # one raw image body, capped by settings.photo_search_max_bytes
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
@@ -67,7 +68,7 @@ class Guard:
         if scope["method"] not in SAFE_METHODS and not self._origin_ok(scope, hdrs):
             await error_response(403, "forbidden", "Cross-origin request refused.")(scope, receive, send2)
             return
-        limit = self.s.max_package_bytes if path == PACKAGE_PATH else self.s.json_limit_bytes
+        limit = self.s.max_package_bytes if path == PACKAGE_PATH else self.s.photo_search_max_bytes if path == PHOTO_SEARCH_PATH and scope["method"] == "POST" else self.s.json_limit_bytes
         cl = hdrs.get(b"content-length")
         if cl is not None:
             try:

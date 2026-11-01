@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import Field, StrictBool
 
-from review_server import annotate_store, repo, tasks
+from review_server import annotate_store, photosearch, repo, tasks
 from review_server.db import tx
 from review_server.deps import Auth, Model, body, get_conn, reviewer
 from review_server.errors import ApiError
@@ -40,7 +40,7 @@ def _clean(text, field, multiline=True):
 
 
 @router.get("/api/package")
-def package_info(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+def package_info(request: Request, conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
     pkg = repo.active_package(conn)
     if pkg is None:
         return {"package_id": None, "counts": {}, "params": {}}
@@ -52,7 +52,10 @@ def package_info(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
     n_nb = conn.execute("SELECT COUNT(DISTINCT face_id) AS n FROM neighbors WHERE package_id=?", (pkg["package_id"],)).fetchone()["n"]
     if n_nb:
         out["neighbors"] = n_nb      # faces with 'looks like' neighbours; absent in packages built without them
-    return {"package_id": pkg["package_id"], "built": pkg["built"], "seed": pkg["seed"], "counts": out, "params": json.loads(pkg["params_json"])}
+    res = {"package_id": pkg["package_id"], "built": pkg["built"], "seed": pkg["seed"], "counts": out, "params": json.loads(pkg["params_json"])}
+    if photosearch.enabled(conn, request.app.state.settings):       # only present when the upload-a-photo search is on (the navigation shows its entry from this)
+        res["features"] = {"photo_search": True}
+    return res
 
 
 @router.get("/api/tasks/{task}/queue")
