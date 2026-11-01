@@ -429,6 +429,20 @@ class _View:
         return m
 
 
+def extra_views(conn, pid, idx, ans):
+    """(photograph level, group level) adjacency of the answered pairs that the neighbours table does not hold, for _View. Used by the graph
+    and by the picture tree."""
+    extra_p, extra_g = defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(list))
+    for a, b, fa, fb, sc in ans.extra_links(conn, pid, idx):
+        extra_p[a][b].append((fa, fb, sc))
+        extra_p[b][a].append((fb, fa, sc))
+        ga, gb = idx.group_of.get(a), idx.group_of.get(b)
+        if ga and gb and ga != gb:
+            extra_g[ga][gb].append((fa, fb, sc))
+            extra_g[gb][ga].append((fb, fa, sc))
+    return extra_p, extra_g
+
+
 def _edge_ok(ans, links, min_score, show):
     st = ans.link_status(links)
     if st not in show:
@@ -504,14 +518,7 @@ def graph(request: Request, center: str = Query("", max_length=220), depth: int 
     shown = {s for s in show.split(",") if s in STATUSES}
     if not shown:
         raise ApiError(422, "invalid_input", "show must name proposed, confirmed or rejected.")
-    extra_p, extra_g = defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(list))
-    for a, b, fa, fb, sc in ans.extra_links(conn, pid, idx):
-        extra_p[a][b].append((fa, fb, sc))
-        extra_p[b][a].append((fb, fa, sc))
-        ga, gb = idx.group_of.get(a), idx.group_of.get(b)
-        if ga and gb and ga != gb:
-            extra_g[ga][gb].append((fa, fb, sc))
-            extra_g[gb][ga].append((fb, fa, sc))
+    extra_p, extra_g = extra_views(conn, pid, idx, ans)
     out = {"center": center, "depth": depth, "min_score": min_score, "album": album, "show": sorted(shown), "available": idx.has_neighbors,
            "note": GRAPH_NOTE, "similarity_note": SIMILAR_NOTE, "name_note": NAME_NOTE, "max_nodes": limit}
     if center and ID_RE.match(center):

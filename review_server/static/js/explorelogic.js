@@ -66,10 +66,10 @@
     return 'browse.html' + (t ? '?' + t : '');
   }
   function photoHref(id, back) { return 'photo.html?id=' + encodeURIComponent(id) + (back ? '&back=' + encodeURIComponent(back) : ''); }
-  // a safe "back" target: only a Browse or Graph page of this site
+  // a safe "back" target: only a Browse, Graph or tree page of this site
   function safeBack(v) {
     v = String(v || '');
-    return /^(browse|graph)\.html(\?[A-Za-z0-9%_.~=&+:\-]*)?$/.test(v) ? v : 'browse.html';
+    return /^(browse|graph|hierarchy|picturetree|family)\.html(\?[A-Za-z0-9%_.~=&+:\-]*)?$/.test(v) ? v : 'browse.html';
   }
   function graphHref(center, o) {
     o = o || {};

@@ -25,6 +25,13 @@ def open_home(c, base):
     c.wait("document.querySelector('#tcards')", 10)
 
 
+
+def nav_current(c):
+    """Text of the highlighted navigation entry. The navigation is built after two requests (who am I, which tasks exist), a moment after the page's
+    own script, so wait for it instead of racing it (this raced on a busy machine in the full suite)."""
+    c.wait("document.querySelector('#nav-links a[aria-current=page]')", 10, "navigation built")
+    return c.ev("document.querySelector('#nav-links a[aria-current=page]').textContent")
+
 def run(c, base, cfg, check):
     R1, R2, A = cfg["r1"], cfg["r2"], cfg["admin"]
     newpw = cfg["newpw"]
@@ -53,7 +60,8 @@ def run(c, base, cfg, check):
     # ---------------------------------------------------------------- home page content
     check("home: greeting uses the display name", "Reviewer One" in c.ev("document.getElementById('greeting').textContent"))
     cards = c.ev("Array.from(document.querySelectorAll('#tcards article')).map(a=>a.getAttribute('data-task'))")
-    check("home: a card per task, face labelling, and Browse and Graph (no team card for a reviewer)", cards == ["pair", "label", "dup", "alias", "annotate", "browse", "graph"], str(cards))
+    check("home: a card per task, face labelling, and Browse, Graph and the three tree pages in one Explore card (no team card for a reviewer)",
+          cards == ["pair", "label", "dup", "alias", "annotate", "browse", "graph", "hierarchy", "picturetree", "family"], str(cards))
     pair = home_card(c, "pair")
     check("home: purpose sentence, progress bar and estimate on a card", "same person" in pair["text"].lower() and pair["now"] == "0" and "left" in pair["text"], pair["text"][:200])
     check("home: first card says Start", pair["cta"] == "Start" and pair["answered"] == "0")
@@ -61,7 +69,7 @@ def run(c, base, cfg, check):
     check("home: face labelling lists first pass without suggestions, second pass, group photographs",
           "First pass, without suggestions" in ann and "Second pass, with suggestions" in ann and "Group photographs" in ann, ann)
     check("home: no jargon on the page", c.ev("!/blind|embedding|IoU|cosine|kappa/i.test(document.getElementById('main').innerText)"))
-    check("home: Home is the highlighted navigation entry", c.ev("document.querySelector('#nav-links a[aria-current=page]').textContent") == "Home")
+    check("home: Home is the highlighted navigation entry", nav_current(c) == "Home")
     nav = c.ev("Array.from(document.querySelectorAll('#nav-links a, #nav-links button')).map(a=>a.textContent.trim())")
     check("home: navigation has Home, Tasks, Help and the user menu, no Team or Admin for a reviewer",
           nav[0] == "Home" and any(x.startswith("Tasks") for x in nav) and "Help" in nav and "Team" not in nav and "Admin" not in nav, str(nav))
@@ -75,7 +83,7 @@ def run(c, base, cfg, check):
     c.wait("location.pathname.endsWith('review.html')", 10)
     c.wait("window.__review && window.__review.ready()", 15)
     check("task: opened on exactly that item", qfirst(c, "pair") == q[0] and "task=pair" in c.ev("location.search"))
-    check("task: navigation highlights the task", c.ev("document.querySelector('#nav-links a[aria-current=page]').textContent") == "Same person?")
+    check("task: navigation highlights the task", nav_current(c) == "Same person?")
     check("task: Not sure and Skip are always on the screen", c.ev("!!document.getElementById('btn-cant_tell') && !!document.getElementById('btn-skip')"))
     c.wait("document.querySelector('.zoomfig')", 5)
     # zoom and pan
@@ -191,7 +199,7 @@ def run(c, base, cfg, check):
     c.click("#nav-links a[data-key=help]")
     c.wait("location.pathname.endsWith('help.html')", 10)
     c.wait("document.getElementById('help-tour')", 5)
-    check("help: Help is highlighted in the navigation", c.ev("document.querySelector('#nav-links a[aria-current=page]').textContent") == "Help")
+    check("help: Help is highlighted in the navigation", nav_current(c) == "Help")
     ht = c.ev("document.querySelector('main').innerText")
     check("help: says there are no wrong answers, what happens to answers, who to contact",
           "no wrong answers" in ht and "What happens to your answers" in ht and "Who to contact" in ht)
@@ -254,7 +262,7 @@ def run(c, base, cfg, check):
     c.click("#nav-links a[data-key=team]")
     c.wait("location.pathname.endsWith('team.html')", 10)
     c.wait("document.querySelectorAll('#progress tbody tr').length>0", 10)
-    check("team: Team is highlighted in the navigation", c.ev("document.querySelector('#nav-links a[aria-current=page]').textContent") == "Team")
+    check("team: Team is highlighted in the navigation", nav_current(c) == "Team")
     rows = c.ev("Array.from(document.querySelectorAll('#progress tbody tr')).map(r=>r.getAttribute('data-user'))")
     check("team: one row per account", sorted(rows) == ["boss", "review1", "review2"], str(rows))
     r1 = c.ev("(function(){var r=document.querySelector('#progress tr[data-user=review1]');return {pair:r.querySelector('.task-pair').innerText,alias:r.querySelector('.task-alias').innerText,last:r.querySelector('.lastactive').innerText}})()")

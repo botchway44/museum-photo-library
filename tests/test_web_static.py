@@ -11,8 +11,8 @@ STATIC = ROOT / "review_server" / "static"
 ORIGINAL = ROOT / "cv_experiments" / "js" / "reviewlogic.js"
 NODE = shutil.which("node")
 BANNER = "Private museum collection - do not share outside the team."
-PAGES = ["index.html", "login.html", "password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html"]
-SIGNED_IN_PAGES = ["password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html"]
+PAGES = ["index.html", "login.html", "password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html"]
+SIGNED_IN_PAGES = ["password.html", "review.html", "admin.html", "annotate.html", "home.html", "help.html", "team.html", "browse.html", "photo.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html"]
 SINKS = [r"\.innerHTML", r"\.outerHTML", r"insertAdjacentHTML", r"document\.write", r"\beval\s*\(", r"new\s+Function", r"setAttribute\(\s*['\"]style",
          r"setTimeout\(\s*['\"]", r"localStorage\s*[.\[]", r"createContextualFragment", r"\.srcdoc"]
 
@@ -74,7 +74,8 @@ class TestStaticCsp(unittest.TestCase):
 
     def test_js_modules_present(self):
         for f in ("api.js", "savequeue.js", "webcore.js", "common.js", "review.js", "admin.js", "login.js", "password.js", "reviewlogic.js",
-                  "applogic.js", "nav.js", "viewer.js", "home.js", "help.js", "team.js", "explore.js", "explorelogic.js", "graphlogic.js", "browse.js", "photo.js", "graph.js"):
+                  "applogic.js", "nav.js", "viewer.js", "home.js", "help.js", "team.js", "explore.js", "explorelogic.js", "graphlogic.js", "browse.js", "photo.js", "graph.js",
+                  "treelogic.js", "relform.js", "hierarchy.js", "picturetree.js", "family.js"):
             self.assertTrue((STATIC / "js" / f).is_file(), f)
 
     def test_every_signed_in_page_has_the_shared_navigation(self):
@@ -91,7 +92,10 @@ class TestStaticCsp(unittest.TestCase):
     def test_browse_photo_graph_pages_load_their_scripts_in_dependency_order(self):
         need = {"browse.html": ["common", "applogic", "explorelogic", "api", "nav", "explore", "browse"],
                 "photo.html": ["common", "applogic", "explorelogic", "api", "nav", "viewer", "explore", "photo"],
-                "graph.html": ["common", "applogic", "explorelogic", "graphlogic", "api", "nav", "explore", "graph"]}
+                "graph.html": ["common", "applogic", "explorelogic", "graphlogic", "api", "nav", "combobox", "treelogic", "relform", "explore", "graph"],
+                "hierarchy.html": ["common", "applogic", "explorelogic", "treelogic", "api", "nav", "nicknames", "namematch", "combobox", "relform", "explore", "hierarchy"],
+                "picturetree.html": ["common", "applogic", "explorelogic", "treelogic", "api", "nav", "nicknames", "namematch", "combobox", "relform", "explore", "picturetree"],
+                "family.html": ["common", "applogic", "explorelogic", "treelogic", "api", "nav", "nicknames", "namematch", "combobox", "relform", "explore", "family"]}
         for name, order in need.items():
             h = (STATIC / name).read_text()
             pos = [h.index("js/%s.js" % m) for m in order]
@@ -99,12 +103,12 @@ class TestStaticCsp(unittest.TestCase):
             self.assertNotIn("<img", h, name)
             self.assertIn('class="tk"', h, name + ": the one-screen task layout")
         # the graph is drawn with SVG attributes and CSS classes only: no style attribute is ever written
-        for f in ("graph.js", "explore.js", "browse.js", "photo.js"):
+        for f in ("graph.js", "explore.js", "browse.js", "photo.js", "hierarchy.js", "picturetree.js", "family.js", "relform.js", "treelogic.js"):
             self.assertNotRegex((STATIC / "js" / f).read_text(), r"setAttribute\(\s*['\"]style|\.style\.cssText|\.innerHTML", f)
 
     def test_home_help_team_are_reachable_and_the_login_default_is_home(self):
         from_nav = (STATIC / "js" / "applogic.js").read_text()
-        for href in ("home.html", "help.html", "team.html", "admin.html", "annotate.html", "review.html?task=", "browse.html", "graph.html"):
+        for href in ("home.html", "help.html", "team.html", "admin.html", "annotate.html", "review.html?task=", "browse.html", "graph.html", "hierarchy.html", "picturetree.html", "family.html"):
             self.assertIn(href, from_nav)
         self.assertIn("'home.html'", (STATIC / "js" / "common.js").read_text())
         self.assertIn("fallback || 'home.html'", (STATIC / "js" / "api.js").read_text())

@@ -290,6 +290,29 @@ MIGRATIONS = [
     CREATE INDEX neighbors_image ON neighbors(package_id, image_id);
     CREATE INDEX neighbors_nb_image ON neighbors(package_id, nb_image_id);
     """,
+    # v7: family / relationship links that reviewers enter (Family tree page). One row per reviewer and relationship: person names are the
+    # normalised file-name names ("keys"), never inferred from faces. `canon` is the direction-free form (a child entry is stored as the
+    # parent entry the other way round, spouse and sibling are sorted) so two reviewers who say the same thing agree on the same canon.
+    # stance 'agree' = the reviewer states the relationship, 'disagree' = the reviewer says it is wrong. A link counts as confirmed only
+    # when at least CONFIRM_MIN different reviewers agree and nobody disagrees (the same rule as 'Same person?' answers).
+    """
+    CREATE TABLE relationships(
+      id INTEGER PRIMARY KEY,
+      key_a TEXT NOT NULL,
+      key_b TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('parent','child','spouse','sibling')),
+      canon TEXT NOT NULL,
+      stance TEXT NOT NULL DEFAULT 'agree' CHECK(stance IN ('agree','disagree')),
+      entered_by INTEGER NOT NULL REFERENCES users(id),
+      source_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(entered_by, canon)
+    );
+    CREATE INDEX relationships_canon ON relationships(canon);
+    CREATE INDEX relationships_a ON relationships(key_a);
+    CREATE INDEX relationships_b ON relationships(key_b);
+    """,
 ]
 
 

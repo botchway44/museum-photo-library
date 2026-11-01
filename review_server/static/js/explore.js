@@ -82,7 +82,7 @@
       var row = el('div', { class: 'row pvbuttons' });
       row.append(link('Open full page', opts.href || E.photoHref(spec.id, opts.back), 'primary', 'pv-open'));
       if (opts.hasSimilar !== false) row.append(btn('See more like this', 'pv-similar', '', function () { openSimilar(spec, opts); }));
-      if (opts.onCentre) row.append(btn('Centre the graph here', 'pv-centre', '', function () { closeDialog(); opts.onCentre(spec.id); }));
+      if (opts.onCentre) row.append(btn(opts.centreLabel || 'Centre the graph here', 'pv-centre', '', function () { closeDialog(); opts.onCentre(spec.id); }));
       else row.append(link('Show in the graph', E.graphHref(spec.id), '', 'pv-graph'));
       row.append(btn('Close', 'pv-close', 'ghost', closeDialog));
       box.append(row);
@@ -111,9 +111,14 @@
         });
       }, function (e) { msg.textContent = 'Could not load the photographs: ' + e.message; });
       var row = el('div', { class: 'row pvbuttons' });
-      if (opts.onCentre) row.append(btn('Centre the graph here', 'pv-centre', 'primary', function () { closeDialog(); opts.onCentre(spec.id); }));
+      if (opts.onCentre) row.append(btn(opts.centreLabel || 'Centre the graph here', 'pv-centre', 'primary', function () { closeDialog(); opts.onCentre(spec.id); }));
       else row.append(link('Show in the graph', E.graphHref(spec.id), 'primary', 'pv-graph'));
       row.append(link('Browse these photographs', E.browseHref(isPerson ? { view: 'photos', person: key } : { view: 'photos', album: key }), '', 'pv-browse'));
+      if (isPerson && window.TreeLogic) {          // trees of this person (the family tree shows only what reviewers entered)
+        row.append(link('Picture tree', window.TreeLogic.pictureHref(spec.id), '', 'pv-ptree'));
+        row.append(link('Family tree', window.TreeLogic.familyHref(spec.label || key), '', 'pv-family'));
+        if (window.RelForm) row.append(btn('Propose a relationship', 'pv-rel', '', function () { closeDialog(); window.RelForm.open({ a: spec.label || '' }); }));
+      }
       row.append(btn('Close', 'pv-close', 'ghost', closeDialog));
       box.append(row);
     }, opts.onClose);

@@ -39,6 +39,12 @@ MATRIX = [
     ("GET", "/api/photo/{image_id}", None, False),
     ("GET", "/api/photo/{image_id}/similar", None, False),
     ("GET", "/api/graph", None, False),
+    ("GET", "/api/hierarchy", None, False),
+    ("GET", "/api/tree/similar", None, False),
+    ("GET", "/api/tree/family", None, False),
+    ("GET", "/api/relationships/people", None, False),
+    ("POST", "/api/relationships", {"person_a": "Name Surname1", "person_b": "Name Surname2", "kind": "parent"}, False),
+    ("DELETE", "/api/relationships/{rel_id}", None, False),
     ("GET", "/media/{kind}/{key}", None, False),
     ("GET", "/api/annotate/images", None, False),
     ("GET", "/api/annotate/images/{image_id}", None, False),
@@ -64,7 +70,7 @@ STATIC_FALLBACK = {("GET", "/")}  # public login/fallback page, no data
 
 class TestAuthzMatrix(ServerCase):
     def fill(self, path):
-        return path.format(task="pair", item_id="P001", image_id="img01", kind="thumb", key="img01", user_id=self.users["bob"])
+        return path.format(task="pair", item_id="P001", image_id="img01", kind="thumb", key="img01", user_id=self.users["bob"], rel_id=1)
 
     def test_matrix_covers_every_route(self):
         flat = []

@@ -145,7 +145,7 @@ th{background:var(--soft)}
 .hero .b.primary{font-size:16px;padding:8px 18px;min-height:44px}
 .sessionline{font-size:14px;color:var(--mut);margin:0 0 4px}
 .tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px;margin:6px 0 0}
-@media (min-width:1100px){.tcards{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:1100px){.tcards{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .tcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;gap:5px;box-shadow:var(--shadow)}
 .tcard .cardhead{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}
 .tcard h3{margin:0;font-size:19px}
@@ -437,13 +437,13 @@ body.tk>*{flex:none}
 @media (max-height:680px){.gline{font-size:13px}.xbar select,.xbar input[type=search]{min-height:34px}}
 
 /* home: Browse and Graph in one card slot */
-.tcard.explore{gap:6px}
-.tcard .xrow{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px}
+.tcard.explore{gap:4px;min-width:0}
+.tcard .xrow{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:4px}
 .tcard .xrowtext{min-width:0}
 .tcard .xrowtext b{font-size:16px}
 .tcard .xrowtext .sub{font-size:12px}
-.tcard .xrowtext .purpose{margin:0;font-size:13px;line-height:1.35;color:var(--fg)}
-.tcard .xrow .b{flex:none;min-height:40px;padding:6px 14px;font-size:14px}
+.tcard .xrowtext .purpose{margin:0;font-size:13px;line-height:1.35;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tcard .xrow .b{flex:none;min-height:36px;padding:4px 12px;font-size:14px;min-width:96px;text-align:center}
 
 /* ---- name combobox (js/combobox.js): the list is a fixed popover on <body>, so it never moves the page layout ---- */
 .nc-wrap{position:relative;max-width:700px}
@@ -466,3 +466,111 @@ body.tk>*{flex:none}
 .nc-gh.nc-sug{color:var(--warn)}
 .nc-empty,.nc-foot{padding:8px 12px;font-size:13px;color:var(--mut)}
 .nc-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---------------------------------------------------------------- tree pages: Hierarchy, Picture tree, Family tree (body.tk: one screen, panes scroll inside themselves) */
+.hbar{gap:4px 14px}
+.hbtitle{font-size:16px}
+.hbcount{font-size:14px;color:var(--mut)}
+.hstage{gap:12px}
+.tpane{flex:1 1 0;min-width:0;min-height:0;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px}
+.hstage .tpane{flex-basis:0}
+.hpanel{flex:0 0 clamp(300px,36vw,470px);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.trow{display:flex;align-items:center;gap:8px;min-height:40px;padding:3px 8px;border-radius:8px;cursor:pointer;border:2px solid transparent;color:var(--fg)}
+.trow:hover{background:var(--soft)}
+.trow.sel{background:var(--sel);border-color:var(--acc)}
+.trow:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+.trow.lv1{padding-left:8px}.trow.lv2{padding-left:30px}.trow.lv3{padding-left:52px}.trow.lv4{padding-left:74px}.trow.lv5{padding-left:96px}.trow.lv6{padding-left:118px}
+.twisty{flex:none;width:18px;text-align:center;color:var(--mut);font-size:15px;line-height:1}
+.twisty.on{cursor:pointer;color:var(--fg)}
+.tthumb{flex:none;width:30px;height:30px;object-fit:cover;border-radius:6px;background:var(--soft)}
+.tthumb.big{width:46px;height:46px;border-radius:8px}
+.tthumb.missing{visibility:hidden}
+.tface{flex:none;width:26px;height:26px;border-radius:13px;background:var(--soft);border:1px solid var(--mut);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.tlabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:15px}
+.tlabel.none{font-weight:400;color:var(--mut)}
+.tlabel.more{font-weight:400;color:var(--acc);text-decoration:underline}
+.k-root>.tlabel{font-size:16px}
+.tcount{margin-left:auto;flex:none;font-size:12px;color:var(--mut);white-space:nowrap;padding-left:10px}
+.hpkind{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.hptitle{margin:0 0 2px;font-size:20px;overflow-wrap:anywhere}
+.hpcounts{margin:2px 0 6px;font-size:14px}
+.hpic{margin:6px 0}
+.hpicwrap{position:relative;display:inline-block;max-width:100%}
+.hpimg{display:block;max-width:100%;max-height:min(34vh,320px);object-fit:contain;border-radius:8px;background:var(--soft)}
+.fbox{position:absolute;border:3px solid #ffd60a;box-shadow:0 0 0 1px #000;box-sizing:border-box;pointer-events:none}
+.hpgrid{max-height:30vh}
+.linkcard{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.linkcard:hover .pvmininame{text-decoration:underline}
+.hpbuttons .b{min-height:40px;padding:6px 12px;font-size:14px}
+.chip{display:inline-block;border-radius:10px;padding:0 8px;font-size:12px;border:1px solid var(--line);white-space:nowrap;line-height:1.6}
+.chip.proposed{background:var(--note);border-color:var(--noteline);color:var(--fg)}
+.chip.confirmed{background:var(--okbg);border-color:var(--good);color:var(--good)}
+.chip.rejected{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
+
+/* picture tree */
+.pbar{gap:6px 10px}
+.pickbox{position:relative;display:inline-flex;gap:8px;align-items:center}
+.pickfield{display:inline-block;width:min(300px,34vw)}
+.pickfield .nc-wrap{max-width:none}
+.pickfield input{min-height:38px;padding:5px 10px;width:100%}
+.pickbox input[type=search]{min-height:38px;padding:5px 10px;width:min(320px,36vw)}
+.pickfield .nc-wrap{width:100%}
+.pickfield .nc-status{display:none}
+.pickresults{position:absolute;left:0;top:calc(100% + 4px);z-index:70;width:min(420px,80vw);max-height:46vh;overflow:auto;background:var(--card);border:1px solid var(--mut);border-radius:8px;box-shadow:var(--shadow);padding:4px}
+.pickitem{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:4px;font:inherit;color:inherit;cursor:pointer;min-height:44px}
+.pickitem:hover{background:var(--soft)}
+.pickimg{width:36px;height:36px;flex:none;object-fit:cover;border-radius:6px;background:var(--soft)}
+.pickt{display:flex;flex-direction:column;min-width:0}
+.pickempty{margin:6px 8px}
+.ptstage{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;gap:4px}
+.ptroot{flex:none;margin:0;font-size:14px;color:var(--mut)}
+.ptpane{flex:1 1 0}
+.ptrow{min-height:56px}
+.tmain{display:flex;flex-direction:column;min-width:0;flex:1 1 auto;gap:0}
+.tmeta{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcloser{font-size:13px;font-weight:600;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcloser.root{color:var(--mut);font-weight:400}
+.ptrow.root{background:var(--soft)}
+.ptmsg{position:absolute}
+
+/* family tree */
+.famstage{gap:12px}
+.fampane{flex:1 1 0;min-width:0;min-height:0;position:relative}
+.fsvg{position:absolute;inset:0;width:100%;height:100%;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.famover{position:absolute;inset:0;overflow:auto;pointer-events:none}
+.famover>*{pointer-events:auto}
+.famwelcome{padding:14px 18px;max-width:720px}
+.famwelcome h2{margin:0 0 6px;font-size:20px}
+.famlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin:10px 0}
+.famempty{position:absolute;left:50%;top:78%;transform:translate(-50%,-50%);max-width:min(480px,86%);text-align:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;box-shadow:var(--shadow)}
+.famlegend{top:auto;bottom:10px;right:10px}
+.fedge{fill:none;stroke-linecap:round}
+.fedge.confirmed{stroke:var(--good)}
+.fedge.proposed{stroke:var(--warn)}
+.fedge.rejected{stroke:var(--bad)}
+.fedge-hit{stroke:transparent;fill:none;cursor:pointer}
+.fedgeg{outline:none;cursor:pointer}
+.fedgeg:focus-visible .fedge{stroke:var(--focus);stroke-width:6}
+.fedgeg:hover .fedge{stroke-width:6}
+.fedgelabel{font:11px system-ui,sans-serif;fill:var(--fg);paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.fedgeg.proposed .fedgelabel{fill:var(--warn)}
+.fedgeg.conflict .fedge{stroke-opacity:.55}
+.fnode{cursor:pointer;outline:none}
+.fnode .glabel{display:block;font:14px system-ui,sans-serif}
+.fnode.root .gring{stroke:var(--acc);stroke-width:4}
+.fnode:focus-visible .gring{stroke:var(--focus);stroke-width:5}
+.fnode:hover .gring{stroke:var(--acc);stroke-width:4}
+.famside{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.flinks{list-style:none;margin:4px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.flink{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-left-width:5px;border-radius:8px;padding:6px 10px;font:inherit;color:inherit;cursor:pointer;min-height:44px}
+.flink.confirmed{border-left-color:var(--good)}
+.flink.proposed{border-left-color:var(--warn);border-left-style:dashed}
+.flink.rejected{border-left-color:var(--bad);border-left-style:dotted}
+.flink:hover{background:var(--soft)}
+.fsent{font-weight:600;overflow-wrap:anywhere}
+.fmeta{font-size:12px;color:var(--mut)}
+.fwarn{font-size:12px;color:var(--bad)}
+.dialog.relform{max-width:560px}
+.dialog.relform select{max-width:none}
+.dialog.relform .nc-wrap{max-width:none}
+@media (max-height:680px){.trow{min-height:34px}.ptrow{min-height:50px}.tthumb.big{width:40px;height:40px}.hpimg{max-height:26vh}}

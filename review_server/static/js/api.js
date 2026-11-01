@@ -174,6 +174,14 @@
         similar: function (id, params) { return request('GET', '/api/photo/' + enc(id) + '/similar' + q(params)); },
         graph: function (params) { return request('GET', '/api/graph' + q(params)); }
       },
+      tree: {
+        hierarchy: function (params) { return request('GET', '/api/hierarchy' + q(params)); },
+        similar: function (params) { return request('GET', '/api/tree/similar' + q(params)); },
+        family: function (params) { return request('GET', '/api/tree/family' + q(params)); },
+        people: function () { return request('GET', '/api/relationships/people'); },
+        propose: function (body) { return request('POST', '/api/relationships', { body: body }); },
+        remove: function (id) { return request('DELETE', '/api/relationships/' + enc(id)); }
+      },
       browseImage: function (id) { return request('GET', '/api/browse/images/' + enc(id)).then(function (j) { return j && j.image ? j.image : j; }); },
       annotate: {
         images: function (set) { return request('GET', '/api/annotate/images' + (set ? '?set=' + enc(set) : '')); },

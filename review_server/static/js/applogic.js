@@ -31,6 +31,15 @@
   var GRAPH_INFO = { id: 'graph', title: 'Graph', sub: 'A map of similar faces',
     purpose: 'A map of which photographs and people the computer finds similar. The lines are suggestions, not confirmed identities.',
     why: 'The computer finds faces that look alike across photographs. The map shows those suggestions and the ones reviewers have confirmed.' };
+  var HIERARCHY_INFO = { id: 'hierarchy', title: 'Hierarchy', sub: 'Folders, people, photographs, faces',
+    purpose: 'Open the collection level by level: album folder, person (by file name), photograph, face, with counts at every level. Names are provisional.',
+    why: 'See how the collection is organised and where the faces are. Folders and names are context only.' };
+  var PICTURE_INFO = { id: 'picturetree', title: 'Picture tree', sub: 'Looks closer to',
+    purpose: 'Pick a photograph or a person and see which photographs and people the computer finds closest, up to two steps. Every branch is a proposal.',
+    why: 'The computer ranks which faces look alike. The tree shows its strongest proposals, and the ones reviewers have checked.' };
+  var FAMILY_INFO = { id: 'family', title: 'Family tree', sub: 'Entered by reviewers',
+    purpose: 'See relationships (parent, child, spouse, sibling) that reviewers have entered, and propose one. A relationship is confirmed when two reviewers agree.',
+    why: 'Only people can say who is related to whom. Two reviewers agreeing makes a relationship confirmed; the computer never guesses it from faces.' };
   var TASK_IDS = TASK_INFO.map(function (t) { return t.id; });
   var NOT_SURE = { skip: 1, unsure: 1, cant_tell: 1 };
 
@@ -38,6 +47,9 @@
     if (id === 'annotate') return ANNOTATE_INFO;
     if (id === 'browse') return BROWSE_INFO;
     if (id === 'graph') return GRAPH_INFO;
+    if (id === 'hierarchy') return HIERARCHY_INFO;
+    if (id === 'picturetree') return PICTURE_INFO;
+    if (id === 'family') return FAMILY_INFO;
     for (var i = 0; i < TASK_INFO.length; i++) if (TASK_INFO[i].id === id) return TASK_INFO[i];
     return null;
   }
@@ -194,6 +206,9 @@
     }
     if (p === 'browse.html' || p === 'photo.html') return 'browse';
     if (p === 'graph.html') return 'graph';
+    if (p === 'hierarchy.html') return 'hierarchy';
+    if (p === 'picturetree.html') return 'picturetree';
+    if (p === 'family.html') return 'family';
     if (p === 'annotate.html') return 'annotate';
     if (p === 'help.html') return 'help';
     if (p === 'team.html') return 'team';
@@ -208,6 +223,9 @@
     if (hasAnnotate) items.push({ key: 'annotate', label: 'Face labelling', href: 'annotate.html', group: 'tasks' });
     items.push({ key: 'browse', label: 'Browse', href: 'browse.html', group: 'explore' });
     items.push({ key: 'graph', label: 'Graph', href: 'graph.html', group: 'explore' });
+    items.push({ key: 'hierarchy', label: 'Hierarchy', href: 'hierarchy.html', group: 'trees' });
+    items.push({ key: 'picturetree', label: 'Picture tree', href: 'picturetree.html', group: 'trees' });
+    items.push({ key: 'family', label: 'Family tree', href: 'family.html', group: 'trees' });
     items.push({ key: 'help', label: 'Help', href: 'help.html', group: 'main' });
     if (role === 'admin') {
       items.push({ key: 'team', label: 'Team', href: 'team.html', group: 'admin' });
@@ -298,7 +316,7 @@
   function whyShow(list, task) { return (Array.isArray(list) ? list : []).filter(function (t) { return WHY_TASKS.indexOf(t) >= 0 && t !== task; }); }
 
   var exp = {
-    TASK_INFO: TASK_INFO, ANNOTATE_INFO: ANNOTATE_INFO, BROWSE_INFO: BROWSE_INFO, GRAPH_INFO: GRAPH_INFO, TASK_IDS: TASK_IDS, DEFAULT_SEC: DEFAULT_SEC, info: info,
+    TASK_INFO: TASK_INFO, ANNOTATE_INFO: ANNOTATE_INFO, BROWSE_INFO: BROWSE_INFO, GRAPH_INFO: GRAPH_INFO, HIERARCHY_INFO: HIERARCHY_INFO, PICTURE_INFO: PICTURE_INFO, FAMILY_INFO: FAMILY_INFO, TASK_IDS: TASK_IDS, DEFAULT_SEC: DEFAULT_SEC, info: info,
     paceFor: paceFor, leftText: leftText, fitInside: fitInside, bestGrid: bestGrid, whyHidden: whyHidden, whyHide: whyHide, whyShow: whyShow,
     ago: ago, percent: percent, taskProgress: taskProgress, minutesLeft: minutesLeft, timeText: timeText, milestone: milestone,
     reviewHref: reviewHref, annotateHref: annotateHref, annotateSummary: annotateSummary, cards: cards, ctaText: ctaText,

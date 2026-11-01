@@ -68,6 +68,10 @@ test('photo and graph links; back targets are only this site’s Browse or Graph
   assert.equal(E.photoHref('a b', 'browse.html?q=x'), 'photo.html?id=a%20b&back=browse.html%3Fq%3Dx');
   assert.equal(E.safeBack('browse.html?q=ada&view=people'), 'browse.html?q=ada&view=people');
   assert.equal(E.safeBack('graph.html?center=p%3Aada'), 'graph.html?center=p%3Aada');
+  assert.equal(E.safeBack('hierarchy.html'), 'hierarchy.html');
+  assert.equal(E.safeBack('picturetree.html?root=img1&depth=1'), 'picturetree.html?root=img1&depth=1');
+  assert.equal(E.safeBack('family.html?root=Ada%20Lovelace'), 'family.html?root=Ada%20Lovelace');
+  assert.equal(E.safeBack('family.html?root=<x>'), 'browse.html');
   for (const bad of ['http://evil.example/', '//evil', 'javascript:alert(1)', 'review.html', '', null, 'browse.html#x', 'browse.html?<script>']) assert.equal(E.safeBack(bad), 'browse.html', String(bad));
   assert.equal(E.graphHref(''), 'graph.html');
   assert.equal(E.graphHref('img1'), 'graph.html?center=img1');

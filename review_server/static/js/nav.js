@@ -54,6 +54,9 @@
     items.filter(function (i) { return i.group === 'tasks'; }).forEach(function (i) { tasks.panel.append(link(i, true)); });
     links.append(tasks.wrap);
     items.filter(function (i) { return i.group === 'explore'; }).forEach(function (i) { links.append(link(i)); });
+    var trees = menu('Trees', 'nav-trees');
+    items.filter(function (i) { return i.group === 'trees'; }).forEach(function (i) { trees.panel.append(link(i, true)); });
+    links.append(trees.wrap);
     items.filter(function (i) { return i.key === 'help'; }).forEach(function (i) { links.append(link(i)); });
     items.filter(function (i) { return i.group === 'admin'; }).forEach(function (i) { links.append(link(i)); });
     links.append(el('span', { class: 'navspacer' }));
@@ -86,7 +89,7 @@
   function applyNarrow() {
     state.menus.forEach(function (m) {
       if (m.btn.id === 'nav-user' && narrow()) { m.panel.classList.remove('hidden'); m.btn.classList.add('hidden'); }
-      else if (m.btn.id === 'nav-tasks' && narrow()) { m.panel.classList.remove('hidden'); m.btn.classList.add('hidden'); }
+      else if ((m.btn.id === 'nav-tasks' || m.btn.id === 'nav-trees') && narrow()) { m.panel.classList.remove('hidden'); m.btn.classList.add('hidden'); }
       else { m.btn.classList.remove('hidden'); if (!m.btn.getAttribute('aria-expanded') || m.btn.getAttribute('aria-expanded') === 'false') m.panel.classList.add('hidden'); }
     });
   }
@@ -99,6 +102,8 @@
     });
     var t = $('#nav-tasks');
     if (t) t.classList.toggle('here', /^task:/.test(key) || key === 'annotate');
+    var tr = $('#nav-trees');
+    if (tr) tr.classList.toggle('here', key === 'hierarchy' || key === 'picturetree' || key === 'family');
     var u = $('#nav-user');
     if (u) u.classList.toggle('here', key === 'account');
   }

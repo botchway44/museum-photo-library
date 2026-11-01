@@ -187,6 +187,9 @@ test('navKey highlights the current page', () => {
   assert.equal(A.navKey('/browse.html', ''), 'browse');
   assert.equal(A.navKey('/photo.html', '?id=x'), 'browse', 'the photo page belongs to Browse');
   assert.equal(A.navKey('/graph.html', ''), 'graph');
+  assert.equal(A.navKey('/hierarchy.html', ''), 'hierarchy');
+  assert.equal(A.navKey('/picturetree.html', '?root=img1'), 'picturetree');
+  assert.equal(A.navKey('/family.html', '?root=Ada'), 'family');
   assert.equal(A.navKey('/review.html', '?task=bogus'), 'task:pair');
   assert.equal(A.navKey('/annotate.html', ''), 'annotate');
   assert.equal(A.navKey('/help.html', ''), 'help');
@@ -198,12 +201,14 @@ test('navKey highlights the current page', () => {
 
 test('navItems: Team and Admin only for admins, Face labelling only when the package has it', () => {
   const keys = (r, a) => A.navItems(r, a).map(i => i.key);
-  assert.deepEqual(keys('reviewer', false), ['home', 'task:pair', 'task:label', 'task:dup', 'task:alias', 'browse', 'graph', 'help']);
+  assert.deepEqual(keys('reviewer', false), ['home', 'task:pair', 'task:label', 'task:dup', 'task:alias', 'browse', 'graph', 'hierarchy', 'picturetree', 'family', 'help']);
   assert.ok(keys('reviewer', true).includes('annotate'));
   assert.ok(!keys('reviewer', true).includes('team') && !keys('reviewer', true).includes('admin'));
   assert.deepEqual(keys('admin', true).slice(-2), ['team', 'admin']);
   A.navItems('admin', true).forEach(i => assert.ok(/^[a-z]+\.html(\?task=[a-z]+)?$/.test(i.href), i.href));
   assert.deepEqual(A.navItems('reviewer', false).filter(i => i.group === 'explore').map(i => i.href), ['browse.html', 'graph.html']);
+  assert.deepEqual(A.navItems('reviewer', false).filter(i => i.group === 'trees').map(i => i.href), ['hierarchy.html', 'picturetree.html', 'family.html']);
+  ['hierarchy', 'picturetree', 'family'].forEach(id => assert.ok(A.info(id) && A.info(id).title && A.info(id).purpose && A.info(id).why, id));
 });
 
 test('session summary counts answers, not-sure answers and undo', () => {

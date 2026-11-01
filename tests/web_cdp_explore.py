@@ -73,7 +73,7 @@ def close_with_esc(c, check, label, opener_sel):
     check("%s: Esc closes the popup and focus returns to what opened it" % label, ok, c.ev("document.activeElement ? document.activeElement.outerHTML.slice(0,120) : 'none'"))
 
 
-CODES = {"Enter": (13, "\r"), "ArrowDown": (40, ""), "ArrowUp": (38, ""), "ArrowRight": (39, ""), "ArrowLeft": (37, ""), "Escape": (27, ""), "Tab": (9, "")}
+CODES = {"Enter": (13, "\r"), "ArrowDown": (40, ""), "ArrowUp": (38, ""), "ArrowRight": (39, ""), "ArrowLeft": (37, ""), "Escape": (27, ""), "Tab": (9, ""), "Home": (36, ""), "End": (35, "")}
 
 
 def press(c, key):

@@ -256,7 +256,7 @@ def run(c, base, cfg, check):
             check("fits %dx%d %s: face labelling" % (w, h, scheme), not bad, "; ".join(bad) + " asideScrolls=%s viewer=%s" % (m["asideScrolls"], v))
             if shots and (w, h, scheme) == (1366, 768, "light"):
                 screenshot(c, "%s/task_face_labelling_1366x768.png" % shots)
-    # home: the cards (Browse and Graph share one slot) on one screen at the common laptop sizes
+    # home: the cards (Browse, Graph and the three tree pages share one slot) on one screen at the common laptop sizes
     set_scheme(c, "light")
     home_ok = {}
     for (w, h) in sizes:
@@ -269,7 +269,7 @@ def run(c, base, cfg, check):
                  "last:Math.max.apply(null,Array.from(document.querySelectorAll('#tcards article')).map(function(a){return a.getBoundingClientRect().bottom}))}})()")
         home_ok["%dx%d" % (w, h)] = (m["sh"], m["ih"], m["cards"])
         if (w, h) in ((1366, 768), (1440, 900)):   # Home may scroll on shorter windows; on the common laptop sizes it fits
-            check("home fits %dx%d (all cards on one screen)" % (w, h), m["sh"] <= m["ih"] + 1 and m["sw"] <= m["iw"] + 1 and m["cards"] == 7, str(m))
+            check("home fits %dx%d (all cards on one screen)" % (w, h), m["sh"] <= m["ih"] + 1 and m["sw"] <= m["iw"] + 1 and m["cards"] == 10, str(m))        # 5 cards + the 5 rows of the Explore card
         else:
             check("home %dx%d: no sideways scrolling (height %d of %d is allowed to scroll)" % (w, h, m["sh"], m["ih"]), m["sw"] <= m["iw"] + 1, str(m))
         if shots and (w, h) == (1366, 768):
