@@ -164,8 +164,9 @@ kbd { padding: 0.1rem 0.5rem; border: 1px solid var(--color-border-emphasized); 
 @keyframes thumb-shimmer { to { background-position: -200% 0; } }
 
 /* the review screen: question, stage (pictures), answers, one control bar */
-.rv { position: relative; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; gap: 0.5rem; min-height: 0; }
-.rv > .rv-stage:first-child { grid-row: 3; }
+.rv { position: relative; display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; }
+.rv > .rv-stage { flex: 1 1 auto; }
+.rv > :not(.rv-stage) { flex: 0 0 auto; }
 .rv-alert { margin: 0; padding: 0.4rem 0.75rem; border-radius: var(--radius-container); background: var(--color-background-surface); border: 1px solid var(--color-border-emphasized); font-weight: 600; }
 .rv-why { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0 0 0 1rem; border-radius: 9999px; background: var(--color-background-surface); border: 1px solid var(--color-border); font-size: var(--font-size-sm); }
 .rv-q { margin: 0; font-size: var(--font-size-lg); font-weight: 700; line-height: 1.3; }
@@ -362,3 +363,67 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--color-text-sec
 .ex-row3 .ex-select { margin-top: 1.55rem; }
 .itile.contain .itile-pic .thumb-img { object-fit: contain; }
 .itile.contain { background: var(--color-background-muted); }
+
+/* picture tiles v2: picture on top (face-centred crop), solid text strip below */
+.itile { display: flex !important; flex-direction: column; color: var(--color-text-primary) !important; background: var(--color-background-surface) !important; }
+.itile-pic { position: relative !important; inset: auto !important; flex: 1 1 auto; min-height: 0; height: auto !important; aspect-ratio: auto !important; }
+.itile-pic .thumb-img { object-fit: cover; }
+.itile-scrim { position: static !important; flex: 0 0 auto; background: var(--color-background-surface) !important; padding: 0.45rem 0.8rem 0.55rem !important; border-top: 1px solid var(--color-border); gap: 0.05rem; }
+.itile-title { font-size: var(--font-size-base) !important; -webkit-line-clamp: 2; }
+.itile-desc { color: var(--color-text-secondary) !important; font-size: var(--font-size-sm); -webkit-line-clamp: 1 !important; }
+.itile-badge { z-index: 1; }
+.ex-gorow { display: flex; gap: 0.75rem; align-items: end; } .ex-gorow > :first-child { flex: 1 1 auto; }
+.ex-letters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.4rem; }
+.ex-letters button { min-width: 0 !important; padding-inline: 0; }
+
+/* review v2: equal-width answers in one row, real pill buttons in the control row, zoom buttons in the corner, question beside the picture */
+.rv-answers { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+.rv-answers[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rv-answers .rv-ans { max-width: none !important; width: 100%; min-width: 0 !important; padding-inline: 0.5rem; white-space: normal; line-height: 1.15; }
+@media (max-width: 1000px) { .rv-answers .rv-ans { font-size: var(--font-size-base) !important; } }
+@media (max-aspect-ratio: 1/1) { .rv-answers[data-n="5"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } .rv-answers[data-n="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rv-bar-l { gap: 0.6rem !important; }
+.rv-bar-l button { min-width: 7rem; }
+.zctl { top: 0.4rem !important; bottom: auto !important; right: 0.4rem !important; flex-direction: column; }
+.rv-label { grid-template-columns: minmax(0, 1.5fr) minmax(18rem, 1fr); }
+.rv-side .rv-q { margin: 0 0 0.25rem; }
+.rv-side { justify-content: flex-start; padding-top: 0; overflow: visible; }
+
+/* Home task tiles: a clean progress ring instead of a grey slab (no photograph: it cannot bias an answer) */
+.tile-art-ring { background: transparent !important; flex: 0 0 auto !important; padding: 0.9rem 0 0.4rem; min-height: 0 !important; }
+.tile-ringbox { position: relative; width: clamp(4.5rem, 16vmin, 7.5rem); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; }
+.tile-ring { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tile-ring-track { fill: none; stroke: var(--color-border-emphasized); stroke-width: 9; }
+.tile-ring-bar { fill: none; stroke: var(--color-accent); stroke-width: 9; stroke-linecap: round; }
+.tile-ringbox .tile-pct { font-size: clamp(1.1rem, 3.4vmin, 1.9rem) !important; }
+/* equal tile strips so every picture in a row has the same height; compact strips where tiles are small */
+.itile-scrim { height: 4.3rem; justify-content: center; overflow: hidden; }
+.ex-sugs .itile-scrim, .ex-sim .itile-scrim, .ex-mini .itile-scrim { height: auto; padding: 0.3rem 0.6rem 0.35rem !important; }
+.ex-sugs .itile-title, .ex-sim .itile-title, .ex-mini .itile-title { -webkit-line-clamp: 1; font-size: var(--font-size-sm) !important; }
+.ex-sugs .itile-desc, .ex-sim .itile-desc, .ex-mini .itile-desc { font-size: var(--font-size-xs, 0.78rem); }
+.rv-label { grid-template-columns: minmax(0, 1.1fr) minmax(18rem, 1fr) !important; }
+@media (max-aspect-ratio: 1/1) {
+  .pt-grid, .pt-grid[data-n="1"], .pt-grid[data-n="2"], .pt-grid[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  .pt-grid .itile-scrim { height: auto; padding: 0.3rem 0.6rem 0.35rem !important; }
+  .pt-grid .itile-title { -webkit-line-clamp: 1; font-size: var(--font-size-sm) !important; }
+}
+.pt-root { align-items: flex-start; }
+.pt-root .itile { height: auto; flex: 0 0 auto; }
+.pt-root .itile-pic { aspect-ratio: 4 / 3 !important; flex: none; }
+@media (max-aspect-ratio: 1/1) { .pt-root .itile { width: auto; height: 100%; aspect-ratio: auto; } .pt-root .itile-pic { aspect-ratio: auto !important; flex: 1 1 auto; } }
+/* Home in portrait: smaller ring, two-line reason, a hero that wraps instead of cutting the button */
+@media (max-aspect-ratio: 1/1) {
+  .tile-ringbox { width: clamp(3.6rem, 10vmin, 5.2rem); }
+  .tile-art-ring { padding: 0.6rem 0 0.2rem; }
+  .tile .tile-why { -webkit-line-clamp: 2; }
+  .tile-lines, .tile-sub { display: none; }
+}
+.kiosk-hero { flex-wrap: wrap; border-radius: 1.75rem; }
+.kiosk-hero > :last-child { flex: 0 0 auto; }
+.kiosk-hero .kiosk-hero-text { flex: 1 1 14rem; }
+@media (max-aspect-ratio: 1/1) {
+  .ex-photo { grid-template-rows: minmax(0, 0.85fr) minmax(0, 1fr) !important; }
+  .ex-photo-side .ex-meta { display: none; }
+  .ex-sugs { grid-auto-rows: minmax(0, 1fr); }
+  .tile-ringbox { width: clamp(4.5rem, 13vmin, 6rem) !important; }
+}

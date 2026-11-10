@@ -115,6 +115,7 @@ export const S = {
     nFaces: (n: number) => n + (n === 1 ? ' face' : ' faces'),
     nNames: (n: number) => n + (n === 1 ? ' name' : ' names'),
     pageOf: (p: number, n: number) => 'Page ' + p + ' of ' + n,
+    goTo: 'Go to…', go: 'Go', pageNumber: (n: number) => 'Page number (1 to ' + n + ')', jumpLetter: 'Jump to the letter',
     count: (t: number, noun: string) => t + ' ' + noun,
     emptyBrowse: 'Nothing matches. Try fewer words, or clear the filter.',
     loadFail: (m: string) => 'Could not load: ' + m,

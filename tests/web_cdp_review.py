@@ -21,9 +21,9 @@ STAGE = r"""(function(){
   for(var i=0;i<all.length;i++)for(var j=i+1;j<all.length;j++){var a=all[i],b=all[j];if(Math.min(a.r,b.r)-Math.max(a.l,b.l)>1&&Math.min(a.b,b.b)-Math.max(a.t,b.t)>1)overlaps++}
   var inside=all.every(function(a){return a.l>=-1&&a.r<=iw+1&&a.t>=-1&&a.b<=ih+1});
   var fits=Array.from(document.querySelectorAll('.fit-in')).every(function(f){var p=f.parentElement.getBoundingClientRect(),r=f.getBoundingClientRect();return r.width<=p.width+1&&r.height<=p.height+1});
-  var rvR=R(document.querySelector('.rv'));
+  var aw=ans.map(function(a){return a.w}); var rvR=R(document.querySelector('.rv'));
   return {imgs:imgs, overlaps:overlaps, inside:inside, fits:fits, stageH:stage.h, answersAboveBar:Math.max.apply(null,all.map(function(a){return a.b}))<=bar.t+1,
-          rvInMain:rvR.b<=bar.t+1, nAns:ans.length, minImg:Math.min.apply(null,imgs.map(function(i){return Math.min(i.w,i.h)}))};
+          rvInMain:rvR.b<=bar.t+1, nAns:ans.length, equalAns:(Math.max.apply(null,aw)-Math.min.apply(null,aw))<=2, ansRight:Math.max.apply(null,ans.map(function(a){return a.r})), ctlPill:Array.from(document.querySelectorAll('.rv-bar-l button')).every(function(b){var r=b.getBoundingClientRect(),cs=getComputedStyle(b);return r.height>=47.5&&r.width>=47.5&&(parseFloat(cs.borderTopWidth)>0||cs.backgroundColor!=='rgba(0, 0, 0, 0)')}), minImg:Math.min.apply(null,imgs.map(function(i){return Math.min(i.w,i.h)}))};
 })()"""
 
 FACE_BTN = "Array.from(document.querySelectorAll('.rv-faces button')).map(function(b){var r=b.getBoundingClientRect();return Math.min(r.width,r.height)})"
@@ -104,6 +104,8 @@ def run(c, base, cfg, check):
             m = c.ev(STAGE)
             check("%s: pictures inside the window, large enough (>= 70 px), fitted to their box" % name, m["fits"] and all(i["ok"] for i in m["imgs"]) and m["minImg"] >= 70, str(m)[:300])
             check("%s: answer buttons and control bar inside the window, no overlap, above the bottom bar" % name, m["overlaps"] == 0 and m["inside"] and m["answersAboveBar"] and m["rvInMain"], str(m)[:300])
+            check("%s: the answer buttons have equal width and all fit inside the window" % name, m["equalAns"] and m["ansRight"] <= w + 1, str((m["equalAns"], m["ansRight"], w)))
+            check("%s: Back, Next and More are real pill buttons (48 px, filled or outlined)" % name, m["ctlPill"])
             small = touchables(c)
             check("%s: every control is at least 48 px" % name, not small, str(small[:6]))
             if task == "label":

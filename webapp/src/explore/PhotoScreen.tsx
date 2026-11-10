@@ -14,7 +14,7 @@ import type {ImageMeta} from '../api/types';
 import {altFor, FlagPopup, Preview, SimilarPopup, type Mine, type Spec} from './Popups';
 
 const E = S.explore;
-interface Sug { image: {id: string; name?: string; file?: string; album?: string}; person?: string; score: number }
+interface Sug { image: {id: string; name?: string; file?: string; album?: string; focus?: {x: number; y: number} | null}; person?: string; score: number }
 interface Photo {
   id: string; name?: string; file: string; album?: string; w?: number; h?: number; has_similar: boolean; n_similar: number; mine: Mine | null;
   faces: {id: string; x: number; y: number; w: number; h: number; suggestions: Sug[]}[];
@@ -88,7 +88,7 @@ export function PhotoScreen() {
         <aside className="ex-photo-side" aria-label="About this photograph">
           <h2 id="ptitle">{ph.name || ph.file}</h2>
           <p className="ex-note" id="pnote">{ph.name ? E.nameNote + ': ' + ph.name : E.noNameNote}</p>
-          <p className="ex-note">{[ph.file, ph.album ? E.albumFolder + ': ' + ph.album : 'No album folder'].join(' · ')}</p>
+          <p className="ex-note ex-meta">{[ph.file, ph.album ? E.albumFolder + ': ' + ph.album : 'No album folder'].join(' · ')}</p>
           {!n && <p id="pnone">{E.noFacesFound}</p>}
           {n > 0 && (
             <>
@@ -101,7 +101,7 @@ export function PhotoScreen() {
               {sugs.length > 0
                 ? <div className="ex-sugs" id="sugcards">
                     {sugs.slice(0, 6).map(s => (
-                      <ImageTile key={s.image.id + s.score} id={s.image.id} alt={altFor(s.image)} title={s.person || s.image.name || E.noName} desc={X.scoreText(s.score)}
+                      <ImageTile key={s.image.id + s.score} id={s.image.id} alt={altFor(s.image)} title={s.person || s.image.name || E.noName} desc={X.scoreText(s.score)} focus={s.image.focus}
                         label={(s.person || s.image.name || E.noName) + ', ' + X.scoreText(s.score) + '. Look at the matching photograph.'}
                         onClick={() => setSpec({kind: 'photo', ...s.image, score: s.score})} />
                     ))}

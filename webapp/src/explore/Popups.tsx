@@ -13,7 +13,7 @@ import {S} from '../strings';
 
 const E = S.explore;
 
-export interface Summary { id: string; name?: string; name_note?: string; file?: string; album?: string; thumb?: string }
+export interface Summary { id: string; name?: string; name_note?: string; file?: string; album?: string; thumb?: string; focus?: {x: number; y: number} | null }
 export interface PhotoSpec extends Summary { kind: 'photo'; score?: number | null; answer?: string; mine?: string }
 export interface GroupSpec { kind: 'group'; id: string; groupKind: 'person' | 'album'; label: string; count: number; albums?: string[]; thumb?: string }
 export type Spec = PhotoSpec | GroupSpec;
@@ -87,7 +87,7 @@ function GroupBody({spec, opts, go, onClose}: {spec: GroupSpec; opts: PopOpts; g
       {err && <p className="kiosk-error">{E.loadFail(err)}</p>}
       <div className="ex-mini" id="pv-grid">
         {(items ?? []).map(it => (
-          <ImageTile key={it.id} id={it.id} alt={altFor(it)} title={it.name || it.file || E.noName} desc={it.album || undefined} className="mini"
+          <ImageTile key={it.id} id={it.id} alt={altFor(it)} title={it.name || it.file || E.noName} desc={it.album || undefined} className="mini" focus={it.focus}
             onClick={() => go(X.photoHref(it.id, opts.back))} />
         ))}
       </div>
@@ -171,7 +171,7 @@ export function SimilarPopup({start, opts, onClose}: {start: PhotoSpec | null; o
           <div className="ex-sim" id="sim-grid">
             {(data?.items ?? []).slice(0, 6).map(it => (
               <div className="ex-simcell" key={it.image.id}>
-                <ImageTile id={it.image.id} alt={altFor(it.image)} title={it.image.name || it.image.file || E.noName} desc={X.scoreText(it.score)}
+                <ImageTile id={it.image.id} alt={altFor(it.image)} title={it.image.name || it.image.file || E.noName} desc={X.scoreText(it.score)} focus={it.image.focus}
                   label={(it.image.name || E.noName) + ', ' + X.scoreText(it.score)}
                   onClick={() => setChain(c => X.chainPush(c, {id: it.image.id, label: X.titleOf(it.image), spec: {kind: 'photo', ...it.image, score: it.score, answer: it.answer, mine: it.mine}}))} />
               </div>

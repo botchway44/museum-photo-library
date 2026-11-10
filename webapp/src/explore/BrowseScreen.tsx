@@ -11,9 +11,10 @@ import {S} from '../strings';
 import {altFor, Preview, type Spec, type Summary} from './Popups';
 
 const E = S.explore;
-interface Photo extends Summary { cat?: string; n_faces: number; has_suggestions?: boolean }
-interface Person { key: string; name: string; count: number; thumb: string; albums?: string[] }
-interface Folder { name: string; count: number; thumb: string; n_people: number; people: {name: string; key: string; count: number}[]; people_truncated?: boolean }
+interface Foc { x: number; y: number }
+interface Photo extends Summary { cat?: string; n_faces: number; has_suggestions?: boolean; focus?: Foc | null }
+interface Person { key: string; name: string; count: number; thumb: string; albums?: string[]; focus?: Foc | null }
+interface Folder { name: string; count: number; thumb: string; focus?: Foc | null; n_people: number; people: {name: string; key: string; count: number}[]; people_truncated?: boolean }
 interface Filters { albums: {name: string; count: number}[]; cats: {name: string; count: number}[] }
 
 /** Browse: photographs, names and albums as big picture tiles that page instead of scrolling. Names come from file names and are provisional. */
@@ -78,23 +79,36 @@ export function BrowseScreen() {
     }, e => { if (my === token.current) setErr(e instanceof Error ? e.message : 'unknown error'); });
   }, [api, state, page, per, folders]);
 
+  /** First name that starts with the letter (or the next one after it): the list is A to Z, so a binary search over offsets finds it in a few requests. */
+  async function jumpLetter(letter: string) {
+    const total = data?.total ?? 0, want = letter.toLowerCase();
+    let lo = 0, hi = total;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const j = await api.get<{items: Person[]}>('/api/browse/people', {q: state.q, offset: mid, limit: 1});
+      const key = (j.items[0]?.key ?? '').toLowerCase();
+      if (key < want) lo = mid + 1; else hi = mid;
+    }
+    setPage(Math.floor(Math.min(lo, Math.max(0, total - 1)) / per));
+  }
+
   const any = !!(state.q || state.album || state.cat || state.person || state.has);
   const noun = state.view === 'people' ? (data?.total === 1 ? 'name' : 'names') : state.view === 'folders' ? (data?.total === 1 ? 'album' : 'albums') : (data?.total === 1 ? 'photograph' : 'photographs');
 
   function tile(it: Photo | Person | Folder) {
     if (state.view === 'people') {
       const p = it as Person;
-      return <ImageTile key={p.key} id={p.thumb.replace('/media/thumb/', '')} alt={'Photograph filed under the name ' + p.name} title={p.name} desc={E.nPhotos(p.count)} className="person"
+      return <ImageTile key={p.key} id={p.thumb.replace('/media/thumb/', '')} alt={'Photograph filed under the name ' + p.name} title={p.name} desc={E.nPhotos(p.count)} className="person" focus={p.focus}
         label={p.name + ' (' + E.nameNote + '), ' + E.nPhotos(p.count)} onClick={() => { setPage(0); patch({view: 'photos', person: p.key, q: ''}); }} />;
     }
     if (state.view === 'folders') {
       const f = it as Folder;
-      return <ImageTile key={f.name} id={f.thumb.replace('/media/thumb/', '')} alt={'Photograph in the album ' + f.name} title={f.name} desc={E.nPhotos(f.count) + ' · ' + E.nNames(f.n_people)} className="folder"
+      return <ImageTile key={f.name} id={f.thumb.replace('/media/thumb/', '')} alt={'Photograph in the album ' + f.name} title={f.name} desc={E.nPhotos(f.count) + ' · ' + E.nNames(f.n_people)} className="folder" focus={f.focus}
         onClick={() => setFolder(f)} />;
     }
     const ph = it as Photo;
-    const desc = [ph.album, E.nFaces(ph.n_faces)].filter(Boolean).join(' · ') + (ph.has_suggestions ? ' · ' + E.suggestions : '');
-    return <ImageTile key={ph.id} id={ph.id} alt={altFor(ph)} title={ph.name || ph.file || E.noName} desc={desc}
+    const desc = [ph.album, E.nFaces(ph.n_faces)].filter(Boolean).join(' · ');
+    return <ImageTile key={ph.id} id={ph.id} alt={altFor(ph)} title={ph.name || ph.file || E.noName} desc={desc} focus={ph.focus}
       label={(ph.name ? ph.name + ' (' + E.nameNote + ')' : ph.file) + (ph.album ? ', ' + E.albumFolder + ' ' + ph.album : '') + ', ' + E.nFaces(ph.n_faces)}
       onClick={() => setSpec({kind: 'photo', ...ph})} />;
   }
@@ -114,7 +128,15 @@ export function BrowseScreen() {
         {any && <Button label={E.clear} id="btn-clear" variant="ghost" size="lg" onClick={() => { setQ(''); setPage(0); patch({q: '', album: '', cat: '', person: '', has: false}); }} />}
       </div>
       {err ? <p className="kiosk-error" role="alert">{E.loadFail(err)}</p> : (
-        <PagedGrid total={data?.total ?? 0} page={page} setPage={setPage} per={per} onShape={onShape} label="Photographs" empty={data ? E.emptyBrowse : S.common.loading}>
+        <PagedGrid total={data?.total ?? 0} page={page} setPage={setPage} per={per} onShape={onShape} label="Photographs" empty={data ? E.emptyBrowse : S.common.loading}
+          renderJump={state.view === 'people' ? close => (
+            <>
+              <h3 className="kiosk-label">{E.jumpLetter}</h3>
+              <div className="ex-letters" id="goto-letters" role="group" aria-label={E.jumpLetter}>
+                {'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(l => <Button key={l} label={l} variant="secondary" size="lg" onClick={() => void jumpLetter(l).then(() => close())} />)}
+              </div>
+            </>
+          ) : undefined}>
           {(data && data.view === state.view ? data.items : []).map(tile)}
         </PagedGrid>
       )}

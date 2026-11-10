@@ -17,6 +17,7 @@ PICS = r"""(function(){
     if(r.left<-1||r.top<-1||r.right>iw+1||r.bottom>ih+1) bad.push('tile outside window');
     var im=t.querySelector('img'); if(!im) return;
     var ir=im.getBoundingClientRect();
+    var sc=t.querySelector('.itile-scrim'); if(sc){var sr=sc.getBoundingClientRect(); if(sr.top<ir.bottom-1&&Math.min(sr.right,ir.right)-Math.max(sr.left,ir.left)>2) bad.push('title strip covers the picture'); if(ir.height<40) bad.push('picture under 40 px high')}
     if(ir.width>r.width+2||ir.height>r.height+2) bad.push('image overflows its tile');
     if(!im.getAttribute('width')||!im.getAttribute('height')) bad.push('image without width/height');
     if(im.getAttribute('loading')!=='lazy') bad.push('image not lazy');
@@ -158,6 +159,31 @@ def run(c, base, cfg, check):
     check("album popup: no undefined picture address", c.ev(UNDEF) == 0)
     check("an album tile opens a popup with the names in it", "Names in this album" in c.ev("document.querySelector('dialog[open] #folder-pop').innerText"))
     c.key("Escape")
+
+    # ---- quick jump: first / last, page number, letters (names)
+    open_(c, base, "/browse", "document.querySelector('.itile')")
+    pt = c.ev("document.querySelector('#pg-goto').textContent")
+    check("browse: the page control shows 'Page 1 of N' with first and last buttons", pt.startswith("Page 1 of") and c.ev("!!document.querySelector('#pg-first') && !!document.querySelector('#pg-last')"), pt)
+    c.ev("document.querySelector('#pg-last').click()"); time.sleep(1.0)
+    check("browse: Last page goes to the last page", c.ev("document.querySelector('#pg-goto').textContent").split(" of ")[0].split(" ")[1] == pt.split(" of ")[1], c.ev("document.querySelector('#pg-goto').textContent"))
+    c.ev("document.querySelector('#pg-goto').click()")
+    c.wait("document.querySelector('dialog[open] #goto-num')", 5, "go-to popup")
+    WA.set_react(c, "#goto-num", "2")
+    c.ev("document.querySelector('#goto-go').click()")
+    c.wait("!document.querySelector('dialog[open]')", 5)
+    time.sleep(0.8)
+    check("browse: typing a page number jumps there", c.ev("document.querySelector('#pg-goto').textContent").startswith("Page 2 of"), c.ev("document.querySelector('#pg-goto').textContent"))
+    s_ = c.ev(SCROLL)
+    check("browse with the page control: page does not scroll", s_["sh"] <= s_["ih"] + 1, str(s_))
+    c.ev("document.querySelector('#view-people').click()"); time.sleep(1.0)
+    c.ev("document.querySelector('#pg-goto').click()")
+    c.wait("document.querySelector('dialog[open] #goto-letters')", 5, "letters")
+    c.ev("Array.from(document.querySelectorAll('dialog[open] #goto-letters button')).filter(function(b){return b.textContent==='M'})[0].click()")
+    c.wait("!document.querySelector('dialog[open]')", 10)
+    time.sleep(1.0)
+    first_title = c.ev("document.querySelector('.itile .itile-title').textContent").strip().lower()
+    check("names: jumping to the letter M lands on names from M on (first tile: %s)" % first_title, first_title[:1] >= "m" or first_title[:1] in "0123456789" and False, first_title)
+    c.ev("document.querySelector('#view-photos').click()"); time.sleep(0.8)
 
     # ---- Photo page flows: face stepper, flag popup, saved on the server
     open_(c, base, "/photo/" + photo_id, "document.querySelector('#ptitle')")

@@ -72,6 +72,19 @@ export function ReviewScreen() {
   return <ReviewTask task={taskParam} wantItem={qs.get('item')} />;
 }
 
+/** True in landscape windows (the question can then sit beside the picture, which gets the full height). */
+function useWide(): boolean {
+  const q = () => (typeof window.matchMedia === 'function' ? window.matchMedia('(min-aspect-ratio: 1/1)').matches : true);
+  const [w, setW] = useState(q);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const m = window.matchMedia('(min-aspect-ratio: 1/1)'), f = () => setW(m.matches);
+    m.addEventListener?.('change', f);
+    return () => m.removeEventListener?.('change', f);
+  }, []);
+  return w;
+}
+
 function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
   const {api, user} = useAuth();
   const nav = useNavigate();
@@ -105,6 +118,7 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
   const [sess, setSess] = useState(() => R.loadSession(window.sessionStorage, Date.now()));
   const [hiddenWhy, setHiddenWhy] = useState<string[] | null>(null);
   const [online, setOnline] = useState(navigator.onLine !== false);
+  const wide = useWide();
   const bump = () => setTick(t => t + 1);
   const commit = useCallback((s: ReviewState) => { rsRef.current = s; setRs(s); }, []);
 
@@ -350,7 +364,7 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
       ? <div className="kiosk-center"><p className="kiosk-error" role="alert">{S.review.itemFail(itemError)}</p><Button label={S.common.tryAgain} id="btn-retry-item" variant="primary" size="lg" onClick={() => setItemError('')} /></div>
       : <p className="kiosk-loading" role="status">{S.common.loading}</p>;
   } else {
-    body = <TaskBody task={task} item={item} meta={meta} showPhotos={showPhotos} selFace={selFace} setSelFace={setSelFace} names={names} corrected={corrected} setCorrected={setCorrected} />;
+    body = <TaskBody task={task} item={item} question={task === 'label' && wide ? S.review.label.q : ''} meta={meta} showPhotos={showPhotos} selFace={selFace} setSelFace={setSelFace} names={names} corrected={corrected} setCorrected={setCorrected} />;
   }
   const answering = !doneShown[task] && !!item;
   const q = task === 'pair' ? (showPhotos ? S.review.pair.qPhotos : S.review.pair.q) : S.review[task].q;
@@ -366,7 +380,7 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
             onClick={() => { const n = R.whyHide(hiddenWhy, task); setHiddenWhy(n); api.setPrefs({why_hidden: n}).catch(() => { /* the note comes back next time */ }); }} />
         </div>
       )}
-      {answering && <p className="rv-q" id="qline">{q}</p>}
+      {answering && !(task === 'label' && wide) && <p className="rv-q" id="qline">{q}</p>}
       <div className="rv-stage">{body}</div>
       {answering && (
         <>
@@ -384,9 +398,9 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
           )}
           <div className="rv-bar">
             <div className="rv-bar-l">
-              <Button label={S.common.back} id="btn-prev" variant="ghost" size="lg" onClick={() => go(-1)} />
-              <Button label={S.common.next} id="btn-next" variant="ghost" size="lg" onClick={() => go(1)} />
-              <Button label={S.common.more} id="btn-more" variant="ghost" size="lg" aria-haspopup="dialog" onClick={() => setPopup('more')} />
+              <Button label={S.common.back} id="btn-prev" variant="secondary" size="lg" onClick={() => go(-1)} />
+              <Button label={S.common.next} id="btn-next" variant="secondary" size="lg" onClick={() => go(1)} />
+              <Button label={S.common.more} id="btn-more" variant="secondary" size="lg" aria-haspopup="dialog" onClick={() => setPopup('more')} />
             </div>
             <div className="rv-bar-m">
               <span id="pos">{S.review.item(idx + 1, ids.length)} · {rec ? S.review.yourAnswer(rec.decision) : S.review.notAnswered}</span>
@@ -427,8 +441,8 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
   );
 }
 
-function TaskBody({task, item, meta, showPhotos, selFace, setSelFace, names, corrected, setCorrected}: {
-  task: TaskId; item: Item; meta: (id: string) => ImageMeta | undefined; showPhotos: boolean; selFace: string; setSelFace(v: string): void;
+function TaskBody({task, item, question, meta, showPhotos, selFace, setSelFace, names, corrected, setCorrected}: {
+  task: TaskId; item: Item; question: string; meta: (id: string) => ImageMeta | undefined; showPhotos: boolean; selFace: string; setSelFace(v: string): void;
   names: KnownName[] | null; corrected: string; setCorrected(v: string): void;
 }) {
   if (task === 'pair') {
@@ -481,6 +495,7 @@ function TaskBody({task, item, meta, showPhotos, selFace, setSelFace, names, cor
     <div className="rv-label">
       <div className="rv-labelpic"><PhotoView id={item.id} meta={m} all sel={selFace} onBox={setSelFace} alt={S.review.photo(1)} label="photograph" /></div>
       <aside className="rv-side" aria-label="The name to check">
+        {question && <p className="rv-q" id="qline-side">{question}</p>}
         <p className="rv-bigname">{S.review.label.fileSays} <b>{item.name}</b>
           {!!item.unc && <Tag>{S.review.label.uncertain}</Tag>}
           {item.kind && item.kind !== 'single' && <Tag>{S.review.label.several}</Tag>}

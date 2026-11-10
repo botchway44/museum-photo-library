@@ -205,7 +205,7 @@ class TestBrowse(ExploreCase):
         self.assertEqual(j["has_similar"], True)
         self.assertEqual(j["name_note"], "file name says (provisional)")
         first = j["items"][0]
-        self.assertEqual(set(first), {"id", "name", "name_note", "file", "album", "thumb", "cat", "n_faces", "has_suggestions"})
+        self.assertEqual(set(first), {"id", "name", "name_note", "file", "album", "thumb", "focus", "cat", "n_faces", "has_suggestions"})
         self.assertEqual(first["thumb"], "/media/thumb/" + first["id"])
         ada = a.get("/api/browse?q=ada").json()
         self.assertEqual(sorted(i["id"] for i in ada["items"]), ["img00", "img01", "img10"])
@@ -256,6 +256,31 @@ class TestBrowse(ExploreCase):
         self.assertEqual(by["Album B"]["n_people"], 2)
 
 
+class TestFocusForPictureGrids(ExploreCase):
+    """Each listed photograph carries `focus` (centre of its largest face, percent) so a grid can crop around a person. It comes from the same
+    non-blind Index as the lists, so a blind photograph never gets one (it is never listed), and nothing else about a face is exposed."""
+
+    def test_focus_is_a_point_inside_the_picture_and_only_for_listed_photographs(self):
+        a = self.client_for("alice")
+        j = a.get("/api/browse?limit=200").json()
+        self.assertTrue(j["items"])
+        listed = {i["id"] for i in j["items"]}
+        for it in j["items"]:
+            self.assertIn("focus", it)
+            f = it["focus"]
+            if it["n_faces"]:
+                self.assertTrue(0 <= f["x"] <= 100 and 0 <= f["y"] <= 100 and set(f) == {"x", "y"}, it["id"])
+            else:
+                self.assertIsNone(f)
+        for url in ("/api/browse/people", "/api/browse/albums"):
+            for it in a.get(url).json()["items"]:
+                self.assertIn("focus", it, url)
+        self.assertFalse(listed & set(self.blind), "blind photographs are never listed, so they never get a focus")
+        text = json.dumps([a.get(p).json() for p in ("/api/browse?limit=200", "/api/browse/people", "/api/browse/albums", "/api/photo/img00", "/api/photo/img00/similar")])
+        for b in self.blind:
+            self.assertNotIn(b, text)
+
+
 class TestPhotoAndSimilar(ExploreCase):
     def test_photo_detail(self):
         a = self.client_for("alice")
@@ -263,7 +288,10 @@ class TestPhotoAndSimilar(ExploreCase):
         self.assertEqual((j["id"], j["name"], j["name_note"], j["album"], j["thumb"]), ("img00", "Ada Lovelace", "file name says (provisional)", "Album A", "/media/thumb/img00"))
         self.assertEqual(j["n_similar"], 4)
         self.assertEqual(j["faces"][0]["n_similar"], 4)
-        self.assertEqual(j["faces"][0]["suggestions"][0], {"image": {"id": "img02", "name": "Grace Hopper", "name_note": "file name says (provisional)", "file": "img02 Grace Hopper.jpg", "album": "Album B", "thumb": "/media/thumb/img02"}, "person": "Grace Hopper", "score": 0.42})
+        first = j["faces"][0]["suggestions"][0]
+        focus = first["image"].pop("focus")                    # where to crop a picture grid (centre of the largest face, percent); nothing else about the face
+        self.assertTrue(set(focus) == {"x", "y"} and 0 <= focus["x"] <= 100 and 0 <= focus["y"] <= 100)
+        self.assertEqual(first, {"image": {"id": "img02", "name": "Grace Hopper", "name_note": "file name says (provisional)", "file": "img02 Grace Hopper.jpg", "album": "Album B", "thumb": "/media/thumb/img02"}, "person": "Grace Hopper", "score": 0.42})
         self.assertIsNone(j["mine"])
         self.assertIn("not a probability", j["similarity_note"])
         self.assertNotIn("chain", j)

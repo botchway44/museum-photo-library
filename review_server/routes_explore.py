@@ -234,8 +234,22 @@ def _name_fields(im):
     return {"name": im["lead"], "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"]}
 
 
+def _focus(im):
+    """Centre of the largest detected face as percentages of the picture ({x, y}), or None. Read from the same non-blind Index as every list, so it never
+    describes a blind photograph; a picture grid uses it to crop around a person instead of a chair."""
+    best = None
+    for f in im.get("faces") or []:
+        try:
+            x, y, w, h = float(f["x"]), float(f["y"]), float(f["w"]), float(f["h"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if w > 0 and h > 0 and (best is None or w * h > best[0]):
+            best = (w * h, x + w / 2, y + h / 2)
+    return None if best is None else {"x": round(max(0.0, min(100.0, best[1])), 1), "y": round(max(0.0, min(100.0, best[2])), 1)}
+
+
 def _photo_summary(im):
-    return {"id": im["id"], **_name_fields(im), "album": im["album"], "thumb": _thumb(im["id"])}
+    return {"id": im["id"], **_name_fields(im), "album": im["album"], "thumb": _thumb(im["id"]), "focus": _focus(im)}
 
 
 def _image_or_404(idx, image_id):
@@ -294,7 +308,7 @@ def browse_people(request: Request, q: str = Query("", max_length=100), offset: 
     groups.sort(key=lambda g: (g["id"], g["id"]))
     out = []
     for g in groups[offset:offset + limit]:
-        out.append({"key": g["id"][2:], "name": g["label"], "name_note": NAME_NOTE, "count": len(g["photos"]), "thumb": _thumb(g["photos"][0]), "albums": sorted(g["albums"])[:3]})
+        out.append({"key": g["id"][2:], "name": g["label"], "name_note": NAME_NOTE, "count": len(g["photos"]), "thumb": _thumb(g["photos"][0]), "focus": _focus(idx.images[g["photos"][0]]), "albums": sorted(g["albums"])[:3]})
     return {"total": len(groups), "offset": offset, "limit": limit, "items": out, "name_note": NAME_NOTE}
 
 
@@ -331,7 +345,7 @@ def browse_albums(request: Request, conn=Depends(get_conn), auth: Auth = Depends
     for name in sorted(by):
         e = by[name]
         people = sorted(e["people"].items(), key=lambda kv: (_norm(kv[0]), kv[0]))
-        items.append({"name": name, "count": len(e["photos"]), "thumb": _thumb(e["photos"][0]), "n_people": len(people),
+        items.append({"name": name, "count": len(e["photos"]), "thumb": _thumb(e["photos"][0]), "focus": _focus(idx.images[e["photos"][0]]), "n_people": len(people),
                       "people": [{"name": n, "key": _norm(n), "count": c} for n, c in people[:60]], "people_truncated": len(people) > 60})
     return {"items": items, "name_note": NAME_NOTE,
             "note": "Photographs in one album folder were filed together. That is context only: it does not say the people are related or who they are."}

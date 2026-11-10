@@ -29,7 +29,15 @@ function TaskTile({c}: {c: Card}) {
   const p = c.progress, done = p.state === 'done';
   return (
     <AppLink className={'tile' + (done ? ' tile-done' : '')} href={appHref(c.href)} data-task={c.id} data-cta={c.id} aria-label={c.cta + ': ' + c.title}>
-      <span className="tile-art" aria-hidden="true"><span className="tile-pct">{p.total ? p.pct + '%' : '–'}</span></span>
+      <span className="tile-art tile-art-ring" aria-hidden="true">
+        <span className="tile-ringbox">
+          <svg className="tile-ring" viewBox="0 0 120 120" focusable="false">
+            <circle className="tile-ring-track" cx="60" cy="60" r="52" />
+            {p.total > 0 && p.pct > 0 && <circle className="tile-ring-bar" cx="60" cy="60" r="52" transform="rotate(-90 60 60)" strokeDasharray={String(Math.round(2 * Math.PI * 52 * (p.total ? p.pct : 0) / 100 * 10) / 10) + ' ' + String(Math.round(2 * Math.PI * 52 * 10) / 10)} />}
+          </svg>
+          <span className="tile-pct">{p.total ? p.pct + '%' : '–'}</span>
+        </span>
+      </span>
       <span className="tile-scrim">
         <span className="tile-head"><h3 className="tile-title">{c.title}</h3><IconChevronRight /></span>
         <span className="tile-sub">{c.sub}</span>

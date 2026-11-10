@@ -1,6 +1,9 @@
 import {useCallback, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {Button} from '@astryxdesign/core/Button';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {IconChevronLeft, IconChevronRight} from '../layout/icons';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {IconChevronLeft, IconChevronRight, IconFirst, IconLast} from '../layout/icons';
 import {S} from '../strings';
 
 /** How many tiles fit the box (columns by width, rows by height), at least one of each. Pure, so it is tested. */
@@ -13,8 +16,10 @@ export function gridShape(w: number, h: number, minW = 210, minH = 150, gap = 12
  * A grid of tiles that pages instead of scrolling. The box measures itself; `onShape` tells the screen how many tiles one page holds (so it asks the
  * server for exactly that many). Previous / Next buttons under the grid; swipe is not needed because every page is one tap away.
  */
-export function PagedGrid({total, page, setPage, per, onShape, children, label, minW = 210, minH = 150, empty}: {
+export function PagedGrid({total, page, setPage, per, onShape, children, label, minW = 210, minH = 200, empty, renderJump}: {
   total: number; page: number; setPage(p: number): void; per: number; onShape(per: number): void; children: ReactNode; label: string; minW?: number; minH?: number; empty?: ReactNode;
+  /** Extra ways to jump (for example a row of letters), shown in the "Go to" popup next to the page number. */
+  renderJump?: (close: () => void) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [shape, setShape] = useState({cols: 3, rows: 2});
@@ -32,6 +37,8 @@ export function PagedGrid({total, page, setPage, per, onShape, children, label, 
   }, [measure]);
   useLayoutEffect(() => { onShape(shape.cols * shape.rows); }, [shape, onShape]);
   const pages = Math.max(1, Math.ceil(total / Math.max(1, per)));
+  const [jump, setJump] = useState(false), [num, setNum] = useState('');
+  const go = () => { const n = Math.floor(Number(num)); if (n >= 1 && n <= pages) { setPage(n - 1); setJump(false); } };
   return (
     <div className="pg">
       <div className="pg-box" ref={box}>
@@ -42,11 +49,23 @@ export function PagedGrid({total, page, setPage, per, onShape, children, label, 
       </div>
       {pages > 1 && (
         <div className="kiosk-pagebar">
+          <IconButton label="First page" id="pg-first" icon={<IconFirst />} variant="secondary" size="lg" isDisabled={page <= 0} onClick={() => setPage(0)} />
           <IconButton label="Previous page" icon={<IconChevronLeft />} variant="secondary" size="lg" isDisabled={page <= 0} onClick={() => setPage(page - 1)} />
-          <p className="kiosk-pagetext" role="status">{S.explore.pageOf(page + 1, pages)}</p>
+          <Button label={S.explore.pageOf(page + 1, pages)} id="pg-goto" variant="ghost" size="lg" aria-haspopup="dialog" onClick={() => { setNum(String(page + 1)); setJump(true); }} />
           <IconButton label="Next page" icon={<IconChevronRight />} variant="secondary" size="lg" isDisabled={page >= pages - 1} onClick={() => setPage(page + 1)} />
+          <IconButton label="Last page" id="pg-last" icon={<IconLast />} variant="secondary" size="lg" isDisabled={page >= pages - 1} onClick={() => setPage(pages - 1)} />
         </div>
       )}
+      <Dialog isOpen={jump} onOpenChange={setJump} width={520}>
+        <DialogHeader title={S.explore.goTo} onOpenChange={setJump} />
+        <div className="ex-pop" id="goto-pop">
+          <form onSubmit={ev => { ev.preventDefault(); go(); }} className="ex-gorow">
+            <TextInput label={S.explore.pageNumber(pages)} id="goto-num" value={num} onChange={setNum} size="lg" />
+            <Button label={S.explore.go} id="goto-go" type="submit" variant="primary" size="lg" />
+          </form>
+          {renderJump?.(() => setJump(false))}
+        </div>
+      </Dialog>
     </div>
   );
 }
