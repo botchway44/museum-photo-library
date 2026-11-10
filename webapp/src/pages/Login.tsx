@@ -51,7 +51,7 @@ export function Login() {
       <div className="kiosk-notice" role="note">Private museum collection - do not share outside the team.</div>
       <main id="main" tabIndex={-1} className="kiosk-main kiosk-two">
         <section className="kiosk-pane" aria-labelledby="login-h">
-          <h1 id="login-h" className="kiosk-title">Museum photo review</h1>
+          <h1 id="login-h" className="kiosk-title-sm">Museum photo review</h1>
           <form className="kiosk-form" onSubmit={submit} noValidate>
             <TextInput label="Username" value={username} onChange={setUsername} autoComplete="username" autoCapitalize="none" hasSpellCheck={false} hasAutoCorrect={false} size="lg" hasAutoFocus />
             <TextInput label="Password" type="password" value={password} onChange={setPassword} autoComplete="current-password" size="lg" />

@@ -86,3 +86,7 @@ export interface KnownName {
 export interface NamesAnswer {
   names: KnownName[];
 }
+
+/** GET /api/browse/images/{id}: size and face boxes in percent of the picture. */
+export interface FaceBox { id: string; x: number; y: number; w: number; h: number }
+export interface ImageMeta { id: string; w?: number; h?: number; faces?: FaceBox[] }

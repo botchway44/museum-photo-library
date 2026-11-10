@@ -13,7 +13,7 @@ export const IconBack = () => <Svg><path d="M19 12H5M11 6l-6 6 6 6" /></Svg>;
 export const IconHome = () => <Svg><path d="M4 11l8-7 8 7M6 10v10h12V10" /><path d="M10 20v-6h4v6" /></Svg>;
 export const IconBell = () => <Svg><path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15z" /><path d="M10 21h4" /></Svg>;
 export const IconGear = () => <Svg><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" /></Svg>;
-export const IconPower = () => <Svg><path d="M12 3v8" /><path d="M6.3 6.8a8 8 0 1011.4 0" /></Svg>;
+export const IconLogout = () => <Svg><path d="M10 4H5v16h5" /><path d="M9 12h11M16 8l4 4-4 4" /></Svg>;   // arrow leaving a box
 export const IconClose = () => <Svg><path d="M6 6l12 12M18 6L6 18" /></Svg>;
 export const IconChevronRight = () => <Svg><path d="M9 5l7 7-7 7" /></Svg>;
 export const IconChevronLeft = () => <Svg><path d="M15 5l-7 7 7 7" /></Svg>;

@@ -10,23 +10,40 @@ import {SideNav, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
 import {Button} from '@astryxdesign/core/Button';
 import {useAuth} from '../auth/AuthContext';
 import {useShellData} from '../data/ShellData';
-import {navEntries, grouped, type NavEntry} from '../logic/nav';
-import {tasksWithWork} from '../logic/home';
+import {appHref, grouped, keyForPath, navEntries, type NavEntry} from '../logic/nav';
+import {cards, tasksWithWork} from '../logic/home';
+import {taskTitle} from '../logic/reviewLogic';
+import {S} from '../strings';
+import {OverlaysProvider, useOverlays} from './Overlays';
 import {MODES, isMode} from '../theme';
 import {useThemeMode} from '../theme/ThemeProvider';
-import {IconBack, IconBell, IconGear, IconHelp, IconHome, IconMenu, IconPower} from './icons';
+import {IconBack, IconBell, IconGear, IconHelp, IconHome, IconMenu, IconLogout} from './icons';
 
 export const BASENAME = '/app';
 
-const TITLES: Record<string, string> = {'/': 'Home', '/help': 'Help', '/password': 'Change password'};
-export const titleFor = (path: string): string => TITLES[path] ?? 'Museum photo review';
+const TITLES: Record<string, string> = {'/': 'Home', '/help': 'Help', '/password': 'Change password', browse: 'Browse', graph: 'Look-alike map', family: 'Family'};
+export function titleFor(path: string): string {
+  if (TITLES[path]) return TITLES[path];
+  const m = /^\/review\/([a-z]+)/.exec(path);
+  if (m) return taskTitle(m[1]);
+  if (path.startsWith('/photo')) return 'Photograph';
+  const k = keyForPath(path);
+  return TITLES[k] ?? 'Museum photo review';
+}
 
 export function Shell() {
+  const {reload} = useShellData();
+  return <OverlaysProvider onTourClosed={() => void reload()}><ShellBody /></OverlaysProvider>;
+}
+
+function ShellBody() {
   const {user, mustChange, logout} = useAuth();
   const {overview, pkg} = useShellData();
   const loc = useLocation();
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
+  const [notices, setNotices] = useState(false);
+  const overlays = useOverlays();
   const [settings, setSettings] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const {mode, setMode} = useThemeMode();
@@ -45,7 +62,13 @@ export function Shell() {
     if (e.to) navigate(e.to);
     else if (e.legacy) window.location.assign(e.legacy);   // not migrated yet: the classic page, same tab
   }
-  const here = (e: NavEntry) => !!e.to && e.to === loc.pathname;
+  const here = (e: NavEntry) => e.key === keyForPath(loc.pathname);
+  const waiting = cards(overview).filter(c => c.progress.remaining > 0);
+  function openTask(href: string) {
+    setNotices(false);
+    const a = appHref(href);
+    if (a.startsWith('/app/')) navigate(a.slice(4)); else window.location.assign(a);
+  }
 
   return (
     <div className="kiosk">
@@ -61,15 +84,15 @@ export function Shell() {
           <div className="kiosk-group">
             <IconButton label="Back" icon={<IconBack />} variant="ghost" size="lg" isDisabled={!canGoBack} onClick={() => navigate(-1)} />
             <IconButton label="Home" icon={<IconHome />} variant="ghost" size="lg" onClick={() => navigate('/')} />
-            <span className="kiosk-bell">
-              <IconButton label={count ? 'Tasks with questions left: ' + count : 'No tasks with questions left'} icon={<IconBell />} variant="ghost" size="lg" onClick={() => navigate('/')} />
-              {count > 0 && <span className="kiosk-count" aria-hidden="true">{count}</span>}
-            </span>
           </div>
           <div className="kiosk-group">
+            <span className="kiosk-bell">
+              <IconButton label={count ? 'Tasks with questions left: ' + count : 'No tasks with questions left'} icon={<IconBell />} variant="ghost" size="lg" onClick={() => setNotices(true)} />
+              {count > 0 && <span className="kiosk-count" aria-hidden="true">{count}</span>}
+            </span>
             <IconButton label="Help" icon={<IconHelp />} variant="ghost" size="lg" onClick={() => navigate('/help')} />
             <IconButton label="Settings" icon={<IconGear />} variant="ghost" size="lg" onClick={() => setSettings(true)} />
-            <IconButton label="Sign out" icon={<IconPower />} variant="ghost" size="lg" onClick={() => setConfirmOut(true)} />
+            <Button label="Sign out" icon={<IconLogout />} variant="ghost" size="lg" onClick={() => setConfirmOut(true)} />
           </div>
         </nav>
       )}
@@ -82,13 +105,27 @@ export function Shell() {
             {grouped(entries).map(g => (
               <SideNavSection key={g.section} title={g.title}>
                 {g.items.map(e => (
-                  <SideNavItem key={e.key} label={e.label} size="lg" isSelected={here(e)} href={e.to ? BASENAME + (e.to === '/' ? '/' : e.to) : e.legacy}
+                  <SideNavItem key={e.key} label={e.label} size="lg" isSelected={here(e)} href={e.to ? BASENAME + e.to : e.legacy}
                     endContent={e.legacy ? <Badge label="Classic" /> : undefined}
                     onClick={ev => { ev.preventDefault(); open(e); }} />
                 ))}
               </SideNavSection>
             ))}
           </SideNav>
+        </Drawer>
+
+        <Drawer isOpen={notices} onOpenChange={setNotices} side="end" label={S.notices.title} width={380}>
+          <DrawerHeader title={S.notices.title} onOpenChange={setNotices} />
+          <div className="kiosk-dialog" id="notices">
+            {waiting.length === 0 && <p className="kiosk-soft" id="notices-empty">{S.notices.nothing}</p>}
+            {waiting.length > 0 && <p className="kiosk-label">{S.notices.waiting}</p>}
+            {waiting.map(c => (
+              <div className="kiosk-notice-row" key={c.id} data-task={c.id}>
+                <p><b>{c.title}</b><br /><span className="kiosk-soft">{S.notices.count(c.progress.remaining)}</span></p>
+                <Button label={S.notices.open} variant="primary" size="lg" aria-label={S.notices.open + ': ' + c.title} onClick={() => openTask(c.href)} />
+              </div>
+            ))}
+          </div>
         </Drawer>
 
         <Dialog isOpen={settings} onOpenChange={setSettings} width={440}>
@@ -101,6 +138,8 @@ export function Shell() {
             <p className="kiosk-label">Account</p>
             <p className="kiosk-soft">Signed in as {user?.display_name || user?.username}.</p>
             <Button label="Change password" variant="secondary" size="lg" onClick={() => { setSettings(false); navigate('/password'); }} />
+            <Button label="Show the quick tour" id="nav-tour" variant="secondary" size="lg" onClick={() => { setSettings(false); overlays.openTour(); }} />
+            <Button label="Keyboard shortcuts (?)" id="nav-keys" variant="secondary" size="lg" onClick={() => { setSettings(false); overlays.openShortcuts(); }} />
           </div>
         </Dialog>
 

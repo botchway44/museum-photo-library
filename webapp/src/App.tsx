@@ -1,4 +1,4 @@
-import {Route, Routes} from 'react-router';
+import {Navigate, Route, Routes, useLocation} from 'react-router';
 import {PublicOnly, RequireAuth} from './auth/AuthContext';
 import {ShellDataProvider} from './data/ShellData';
 import {Shell} from './layout/Shell';
@@ -7,6 +7,14 @@ import {Help} from './pages/Help';
 import {Home} from './pages/Home';
 import {Login} from './pages/Login';
 import {NotFound} from './pages/NotFound';
+import {ReviewScreen} from './review/ReviewScreen';
+import {BrowseScreen} from './explore/BrowseScreen';
+import {GraphScreen} from './explore/GraphScreen';
+import {PhotoScreen} from './explore/PhotoScreen';
+import {FamilyScreen} from './trees/FamilyScreen';
+
+/** An old Picture tree address keeps its root (?root=...) on the new tab. */
+function RedirectPicture() { const l = useLocation(); return <Navigate to={'/family/picture' + l.search} replace />; }
 
 /** Routes (paths are relative to the /app base). Screens not migrated yet are not routes: the menu links to their classic pages. */
 export function AppRoutes() {
@@ -19,6 +27,13 @@ export function AppRoutes() {
         <Route element={<ShellDataProvider><Shell /></ShellDataProvider>}>
           <Route index element={<Home />} />
           <Route path="/help" element={<Help />} />
+          <Route path="/review/:task?" element={<ReviewScreen />} />
+          <Route path="/browse" element={<BrowseScreen />} />
+          <Route path="/photo/:id" element={<PhotoScreen />} />
+          <Route path="/graph" element={<GraphScreen />} />
+          <Route path="/family/:tab?" element={<FamilyScreen />} />
+          <Route path="/hierarchy" element={<Navigate to="/family/hierarchy" replace />} />
+          <Route path="/picturetree" element={<RedirectPicture />} />
           <Route path="/password" element={<ChangePassword />} />
           <Route path="*" element={<NotFound />} />
         </Route>

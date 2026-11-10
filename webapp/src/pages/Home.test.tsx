@@ -17,14 +17,14 @@ describe('Home', () => {
     await screen.findByRole('heading', {level: 1, name: /Reviewer One/});
     const pair = document.querySelector('[data-task="pair"]') as HTMLAnchorElement;
     expect(within(pair).getByRole('heading', {name: 'Same person?'})).toBeInTheDocument();
-    expect(pair).toHaveAttribute('href', '/review.html?task=pair&item=P7');
+    expect(pair).toHaveAttribute('href', '/review/pair?item=P7');
     expect(pair).toHaveTextContent('The computer thinks these two faces may be the same person.');
     expect(pair).toHaveTextContent('3 of 12 answered');
     expect(pair).toHaveTextContent('1 not sure or skipped');
     expect(pair).toHaveTextContent('9 left, about 4 minutes at a typical pace of 25 seconds each');
     const dup = document.querySelector('[data-task="dup"]') as HTMLAnchorElement;
     expect(dup).toHaveTextContent('All answered');
-    expect(dup).toHaveAttribute('href', '/review.html?task=dup');
+    expect(dup).toHaveAttribute('href', '/review/dup');
     expect(dup).toHaveAttribute('aria-label', 'Look back at your answers: Same photograph?');
     expect(document.querySelector('[data-task="alias"]')).toHaveTextContent('Nothing to do here yet.');
   });
@@ -33,7 +33,7 @@ describe('Home', () => {
     const first = renderApp(fakeApi({ov: overview({last_task: 'label'})}), '/');
     await screen.findByRole('heading', {level: 1, name: /Reviewer One/});
     const btn = document.querySelector('#btn-continue');
-    expect(btn).toHaveAttribute('href', '/review.html?task=label&item=L1');
+    expect(btn).toHaveAttribute('href', '/review/label?item=L1');
     first.unmount();
     renderApp(fakeApi({ov: overview({last_task: 'pair'})}), '/');
     expect(await screen.findByText('Welcome back')).toBeInTheDocument();

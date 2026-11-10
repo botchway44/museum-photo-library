@@ -8,7 +8,7 @@
  *  - 429 -> ApiError with retryAfter seconds and a plain message.
  * fetch is injected so tests can drive it. Nothing here touches the DOM.
  */
-import type {LoginAnswer, Me, NamesAnswer, Overview, PackageInfo} from './types';
+import type {ImageMeta, LoginAnswer, Me, NamesAnswer, Overview, PackageInfo} from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -98,7 +98,28 @@ export interface Api {
   overview(): Promise<Overview>;
   setPrefs(body: {intro_done?: boolean; why_hidden?: string[]}): Promise<unknown>;
   names(): Promise<NamesAnswer>;
+  prefs(): Promise<{prefs?: {intro_done?: boolean; why_hidden?: string[]}} | null>;
+  /** GET any read-only API path, e.g. api.get('/api/browse/albums'). Query values are encoded by q(). */
+  get<T = unknown>(path: string, params?: Record<string, unknown>): Promise<T>;
+  queue(task: string): Promise<{item_ids?: string[]; decisions?: Record<string, Record<string, unknown>>}>;
+  item<T = Record<string, unknown>>(task: string, id: string, details?: boolean): Promise<T>;
+  putDecision(task: string, id: string, body: Record<string, unknown>): Promise<unknown>;
+  deleteDecision(task: string, id: string): Promise<unknown>;
+  browseImage(id: string): Promise<ImageMeta>;
+  putComment(imageId: string, body: Record<string, unknown>): Promise<unknown>;
 }
+
+/** Query string from a plain object: empty, null and undefined values are left out. */
+export function q(params?: Record<string, unknown>): string {
+  const parts: string[] = [];
+  Object.keys(params ?? {}).forEach(k => {
+    const v = params![k];
+    if (v === undefined || v === null || v === '' || v === false) return;
+    parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(v === true ? '1' : String(v)));
+  });
+  return parts.length ? '?' + parts.join('&') : '';
+}
+const enc = encodeURIComponent;
 
 export function createApi(opts: ApiOptions = {}): Api {
   const fetchFn: typeof fetch = opts.fetch ?? ((...a) => globalThis.fetch(...a));
@@ -201,5 +222,19 @@ export function createApi(opts: ApiOptions = {}): Api {
     overview: () => request<Overview>('GET', '/api/overview'),
     setPrefs: body => request('PUT', '/api/me/prefs', {body}),
     names: () => request<NamesAnswer>('GET', '/api/names'),
+    prefs: () => request('GET', '/api/me/prefs'),
+    get: <T>(path: string, params?: Record<string, unknown>) => request<T>('GET', path + q(params)),
+    queue: task => request('GET', '/api/tasks/' + enc(task) + '/queue'),
+    item: async <T>(task: string, id: string, details?: boolean) => {
+      const j = await request<{item?: T}>('GET', '/api/tasks/' + enc(task) + '/items/' + enc(id) + (details ? '?details=1' : ''));
+      return (j && j.item ? j.item : j) as T;
+    },
+    putDecision: (task, id, body) => request('PUT', '/api/decisions/' + enc(task) + '/' + enc(id), {body}),
+    deleteDecision: (task, id) => request('DELETE', '/api/decisions/' + enc(task) + '/' + enc(id)),
+    browseImage: async id => {
+      const j = await request<{image?: ImageMeta}>('GET', '/api/browse/images/' + enc(id));
+      return (j && j.image ? j.image : j) as ImageMeta;
+    },
+    putComment: (imageId, body) => request('PUT', '/api/comments/' + enc(imageId), {body}),
   };
 }

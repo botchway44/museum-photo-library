@@ -86,8 +86,8 @@ class TestWebappEndToEnd(unittest.TestCase):
             import traceback
             check("scenario aborted: %r" % (e,), False, traceback.format_exc()[-1800:])
         bad = [r for r in results if not r[1]]
-        if bad:
-            print("last passing checks:", [r[0] for r in results[-6:]])
+        for r in bad:
+            print("FAILED:", r[0], "|", str(r[2])[:300])
         print("\nreal-server Chrome React app scenario: %d checks, %d failed; %s" % (len(results), len(bad), summary))
         self.assertEqual(bad, [], "failed checks: %s\nserver log tail: %s" % (bad, self.log.read_text()[-1500:] if bad else ""))
         self.assertEqual(summary["csp_violations"], 0, summary)

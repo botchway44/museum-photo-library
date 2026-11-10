@@ -4,7 +4,6 @@ import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {cards, pickContinue, taskProgress, leftText, sessionText, TASK_INFO} from './home';
-import {navEntries} from './nav';
 import type {Overview} from '../api/types';
 import {overview} from '../test/helpers';
 
@@ -49,17 +48,5 @@ describe('Home logic parity with the classic applogic.js', () => {
     const s = {start: 1000, n: 3, notSure: 1};
     expect(sessionText(s, 1000 + 4 * 60000)).toBe(L.sessionText(s, 1000 + 4 * 60000));
     expect(sessionText(null, 5)).toBe('');
-  });
-
-  it('the menu has the same entries as the classic navigation (labels, order, groups), with classic hrefs absolute', () => {
-    for (const [role, annot, feat] of [['reviewer', false, {}], ['admin', true, {photo_search: true}]] as const) {
-      const legacy = L.navItems(role, annot, feat).filter((i: any) => i.key !== 'help');
-      const mine = navEntries(role, annot, feat).filter(e => e.key !== 'help');
-      expect(mine.map(e => [e.key, e.label])).toEqual(legacy.map((i: any) => [i.key, i.label]));
-      mine.forEach(e => {
-        const l = legacy.find((i: any) => i.key === e.key);
-        expect(e.to ?? e.legacy!.replace(/^\//, '')).toBe(e.to ? '/' : l.href);
-      });
-    }
   });
 });

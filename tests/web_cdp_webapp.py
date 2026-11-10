@@ -92,6 +92,8 @@ def fill_by_label(c, label, text):
 # the browser logs every non-2xx response as a console error; these 401s are the app's own, deliberate probes (am I signed in? wrong password,
 # is the session really gone after sign-out) and are not page errors
 EXPECTED_401 = ("/api/me", "/api/login", "/api/overview")
+# deliberate probes in the blind-canary scenarios: a blind id must answer 404 (the screens then say "not available" / fall back to the overview)
+EXPECTED_404_PROBES = ("/api/photo/ann00", "center=ann00")
 
 
 def console_errors(c):
@@ -102,6 +104,8 @@ def console_errors(c):
         if m == "Log.entryAdded" and ev["params"]["entry"].get("level") == "error":
             e = ev["params"]["entry"]
             if "status of 401" in e.get("text", "") and e.get("url", "").endswith(EXPECTED_401):
+                continue
+            if "status of 404" in e.get("text", "") and any(x in e.get("url", "") for x in EXPECTED_404_PROBES):
                 continue
             if "status of 404" in e.get("text", "") and e.get("url", "").endswith("/favicon.ico"):
                 continue   # the classic pages (opened once, from the menu) have no icon link; not this app's page
@@ -149,7 +153,14 @@ def run(c, base, cfg, check):
         c.wait("document.querySelector('#login-h')", 15)
         screen_checks(c, "sign-in", (w, h), check)
         cols = c.ev("(function(){var a=document.querySelector('.kiosk-pane').getBoundingClientRect(),b=document.querySelector('.kiosk-pane-info').getBoundingClientRect();return {sideBySide:b.left>=a.right-1,stacked:b.top>=a.bottom-1,iw:innerWidth}})()")
-        check("sign-in %s: two panes side by side in landscape, stacked in portrait" % ((w, h),), cols["sideBySide"] if w > h else cols["stacked"], str(cols))
+        check("sign-in %s: two panes side by side from 900 px wide, stacked below" % ((w, h),), cols["sideBySide"] if w >= 900 else cols["stacked"], str(cols))
+        lay = c.ev("(function(){var a=document.querySelector('.kiosk-pane').getBoundingClientRect(),b=document.querySelector('.kiosk-pane-info').getBoundingClientRect(),t=getComputedStyle(document.querySelector('#login-h')).fontSize;return {title:parseFloat(t),leftGap:Math.min(a.left,b.left),rightGap:innerWidth-Math.max(a.right,b.right)}})()")
+        check("sign-in %s: title is modest (<= 34 px) and the two columns are centred" % ((w, h),), lay["title"] <= 34 and abs(lay["leftGap"] - lay["rightGap"]) <= 3, str(lay))
+        # ONE pill-matched focus ring on the text field: the inner <input> draws no square outline, and focus is still visible (the field wrapper ring)
+        c.ev("document.querySelector('input').focus()")
+        c.key("Shift") if False else None
+        ring = c.ev("(function(){var i=document.activeElement,cs=getComputedStyle(i);var best=null;for(var e=i.parentElement,n=0;e&&n<4;e=e.parentElement,n++){var p=getComputedStyle(e);if((p.boxShadow&&p.boxShadow!=='none')||(p.outlineStyle!=='none'&&parseFloat(p.outlineWidth)>0)){best={radius:p.borderRadius,shadow:p.boxShadow.slice(0,60),outline:p.outlineStyle};break}}return {inputOutline:cs.outlineStyle,wrapper:best}})()")
+        check("sign-in %s: the focused field has no square outline of its own and still shows a visible ring" % ((w, h),), ring["inputOutline"] == "none" and ring["wrapper"] is not None, str(ring))
     set_size(c, 1366, 768, False)
 
     # ---- wrong password, then the forced first-time password change
@@ -182,6 +193,9 @@ def run(c, base, cfg, check):
     c.wait("location.pathname==='/app/help'", 15, "the screen the person was sent away from (next=/help)")
     check("after the change the person lands where they were heading (Help), signed in", c.ev("!!document.querySelector('.kiosk-bottom')"))
     c.goto(app)
+    c.wait("document.querySelector('dialog[open] #tour-skip')", 15, "first visit opens the quick tour")
+    c.ev("document.querySelector('#tour-skip').click()")
+    c.wait("!document.querySelector('dialog[open]')", 5)
     c.wait("document.querySelector('#greeting')", 15)
 
     # ---- Home at every size
@@ -195,8 +209,8 @@ def run(c, base, cfg, check):
         tiles = c.ev("Array.from(document.querySelectorAll('.tile')).map(function(t){return t.getAttribute('data-task')})")
         check("Home %s: task tiles then explore tiles in the classic order" % ((w, h),), tiles[:4] == ["pair", "label", "dup", "alias"] and "annotate" in tiles and tiles[-1] in ("family", "team"), str(tiles))
         bar = c.ev(BAR)
-        check("bottom bar %s: back, home, tasks | help, settings, sign out; inside the window, no overlap, above nothing else" % ((w, h),),
-              bar and bar["n"] == ["Back", "Home", c.ev("document.querySelector('.kiosk-bell button').getAttribute('aria-label')"), "Help", "Settings", "Sign out"] and bar["left"] == 3 and bar["right"] == 3
+        check("bottom bar %s: back, home | tasks bell, help, settings, sign out; inside the window, no overlap, above nothing else" % ((w, h),),
+              bar and bar["n"] == ["Back", "Home", c.ev("document.querySelector('.kiosk-bell button').getAttribute('aria-label')"), "Help", "Settings", None] and bar["left"] == 2 and bar["right"] == 4
               and not bar["overlaps"] and bar["inside"] and bar["barAtBottom"] and bar["mainAboveBar"], str(bar))
 
     # ---- paging: next / previous (tap on touch), swipe position follows
@@ -213,9 +227,9 @@ def run(c, base, cfg, check):
     c.wait("document.querySelector('.astryx-drawer, [class*=astryx-drawer]')", 5, "drawer")
     time.sleep(0.4)
     drawer = c.ev("(function(){var d=document.querySelector('[class*=astryx-drawer]');return {text:d.innerText, items:Array.from(d.querySelectorAll('a')).map(function(a){return a.textContent.trim()})}})()")
-    for sec in ("Start", "Review tasks", "Explore", "Trees"):
+    for sec in ("Review", "Explore", "Family"):
         check("menu has the section %s" % sec, sec in drawer["text"], drawer["text"][:200])
-    check("menu: classic pages are marked, Home and Help are not; no Admin section for a reviewer", drawer["text"].count("Classic") >= 8 and "Admin" not in drawer["text"].split("\n")[1:] and not any(i.startswith("Team") for i in drawer["items"]), str(drawer["items"]))
+    check("menu: four sections at most, only Face labelling is still marked Classic, no Admin section for a reviewer, no Home or Help entry", drawer["text"].count("Classic") == 1 and "Admin" not in drawer["text"].split("\n")[1:] and not any(i.startswith(("Team", "Home", "Help", "Hierarchy", "Picture tree")) for i in drawer["items"]), str(drawer["items"]))
     s = c.ev(SCROLL)
     check("menu open: page still does not scroll", s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
     small = [t for t in c.ev(TOUCHABLE) if min(t["w"], t["h"]) < 47]
@@ -223,8 +237,8 @@ def run(c, base, cfg, check):
     c.key("Escape")
     c.wait("!document.querySelector('[class*=astryx-drawer][open]') && document.activeElement && document.activeElement.getAttribute('aria-label')==='Menu'", 5, "escape closes and focus returns")
     check("Escape closes the menu and focus returns to the Menu button", True)
-    tap(c, btn("Menu")); time.sleep(0.4)
-    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Help')===0})[0]")
+    c.key("Escape"); time.sleep(0.4)
+    tap(c, btn("Help"))
     c.wait("location.pathname==='/app/help'", 5)
     check("Help opens inside the app without a page load", c.ev("window.__marker===1"))
     c.wait("document.querySelector('.kiosk-prose')", 5)
@@ -237,8 +251,8 @@ def run(c, base, cfg, check):
     # a classic page link in the menu is a normal page load in the same tab
     tap(c, btn("Menu")); time.sleep(0.4)
     c.ev("window.__classic=1")
-    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Browse')===0})[0]")
-    c.wait("location.pathname==='/browse.html'", 10, "classic Browse page loads")
+    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Face labelling')===0})[0]")
+    c.wait("location.pathname==='/annotate.html'", 10, "classic Face labelling page loads")
     check("a classic entry leaves the app in the same tab", c.ev("window.__classic===undefined"))
     c.goto(app)
     c.wait("document.querySelector('#greeting')", 15)

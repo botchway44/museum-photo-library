@@ -1,11 +1,16 @@
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Button} from '@astryxdesign/core/Button';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {useAuth} from '../auth/AuthContext';
 import {useShellData} from '../data/ShellData';
-import {cards, EXPLORE_INFO, pickContinue, sessionText, type Card} from '../logic/home';
+import {cards, pickContinue, sessionText, type Card} from '../logic/home';
 import {IconChevronRight} from '../layout/icons';
+import {appHref} from '../logic/nav';
 import {Pager} from './Pager';
+import {useOverlays} from '../layout/Overlays';
+import {Thumb} from '../media/Thumb';
+import {S} from '../strings';
+import {AppLink} from '../layout/AppLink';
 
 export function greeting(name: string, hour: number): string {
   return (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + ', ' + name;
@@ -23,7 +28,7 @@ function readSession() {
 function TaskTile({c}: {c: Card}) {
   const p = c.progress, done = p.state === 'done';
   return (
-    <a className={'tile' + (done ? ' tile-done' : '')} href={c.href} data-task={c.id} data-cta={c.id} aria-label={c.cta + ': ' + c.title}>
+    <AppLink className={'tile' + (done ? ' tile-done' : '')} href={appHref(c.href)} data-task={c.id} data-cta={c.id} aria-label={c.cta + ': ' + c.title}>
       <span className="tile-art" aria-hidden="true"><span className="tile-pct">{p.total ? p.pct + '%' : '–'}</span></span>
       <span className="tile-scrim">
         <span className="tile-head"><h3 className="tile-title">{c.title}</h3><IconChevronRight /></span>
@@ -38,20 +43,23 @@ function TaskTile({c}: {c: Card}) {
         {c.lines && <span className="tile-lines">{c.lines.map(l => <span key={l.key}>{l.label}: {l.done} of {l.total}</span>)}</span>}
         <span className="tile-foot" data-measured={c.paceMeasured ? '1' : '0'}>{done ? 'All answered' : p.remaining > 0 ? c.leftText : ''}</span>
       </span>
-    </a>
+    </AppLink>
   );
 }
 
-function ExploreTile({id, title, sub, purpose, href, cta}: {id: string; title: string; sub: string; purpose: string; href: string; cta: string}) {
+function ExploreTile({id, title, sub, purpose, href, cta, cover}: {id: string; title: string; sub: string; purpose: string; href: string; cta: string; cover?: string}) {
   return (
-    <a className="tile tile-explore" href={href} data-task={id} data-cta={id} aria-label={cta + ': ' + title}>
-      <span className="tile-art" aria-hidden="true"><span className="tile-tag">Optional</span></span>
+    <AppLink className="tile tile-explore" href={href} data-task={id} data-cta={id} aria-label={cta + ': ' + title}>
+      <span className="tile-art">
+        {cover ? <Thumb id={cover} alt="" width={480} height={360} className="tile-cover" /> : null}
+        <span className="tile-tag" aria-hidden="true">{S.home.optional}</span>
+      </span>
       <span className="tile-scrim">
         <span className="tile-head"><h3 className="tile-title">{title}</h3><IconChevronRight /></span>
         <span className="tile-sub">{sub}</span>
         <span className="tile-why">{purpose}</span>
       </span>
-    </a>
+    </AppLink>
   );
 }
 
@@ -64,6 +72,19 @@ export function Home() {
     void reload();
   }, [reload]);
 
+  const overlays = useOverlays();
+  const tourAsked = useRef(false);
+  useEffect(() => {   // first visit: the quick tour opens once (the server remembers it per person, pref intro_done)
+    if (ov && ov.package_id && !ov.prefs?.intro_done && !tourAsked.current) { tourAsked.current = true; overlays.openTour(); }
+  }, [ov, overlays]);
+
+  const {api} = useAuth();
+  const [covers, setCovers] = useState<string[]>([]);
+  useEffect(() => {   // cover pictures come from the ordinary Browse list (the server never lists a blind photograph there)
+    let alive = true;
+    api.get<{items?: {id: string}[]}>('/api/browse', {limit: 6}).then(j => { if (alive) setCovers((j?.items ?? []).map(i => i.id)); }, () => { /* tiles simply have no picture */ });
+    return () => { alive = false; };
+  }, [api]);
   const name = user?.display_name || user?.username || '';
   if (error && !ov) {
     return (
@@ -102,7 +123,7 @@ export function Home() {
           {go ? (
             <>
               <p className="kiosk-hero-text"><b>{go.resumed ? 'Welcome back' : 'Ready when you are'}</b><span id="continue-detail">{go.detail}</span></p>
-              <Button label={go.label + ' →'} id="btn-continue" href={go.href} variant="primary" size="lg" />
+              <Button label={go.label + ' →'} id="btn-continue" href={appHref(go.href)} variant="primary" size="lg" />
             </>
           ) : (
             <>
@@ -114,8 +135,8 @@ export function Home() {
       </div>
       <Pager label="Tasks and places to explore">
         {list.map(c => <TaskTile key={c.id} c={c} />)}
-        {EXPLORE_INFO.map(x => <ExploreTile key={x.id} id={x.id} title={x.title} sub={x.sub} purpose={x.purpose} href={'/' + (x.id === 'browse' ? 'browse' : x.id) + '.html'} cta={x.title} />)}
-        {user?.role === 'admin' && <ExploreTile id="team" title="Team progress" sub="Administrators" purpose="See how far each reviewer has got, where reviewers agree, and download the answers." href="/team.html" cta="Open the team page" />}
+        {S.home.explore.map((x, i) => <ExploreTile key={x.id} id={x.id} title={x.title} sub={x.sub} purpose={x.purpose} href={x.to} cta={x.cta} cover={covers[i]} />)}
+        {user?.role === 'admin' && <ExploreTile id="team" title={S.home.team.title} sub={S.home.team.sub} purpose={S.home.team.purpose} href="/team.html" cta="Open the team page" />}
       </Pager>
     </div>
   );

@@ -45,6 +45,14 @@ export function fakeApi(over: Partial<Api> & {signedOut?: boolean; meValue?: Me;
     overview: () => Promise.resolve(over.ov ?? overview()),
     setPrefs: () => Promise.resolve(null),
     names: () => Promise.resolve({names: []}),
+    prefs: () => Promise.resolve({prefs: {intro_done: true, why_hidden: []}}),
+    get: () => Promise.resolve(null as never),
+    queue: () => Promise.resolve({item_ids: [], decisions: {}}),
+    item: () => Promise.resolve({} as never),
+    putDecision: () => Promise.resolve(null),
+    deleteDecision: () => Promise.resolve(null),
+    browseImage: (id: string) => Promise.resolve({id}),
+    putComment: () => Promise.resolve(null),
     ...over,
   };
   return api as never;

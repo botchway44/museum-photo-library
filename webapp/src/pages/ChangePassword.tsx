@@ -48,7 +48,7 @@ export function ChangePassword() {
   return (
     <div className="kiosk-two">
       <section className="kiosk-pane" aria-labelledby="pw-h">
-        <h1 id="pw-h" className="kiosk-title">Change password</h1>
+        <h1 id="pw-h" className="kiosk-title-sm">Change password</h1>
         {mustChange && <p className="kiosk-callout" id="forced">Before you start, please choose a password of your own.</p>}
         <form className="kiosk-form" onSubmit={submit} noValidate>
           <TextInput label="Current password" type="password" value={oldPw} onChange={setOld} autoComplete="current-password" size="lg" />
