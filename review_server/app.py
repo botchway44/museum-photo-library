@@ -5,8 +5,9 @@ import logging
 from typing import Optional
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.routing import APIRoute
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
 from review_server import db, errors, packages, routes_admin, routes_annotate, routes_auth, routes_data, routes_explore, routes_home, routes_photosearch, routes_tree, security
@@ -19,6 +20,22 @@ FALLBACK_HTML = """<!doctype html>
 <body><p><strong>Private museum collection - do not share outside the team.</strong></p>
 <h1>Museum photo review</h1><p>The server is running, but the web interface is not installed.</p></body></html>
 """
+
+
+class SpaFiles(StaticFiles):
+    """The built React app (webapp/dist) mounted at /app. A path that is not a file and has no file extension (a client-side route such as
+    /app/review) gets index.html so a reload or a bookmark works; a missing asset (a path with an extension, or anything under assets/)
+    stays a 404 so a bad script URL never turns into an HTML page. Hashed files under assets/ are cached for a year, index.html never."""
+
+    async def get_response(self, path, scope):
+        try:
+            resp = await super().get_response(path, scope)
+        except StarletteHTTPException as e:
+            if e.status_code != 404 or path.startswith("assets/") or path == "assets" or "." in path.rsplit("/", 1)[-1]:
+                raise
+            resp = await super().get_response("index.html", scope)
+        resp.headers["cache-control"] = "public, max-age=31536000, immutable" if path.startswith("assets/") and resp.status_code == 200 else "no-cache"
+        return resp
 
 
 def _add_head(routes):
@@ -59,6 +76,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(routes_annotate.admin_router)
     errors.install(app)
 
+    webapp = settings.webapp_dir
+    if webapp and (webapp / "index.html").is_file():  # before "/" so the legacy catch-all mount never shadows it
+        @app.get("/app", include_in_schema=False)
+        def app_slash():  # the "/" mount would otherwise answer /app with a 404
+            return RedirectResponse("/app/", status_code=307)
+        app.mount("/app", SpaFiles(directory=str(webapp), html=True), name="webapp")
     static = settings.static_dir
     if static and (static / "index.html").is_file():
         app.mount("/", StaticFiles(directory=str(static), html=True), name="static")

@@ -70,7 +70,7 @@ MATRIX = [
     ("POST", "/api/admin/package", None, True),
 ]
 PUBLIC = {("GET", "/healthz"), ("POST", "/api/login")}
-STATIC_FALLBACK = {("GET", "/")}  # public login/fallback page, no data
+STATIC_FALLBACK = {("GET", "/"), ("GET", "/app")}  # public login/fallback page and the /app -> /app/ redirect (only exists when webapp/dist is built); no data
 
 
 class TestAuthzMatrix(ServerCase):

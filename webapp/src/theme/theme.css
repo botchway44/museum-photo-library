@@ -1,0 +1,6 @@
+/* THEME ENTRY (1 of 3): which stylesheets load. Astryx reset, Astryx component styles, one base theme, then skin.css (the tablet adjustments).
+ * To use another Astryx theme: change the theme-neutral line here and the import in ./index.ts. All local files: no CDN, no web fonts. */
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+@import './skin.css';

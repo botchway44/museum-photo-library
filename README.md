@@ -34,3 +34,19 @@ python -m unittest discover -s tests -v
 Import copies originals and therefore needs additional disk space. The input collection is never edited. The library directory contains the database and managed originals; back it up together while the application is closed. Image content is private project data and excluded from source control.
 
 See [the build plan](docs/BUILD_PLAN.md) for the task breakdown, [the plan](docs/PLAN.md), [desktop contract](docs/DESKTOP_CONTRACT.md), and [Claude handoff](docs/HANDOFF.md).
+
+## React front end (webapp/)
+
+The review web app's new front end (React 19 + Astryx design system, TypeScript, Vite) lives in `webapp/` and is served by the FastAPI server at `/app/`. The classic pages keep working at their old addresses; screens not migrated yet are reached from the new menu. Details: the "React front end" section of [docs/HANDOFF.md](docs/HANDOFF.md).
+
+```sh
+cd webapp
+npm ci                 # Node 20.19+ (the Docker build uses Node 22)
+npm test               # Vitest unit tests
+npm run build          # type-check + build into webapp/dist (served at /app/ when it exists)
+# Dev server with hot reload, proxying /api, /media and the classic pages to a running review server:
+.venv/bin/python -m review_server serve --port 8000        # in another terminal, from the repo root (REVIEW_INSECURE_COOKIES=1 for http)
+npm run dev                                                 # http://localhost:5173/app/  (REVIEW_DEV_SERVER=http://host:port to point elsewhere)
+```
+
+Browser end-to-end test (needs a built `webapp/dist` and Chrome): `.venv/bin/python -W ignore -m unittest discover -s tests -p "test_webapp_e2e.py"`.

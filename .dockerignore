@@ -4,6 +4,8 @@
 .venv
 **/node_modules
 desktop
+webapp/dist
+webapp/node_modules
 var
 data
 !data/README.md

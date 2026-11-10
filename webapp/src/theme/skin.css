@@ -1,0 +1,25 @@
+/* THEME SKIN (3 of 3): tablet adjustments on top of the Astryx neutral theme. Unlayered, so these win over every Astryx layer.
+ * Colours are NOT set here: light, dark and automatic come from the base theme. To recolour, add token overrides in the marked block.
+ * Touch rules: body text 16 px or more, every control at least 48 px, pill shapes, no hover-only behaviour. */
+
+html {
+  font-size: 114.5%;                    /* Astryx sizes are rem based: 14 px body becomes 16 px; headings grow with it */
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;           /* no 300 ms tap delay and no double-tap zoom on controls; pinch zoom stays allowed */
+}
+
+html [data-astryx-theme] {
+  /* font: a rounded geometric system stack (nothing is downloaded) */
+  --font-family-body: "SF Pro Rounded", ui-rounded, "Avenir Next Rounded", "Nunito", "Avenir Next", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  --font-family-heading: var(--font-family-body);
+  --text-heading-1-weight: 800;
+  --text-heading-2-weight: 800;
+  --font-size-sm: 0.875rem;             /* 16 px: the smallest supporting text */
+  --font-size-xs: 0.8rem;               /* 14.6 px: tags only */
+
+  --radius-element: 9999px;             /* pills: buttons, inputs, segments */
+  --radius-container: 1.25rem;          /* tiles and cards */
+  --radius-page: 1.75rem;
+
+  /* ---- colour overrides go here (none today): --color-accent, --color-background-body, --color-background-card, ... ---- */
+}

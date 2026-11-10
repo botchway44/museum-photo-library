@@ -55,12 +55,19 @@ class TestGeneratedTable(unittest.TestCase):
         self.assertEqual((ROOT / "review_server" / "static" / "js" / "nicknames.js").read_text(encoding="utf-8"), gen.render(),
                          "run: .venv/bin/python scripts/gen_name_tables.py")
 
+    def test_checked_in_nicknames_ts_matches_the_generator(self):
+        gen = load_gen()
+        self.assertEqual((ROOT / "webapp" / "src" / "names" / "nicknames.generated.ts").read_text(encoding="utf-8"), gen.render_ts(),
+                         "run: .venv/bin/python scripts/gen_name_tables.py")
+
     def test_generator_is_deterministic_and_writes_a_config_record(self):
         gen = load_gen()
         with tempfile.TemporaryDirectory() as t:
             out = Path(t) / "n.js"
-            gen.main(["--out", str(out), "--config", str(Path(t) / "c.json")])
+            ts = Path(t) / "n.ts"
+            gen.main(["--out", str(out), "--ts-out", str(ts), "--config", str(Path(t) / "c.json")])
             self.assertEqual(out.read_text(encoding="utf-8"), gen.render())
+            self.assertEqual(ts.read_text(encoding="utf-8"), gen.render_ts())
             cfg = json.loads((Path(t) / "c.json").read_text())
             self.assertEqual(cfg["script"], "scripts/gen_name_tables.py")
 

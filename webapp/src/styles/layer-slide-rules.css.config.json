@@ -1,0 +1,6 @@
+{
+ "script": "scripts/gen-layer-rules.mjs",
+ "astryx_core": "0.7.12",
+ "element_id": "astryx-layer-slide-rules",
+ "out": "/Users/emmanuelasamoahbotwe/Documents/Github/Final Semester/Computer Vision/Project/webapp/src/styles/layer-slide-rules.css"
+}

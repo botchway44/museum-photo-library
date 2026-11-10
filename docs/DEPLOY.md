@@ -85,6 +85,8 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml --env-file .env
 
 ## Image contents
 
+The image has two builders: a Node 22 stage runs `npm ci && npm run build` in `webapp/` (needs the npm registry at build time only) and the built static files are copied to `/app/webapp/dist`, where the server serves them at `/app/` (`REVIEW_WEBAPP_DIR` overrides the folder; without an `index.html` there the route does not exist). The final image has no Node, no `node_modules` and no front-end sources; the front end loads no script, style or font from anywhere but the app's own origin, so the strict CSP is unchanged. Rebuild after any change in `webapp/`: `docker compose ... up -d --build`.
+
 `.dockerignore` excludes `var/`, `data/`, the museum image folder, `.venv`, `node_modules`, `.env*`, archives, sqlite files and every image/CSV extension. After building, check it yourself:
 ```
 docker run --rm --entrypoint sh museum-review:latest -c 'find /app /data /backups -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.tif*" -o -iname "*.csv" -o -iname "*.zip" -o -iname "*.sqlite3" -o -iname "*.onnx" -o -name ".env*" \)'

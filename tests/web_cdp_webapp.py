@@ -1,0 +1,310 @@
+"""Browser scenario for the React front end (webapp/dist served at /app/): sign-in, forced password change, Home, the section menu, the bottom bar,
+settings, sign-out, Help, on desktop and tablet window sizes (landscape and portrait, mouse and touch). Synthetic data only.
+Driven with web_cdp.Chrome. run(c, base, cfg, check) -> summary dict; check(name, ok, detail='') records an assertion.
+
+Measured, not assumed:
+  * the page never scrolls (documentElement.scrollHeight/Width <= window size) on every screen at every size;
+  * every visible button, link and text input is at least 48 px on both sides; bottom-bar buttons do not overlap and sit inside the window;
+  * body text is at least 16 px, nothing readable is smaller than 14 px;
+  * no CSP violation (a canary proves the listener sees one), no page error, no unhandled rejection, no console error;
+  * the viewport allows pinch zoom (no maximum-scale / user-scalable=no).
+"""
+import json
+import time
+
+import web_cdp as W
+
+DESKTOP = [(1366, 768), (1024, 768)]
+TABLETS = [(1280, 800), (800, 1280), (1024, 768), (768, 1024)]
+EXPECT_TILES = {(1366, 768): 4, (1024, 768): 3, (1280, 800): 4, (800, 1280): 4, (768, 1024): 4}   # tiles per page
+
+SCROLL = "(function(){var d=document.documentElement;return {sh:d.scrollHeight,ih:innerHeight,sw:d.scrollWidth,iw:innerWidth,bsh:document.body.scrollHeight}})()"
+
+TOUCHABLE = r"""(function(){
+  function vis(e){var r=e.getBoundingClientRect(),cs=getComputedStyle(e);return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'&&r.bottom>0&&r.right>0&&r.left<innerWidth&&r.top<innerHeight}
+  var out=[];
+  Array.from(document.querySelectorAll('button, a[href], input:not([type=radio]):not([type=checkbox]), label[class*=astryx]')).forEach(function(e){
+    if(e.closest('.kiosk-skip')||!vis(e)) return;
+    var r=e.getBoundingClientRect(); out.push({n:(e.getAttribute('aria-label')||e.textContent||e.id||e.tagName).trim().slice(0,30), w:Math.round(r.width), h:Math.round(r.height)});
+  });
+  return out;
+})()"""
+
+FONTS = r"""(function(){
+  var min=99,small=[],body=0;
+  var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  while(w.nextNode()){var t=w.currentNode, s=t.textContent.trim(); if(!s) continue; var e=t.parentElement;
+    var r=e.getBoundingClientRect(), cs=getComputedStyle(e); if(r.width===0||r.height===0||cs.visibility==='hidden'||cs.display==='none') continue;
+    if(e.closest('[aria-hidden=true],.kiosk-skip')) continue;
+    var f=parseFloat(cs.fontSize); if(f<min)min=f; if(f<14)small.push(s.slice(0,25)+':'+f);
+    if(e.tagName==='P'&&e.className.indexOf('kiosk-soft')>=0){body=f}}
+  return {min:min,small:small.slice(0,6),soft:body};
+})()"""
+
+BAR = r"""(function(){
+  var bar=document.querySelector('.kiosk-bottom'); if(!bar) return null;
+  var iw=innerWidth, ih=innerHeight, R=function(e){var r=e.getBoundingClientRect();return {l:r.left,r:r.right,t:r.top,b:r.bottom}};
+  var bs=Array.from(bar.querySelectorAll('button')).map(function(b){var r=R(b);r.n=b.getAttribute('aria-label');return r});
+  var overlaps=[]; for(var i=0;i<bs.length;i++)for(var j=i+1;j<bs.length;j++){var a=bs[i],b=bs[j];
+    if(Math.min(a.r,b.r)-Math.max(a.l,b.l)>1&&Math.min(a.b,b.b)-Math.max(a.t,b.t)>1)overlaps.push(a.n+' x '+b.n)}
+  var main=R(document.getElementById('main')), br=R(bar);
+  return {n:bs.map(function(x){return x.n}), overlaps:overlaps, inside:bs.every(function(a){return a.l>=0&&a.r<=iw&&a.t>=0&&a.b<=ih}),
+          barAtBottom:Math.abs(br.b-ih)<=1, mainAboveBar:main.b<=br.t+1, left:bs.filter(function(x){return x.l<iw/2}).length, right:bs.filter(function(x){return x.l>=iw/2}).length};
+})()"""
+
+
+def tap(c, sel_js):
+    """A real touch tap at the centre of the element found by the JS expression (touchStart/touchEnd, so the browser makes the click)."""
+    p = c.ev("(function(){var e=%s; if(!e) return null; e.scrollIntoView({block:'nearest',inline:'nearest'}); var r=e.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2]})()" % sel_js)
+    assert p, "nothing to tap: " + sel_js
+    c.send("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": p[0], "y": p[1]}])
+    c.send("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    time.sleep(0.25)
+
+
+def btn(text, scope="document"):
+    """JS expression: the visible button/link whose aria-label or text is `text` (optionally inside `scope`)."""
+    return ("Array.from(%s.querySelectorAll('button, a[href]')).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&"
+            "((e.getAttribute('aria-label')||e.textContent).trim()===%s)})[0]" % (scope, json.dumps(text)))
+
+
+def set_size(c, w, h, touch):
+    c.send("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=bool(touch))
+    c.send("Emulation.setTouchEmulationEnabled", enabled=bool(touch), maxTouchPoints=5)
+    time.sleep(0.4)
+
+
+def set_react(c, sel, text):
+    """Type into a React-controlled input the way a browser does (native setter + input event)."""
+    c.ev("(function(){var e=document.querySelector(%s);var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(e,%s);e.dispatchEvent(new Event('input',{bubbles:true}))})()" % (json.dumps(sel), json.dumps(text)))
+
+
+def field(label):
+    return "[aria-label=%s], input[id]" % json.dumps(label)
+
+
+def fill_by_label(c, label, text):
+    c.ev("(function(){var l=Array.from(document.querySelectorAll('label')).filter(function(x){return x.textContent.trim().indexOf(%s)===0})[0];"
+         "var e=document.getElementById(l.getAttribute('for'))||l.querySelector('input');var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');"
+         "d.set.call(e,%s);e.dispatchEvent(new Event('input',{bubbles:true}))})()" % (json.dumps(label), json.dumps(text)))
+
+
+# the browser logs every non-2xx response as a console error; these 401s are the app's own, deliberate probes (am I signed in? wrong password,
+# is the session really gone after sign-out) and are not page errors
+EXPECTED_401 = ("/api/me", "/api/login", "/api/overview")
+
+
+def console_errors(c):
+    c.pump(0.2)
+    bad = []
+    for ev in c.events:
+        m = ev.get("method")
+        if m == "Log.entryAdded" and ev["params"]["entry"].get("level") == "error":
+            e = ev["params"]["entry"]
+            if "status of 401" in e.get("text", "") and e.get("url", "").endswith(EXPECTED_401):
+                continue
+            if "status of 404" in e.get("text", "") and e.get("url", "").endswith("/favicon.ico"):
+                continue   # the classic pages (opened once, from the menu) have no icon link; not this app's page
+            bad.append("log: %s %s" % (ev["params"]["entry"].get("text", "")[:120], ev["params"]["entry"].get("url", "")))
+        if m == "Runtime.consoleAPICalled" and ev["params"].get("type") == "error":
+            bad.append("console.error")
+        if m == "Runtime.exceptionThrown":
+            bad.append("exception")
+    return bad
+
+
+def screen_checks(c, name, size, check, tiles=None):
+    s = c.ev(SCROLL)
+    check("%s %s: page does not scroll" % (name, size), s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1 and s["bsh"] <= s["ih"] + 1, str(s))
+    small = [t for t in c.ev(TOUCHABLE) if min(t["w"], t["h"]) < 47]
+    check("%s %s: every button, link and input is at least 48 px" % (name, size), not small, str(small[:5]))
+    f = c.ev(FONTS)
+    check("%s %s: no text under 14 px, supporting text 16 px or more" % (name, size), f["min"] >= 14 and not f["small"] and (f["soft"] == 0 or f["soft"] >= 16), str(f))
+
+
+def run(c, base, cfg, check):
+    app = base + "/app/"
+    summary = {}
+    # ---- the canary: the CSP listener must see an inline script and an inline style attribute, or "0 violations" would mean nothing
+    c.goto(app + "login")
+    c.wait("document.querySelector('#login-h')", 15)
+    c.ev("(function(){var s=document.createElement('script');s.textContent='window.__inline_ran=1';document.body.appendChild(s);var d=document.createElement('div');d.setAttribute('style','color:red');document.body.appendChild(d);var st=document.createElement('style');st.textContent='body{color:red}';document.head.appendChild(st)})()")
+    time.sleep(0.3)
+    d = c.diag()
+    check("canary: inline script blocked", c.ev("window.__inline_ran===undefined"))
+    check("canary: listener sees script, style attribute and style element", any(x.startswith("csp: script-src") for x in d) and any("style-src-attr" in x for x in d) and any("style-src-elem" in x for x in d), str(d))
+    c.ev("sessionStorage.removeItem('__diag')")
+    c.events.clear()
+
+    # ---- the app is reachable and shaped right before anyone signs in
+    vp = c.ev("document.querySelector('meta[name=viewport]').content")
+    check("viewport allows pinch zoom and covers safe areas", "maximum-scale" not in vp and "user-scalable" not in vp and "viewport-fit=cover" in vp, vp)
+    bare = c.ev("fetch('/app',{redirect:'manual'}).then(function(r){return r.type})", True)
+    check("bare /app does not 404", bare in ("opaqueredirect", "basic"), str(bare))
+
+    # ---- sign-in screen at every size (logged out)
+    for (w, h), touch in [(s, False) for s in DESKTOP] + [(s, True) for s in TABLETS]:
+        set_size(c, w, h, touch)
+        c.goto(app + "login")
+        c.wait("document.querySelector('#login-h')", 15)
+        screen_checks(c, "sign-in", (w, h), check)
+        cols = c.ev("(function(){var a=document.querySelector('.kiosk-pane').getBoundingClientRect(),b=document.querySelector('.kiosk-pane-info').getBoundingClientRect();return {sideBySide:b.left>=a.right-1,stacked:b.top>=a.bottom-1,iw:innerWidth}})()")
+        check("sign-in %s: two panes side by side in landscape, stacked in portrait" % ((w, h),), cols["sideBySide"] if w > h else cols["stacked"], str(cols))
+    set_size(c, 1366, 768, False)
+
+    # ---- wrong password, then the forced first-time password change
+    c.goto(app)
+    c.wait("location.pathname==='/app/login' && location.search.indexOf('next')<0 && document.querySelector('#login-h')", 15)
+    fill_by_label(c, "Username", cfg["user"])
+    fill_by_label(c, "Password", "wrong-password-1")
+    c.click("button[type=submit]")
+    c.wait("document.querySelector('[role=alert]').textContent.indexOf('not correct')>=0", 10, "wrong password message")
+    check("wrong password: the password field is cleared", c.ev("document.querySelector('input[type=password]').value===''"))
+    fill_by_label(c, "Username", cfg["user"])
+    fill_by_label(c, "Password", cfg["pw"])
+    c.click("button[type=submit]")
+    c.wait("location.pathname==='/app/password'", 15)
+    c.wait("document.querySelector('#forced')", 5)
+    held = c.ev("JSON.stringify({bar:!!document.querySelector('.kiosk-bottom'), btns:Array.from(document.querySelectorAll('button')).map(function(b){return (b.getAttribute('aria-label')||b.textContent).trim()})})")
+    check("first sign-in is held on the password screen: no menu, no tools, no cancel", json.loads(held)["bar"] is False and not {"Menu", "Cancel"} & set(json.loads(held)["btns"]), held)
+    c.goto(app + "help")
+    c.wait("location.pathname==='/app/password'", 10, "help redirects to password while forced")
+    screen_checks(c, "change-password", (1366, 768), check)
+    fill_by_label(c, "Current password", cfg["pw"])
+    fill_by_label(c, "New password", "short")
+    fill_by_label(c, "New password again", "short")
+    c.click("button[type=submit]")
+    c.wait("document.querySelector('[role=alert]').textContent.indexOf('at least 12')>=0", 5)
+    fill_by_label(c, "Current password", cfg["pw"])
+    fill_by_label(c, "New password", cfg["newpw"])
+    fill_by_label(c, "New password again", cfg["newpw"])
+    c.click("button[type=submit]")
+    c.wait("location.pathname==='/app/help'", 15, "the screen the person was sent away from (next=/help)")
+    check("after the change the person lands where they were heading (Help), signed in", c.ev("!!document.querySelector('.kiosk-bottom')"))
+    c.goto(app)
+    c.wait("document.querySelector('#greeting')", 15)
+
+    # ---- Home at every size
+    c.ev("window.__marker=1")
+    for (w, h), touch in [(s, False) for s in DESKTOP] + [(s, True) for s in TABLETS]:
+        set_size(c, w, h, touch)
+        c.wait("document.querySelector('.tile')", 10)
+        screen_checks(c, "Home", (w, h), check)
+        vis = c.ev("Array.from(document.querySelectorAll('.kiosk-page:first-child .tile')).filter(function(t){var r=t.getBoundingClientRect();return r.width>40&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}).length")
+        check("Home %s: %d tiles on the first page" % ((w, h), EXPECT_TILES[(w, h)]), vis == EXPECT_TILES[(w, h)], str(vis))
+        tiles = c.ev("Array.from(document.querySelectorAll('.tile')).map(function(t){return t.getAttribute('data-task')})")
+        check("Home %s: task tiles then explore tiles in the classic order" % ((w, h),), tiles[:4] == ["pair", "label", "dup", "alias"] and "annotate" in tiles and tiles[-1] in ("family", "team"), str(tiles))
+        bar = c.ev(BAR)
+        check("bottom bar %s: back, home, tasks | help, settings, sign out; inside the window, no overlap, above nothing else" % ((w, h),),
+              bar and bar["n"] == ["Back", "Home", c.ev("document.querySelector('.kiosk-bell button').getAttribute('aria-label')"), "Help", "Settings", "Sign out"] and bar["left"] == 3 and bar["right"] == 3
+              and not bar["overlaps"] and bar["inside"] and bar["barAtBottom"] and bar["mainAboveBar"], str(bar))
+
+    # ---- paging: next / previous (tap on touch), swipe position follows
+    set_size(c, 1024, 768, True)
+    first = c.ev("document.querySelector('.kiosk-pagetext').textContent")
+    tap(c, btn("Next page"))
+    c.wait("document.querySelector('.kiosk-pagetext').textContent!==%s" % json.dumps(first), 5, "page changed")
+    check("paging: Next page moves the strip, Previous page is enabled", c.ev("document.querySelector('.kiosk-strip').scrollLeft>100") and c.ev("document.querySelector('[aria-label=\"Previous page\"]').getAttribute('aria-disabled')!=='true'"))
+    tap(c, btn("Previous page"))
+    c.wait("document.querySelector('.kiosk-pagetext').textContent===%s" % json.dumps(first), 5, "back to the first page")
+
+    # ---- the section menu: tap the hamburger, sections, classic badge, in-app link keeps the page (no reload), Escape returns focus
+    tap(c, btn("Menu"))
+    c.wait("document.querySelector('.astryx-drawer, [class*=astryx-drawer]')", 5, "drawer")
+    time.sleep(0.4)
+    drawer = c.ev("(function(){var d=document.querySelector('[class*=astryx-drawer]');return {text:d.innerText, items:Array.from(d.querySelectorAll('a')).map(function(a){return a.textContent.trim()})}})()")
+    for sec in ("Start", "Review tasks", "Explore", "Trees"):
+        check("menu has the section %s" % sec, sec in drawer["text"], drawer["text"][:200])
+    check("menu: classic pages are marked, Home and Help are not; no Admin section for a reviewer", drawer["text"].count("Classic") >= 8 and "Admin" not in drawer["text"].split("\n")[1:] and not any(i.startswith("Team") for i in drawer["items"]), str(drawer["items"]))
+    s = c.ev(SCROLL)
+    check("menu open: page still does not scroll", s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
+    small = [t for t in c.ev(TOUCHABLE) if min(t["w"], t["h"]) < 47]
+    check("menu open: items are at least 48 px", not small, str(small[:5]))
+    c.key("Escape")
+    c.wait("!document.querySelector('[class*=astryx-drawer][open]') && document.activeElement && document.activeElement.getAttribute('aria-label')==='Menu'", 5, "escape closes and focus returns")
+    check("Escape closes the menu and focus returns to the Menu button", True)
+    tap(c, btn("Menu")); time.sleep(0.4)
+    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Help')===0})[0]")
+    c.wait("location.pathname==='/app/help'", 5)
+    check("Help opens inside the app without a page load", c.ev("window.__marker===1"))
+    c.wait("document.querySelector('.kiosk-prose')", 5)
+    for (w, h), touch in [(s, False) for s in DESKTOP] + [(s, True) for s in TABLETS]:
+        set_size(c, w, h, touch)
+        screen_checks(c, "Help", (w, h), check)
+    topics = c.ev("Array.from(document.querySelectorAll('.kiosk-topics button')).length")
+    tap(c, btn("Saving and undo"))
+    check("Help: a topic button shows that topic", c.ev("document.querySelector('#help-topic').textContent")=="Saving and undo" and topics == 8)
+    # a classic page link in the menu is a normal page load in the same tab
+    tap(c, btn("Menu")); time.sleep(0.4)
+    c.ev("window.__classic=1")
+    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Browse')===0})[0]")
+    c.wait("location.pathname==='/browse.html'", 10, "classic Browse page loads")
+    check("a classic entry leaves the app in the same tab", c.ev("window.__classic===undefined"))
+    c.goto(app)
+    c.wait("document.querySelector('#greeting')", 15)
+
+    # ---- keyboard: Tab reaches Menu, Enter opens, Escape closes
+    c.ev("document.querySelector('.kiosk-skip').focus()")
+    c.key("Tab")
+    check("keyboard: after the skip link, Tab lands on Menu", c.ev("document.activeElement.getAttribute('aria-label')")=="Menu")
+    ring = c.ev("(function(){var cs=getComputedStyle(document.activeElement);return cs.outlineStyle!=='none'&&parseFloat(cs.outlineWidth)>=2})()")
+    check("keyboard: the focused control shows a focus ring", ring)
+
+    # ---- settings: colour mode, remembered; dark and light both fit
+    set_size(c, 1366, 768, False)
+    c.click_js = None
+    c.ev("(function(){var b=%s;b.click()})()" % btn("Settings"))
+    c.wait("document.querySelectorAll('button[role=radio]').length>=3", 5, "settings dialog")
+    for mode in ("Dark", "Light"):
+        c.ev("(function(){var l=Array.from(document.querySelectorAll('button[role=radio]')).filter(function(x){return x.textContent.trim()===%s})[0];l.click()})()" % json.dumps(mode))
+        time.sleep(0.3)
+        scheme = c.ev("document.documentElement.getAttribute('data-theme')||getComputedStyle(document.documentElement).colorScheme")
+        check("colour mode %s is applied" % mode, mode.lower() in str(scheme), str(scheme))
+        check("colour mode %s is remembered in this browser" % mode, c.ev("localStorage.getItem('museum-review-mode-v1')") == mode.lower())
+        s = c.ev(SCROLL)
+        check("settings open in %s: page does not scroll" % mode, s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
+    c.key("Escape")
+    c.wait("!document.querySelector('dialog[open]')", 5)
+
+    # ---- reduced motion
+    c.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
+    time.sleep(0.2)
+    check("reduced motion: transitions are effectively off", c.ev("parseFloat(getComputedStyle(document.querySelector('.kiosk')).transitionDuration)<=0.001"))
+    c.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "no-preference"}])
+
+    # ---- sign out (confirm dialog), then a deep link is held at sign-in and remembered
+    c.ev("(function(){%s.click()})()" % btn("Sign out"))
+    c.wait("document.querySelector('[role=alertdialog]')", 5, "sign-out confirmation")
+    c.ev("(function(){Array.from(document.querySelectorAll('[role=alertdialog] button')).filter(function(b){return b.textContent.trim()==='Sign out'})[0].click()})()")
+    c.wait("location.pathname==='/app/login'", 10, "back at sign-in")
+    c.goto(app + "help")
+    c.wait("location.pathname==='/app/login' && location.search.indexOf('next=%2Fhelp')>=0", 10, "deep link remembered")
+    check("signed out: a deep link goes to sign-in with the target remembered", True)
+    r = c.ev("fetch('/api/overview',{credentials:'same-origin'}).then(function(r){return r.status})", True)
+    check("sign-out really ended the session (API says 401)", r == 401, str(r))
+
+    # ---- administrator: Team entry and Admin section
+    fill_by_label(c, "Username", cfg["admin"][0])
+    fill_by_label(c, "Password", cfg["admin"][1])
+    c.click("button[type=submit]")
+    c.wait("location.pathname==='/app/password' || location.pathname==='/app/help'", 15)
+    if c.ev("location.pathname") == "/app/password":
+        fill_by_label(c, "Current password", cfg["admin"][1])
+        fill_by_label(c, "New password", cfg["newpw"])
+        fill_by_label(c, "New password again", cfg["newpw"])
+        c.click("button[type=submit]")
+        c.wait("location.pathname==='/app/help'", 15)
+    c.goto(app)
+    c.wait("document.querySelector('#greeting')", 15)
+    check("administrator: Home has a Team tile", c.ev("!!document.querySelector('[data-task=team]')"))
+    c.ev("(function(){%s.click()})()" % btn("Menu"))
+    time.sleep(0.5)
+    adm = c.ev("document.querySelector('[class*=astryx-drawer]').innerText")
+    check("administrator: menu has the Admin section with Team and Admin", "Admin" in adm and "Team" in adm, adm[:300])
+    c.key("Escape")
+
+    summary["csp_violations"] = len([x for x in c.diag() if x.startswith("csp:")])
+    summary["page_errors"] = len([x for x in c.diag() if not x.startswith("csp:")]) + len(console_errors(c))
+    summary["diag"] = c.diag()[:5]
+    summary["console"] = console_errors(c)[:12]
+    return summary

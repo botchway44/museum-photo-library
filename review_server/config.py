@@ -12,6 +12,7 @@ REVIEW_MEDIA_MAX_AGE_S browser cache lifetime for photos, seconds (default 3600;
 REVIEW_ARGON2_TIME_COST / REVIEW_ARGON2_MEMORY_KIB / REVIEW_ARGON2_PARALLELISM   argon2id cost (default 3 / 47104 / 1)
 REVIEW_ARGON2_CONCURRENCY  argon2 runs allowed at once in the whole process (default 2; memory = this x memory_kib)
 REVIEW_TRUSTED_IP_DAYS     an address that logged in as a user within this many days is not locked out by other people's guesses (30)
+REVIEW_WEBAPP_DIR      folder with the built React front end (default <repo>/webapp/dist; served at /app/ only when it holds an index.html)
 REVIEW_HELP_CONTACT    optional one line shown on the Help page as 'who to contact' (for example a name and an email address; default empty)
 REVIEW_AUDIT_RETENTION_DAYS  `purge` deletes audit rows older than this (default 365)
 REVIEW_PHOTO_SEARCH    1 = the 'Find similar faces from a photo' feature MAY be switched on (default off; museum approval first, see docs/PHOTO_SEARCH.md).
@@ -44,6 +45,7 @@ class Settings:
     insecure_cookies: bool = False
     allowed_origins: Tuple[str, ...] = ()
     static_dir: Path = Path(__file__).resolve().parent / "static"
+    webapp_dir: Path = ROOT / "webapp" / "dist"   # built React front end (npm run build in webapp/), served at /app/ when index.html exists
     session_absolute_s: int = 12 * 3600
     session_idle_s: int = 2 * 3600
     json_limit_bytes: int = 64 * 1024
@@ -112,6 +114,7 @@ class Settings:
             self.secret_key = secrets.token_urlsafe(48)  # dev: ephemeral, sessions die with the process
         self.data_dir = Path(self.data_dir)
         self.photo_search_model_dir = Path(self.photo_search_model_dir)
+        self.webapp_dir = Path(self.webapp_dir)
         return self
 
     @classmethod
@@ -146,6 +149,8 @@ class Settings:
             s.photo_search_per_hour = max(1, int(e["REVIEW_PHOTO_SEARCH_PER_HOUR"]))
         if e.get("REVIEW_PHOTO_SEARCH_MODEL_DIR"):
             s.photo_search_model_dir = Path(e["REVIEW_PHOTO_SEARCH_MODEL_DIR"])
+        if e.get("REVIEW_WEBAPP_DIR"):
+            s.webapp_dir = Path(e["REVIEW_WEBAPP_DIR"])
         if e.get("REVIEW_HELP_CONTACT"):
             s.help_contact = " ".join(e["REVIEW_HELP_CONTACT"].split())[:200]
         for k, v in overrides.items():
