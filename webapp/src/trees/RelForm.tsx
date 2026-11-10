@@ -37,14 +37,15 @@ export function RelForm({open, a0, names, onClose, onSaved}: {open: boolean; a0?
     } catch (e) { setBusy(false); setStatus(F.fam.notSaved(e instanceof Error ? e.message : '')); }
   }
   return (
-    <Dialog isOpen={open} onOpenChange={o => { if (!o) onClose(); }} width={560}>
+    <Dialog isOpen={open} onOpenChange={o => { if (!o) onClose(); }} width={880}>
       <DialogHeader title={F.fam.formTitle} onOpenChange={o => { if (!o) onClose(); }} />
       <div className="ex-pop" id="relform">
         <p className="ex-note">{F.fam.formHelp}</p>
-        <NameCombobox label={F.fam.pA} value={a} onChange={setA} names={names} />
-        <label className="kiosk-label" htmlFor="rf-kind">{F.fam.kind}</label>
-        <select id="rf-kind" className="ex-select" value={kind} onChange={ev => setKind(ev.target.value)}>{KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}</select>
-        <NameCombobox label={F.fam.pB} value={b} onChange={setB} names={names} />
+        <div className="ex-row3">
+          <NameCombobox label={F.fam.pA} value={a} onChange={setA} names={names} />
+          <select id="rf-kind" className="ex-select" aria-label={F.fam.kind} value={kind} onChange={ev => setKind(ev.target.value)}>{KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}</select>
+          <NameCombobox label={F.fam.pB} value={b} onChange={setB} names={names} />
+        </div>
         <TextInput label={F.fam.note2} id="rf-note" value={note} onChange={setNote} size="lg" />
         <p className="kiosk-soft" id="rf-status" role="status" aria-live="polite">{status}</p>
         <div className="kiosk-actions">

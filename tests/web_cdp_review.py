@@ -6,7 +6,7 @@ import time
 
 import web_cdp as W
 import web_cdp_webapp as WA
-from web_cdp_webapp import SCROLL, TOUCHABLE, btn, console_errors, set_size, tap
+from web_cdp_webapp import SCROLL, TOUCHABLE, btn, console_errors, field_check, set_size, tap
 
 SIZES = [((1366, 768), False), ((1024, 768), False), ((1280, 800), True), ((800, 1280), True), ((1024, 768), True), ((768, 1024), True)]
 
@@ -107,6 +107,7 @@ def run(c, base, cfg, check):
             small = touchables(c)
             check("%s: every control is at least 48 px" % name, not small, str(small[:6]))
             if task == "label":
+                field_check(c, name, check, expect=1)
                 fb = c.ev(FACE_BTN)
                 check("%s: the face number buttons are at least 48 px" % name, fb and min(fb) >= 48, str(fb))
             ctrl = c.ev("Array.from(document.querySelectorAll('.rv-bar button')).map(function(b){return b.textContent.trim()})")
@@ -140,6 +141,8 @@ def run(c, base, cfg, check):
     # note popup (key N), kept with the answer
     c.key("n")
     c.wait("document.querySelector('dialog[open] #note')", 5, "note popup")
+    time.sleep(0.8)
+    field_check(c, "note popup", check, expect=1)
     c.ev("(function(){var e=document.querySelector('#note');var d=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value');d.set.call(e,'hard to tell, the hat hides the face');e.dispatchEvent(new Event('input',{bubbles:true}))})()")
     c.ev("document.querySelector('#btn-note-done').click()")
     c.wait("!document.querySelector('dialog[open] #note')", 5)

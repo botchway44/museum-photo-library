@@ -7,7 +7,7 @@ import time
 import web_cdp as W
 import web_cdp_webapp as WA
 from web_cdp_review import SIZES, signin
-from web_cdp_webapp import SCROLL, TOUCHABLE, btn, console_errors, set_size, tap
+from web_cdp_webapp import SCROLL, TOUCHABLE, btn, console_errors, field_check, set_size, tap
 
 PICS = r"""(function(){
   var iw=innerWidth, ih=innerHeight, bad=[];
@@ -90,6 +90,7 @@ def run(c, base, cfg, check):
         tag = "%s%s" % ((w, h), " touch" if touch else "")
         open_(c, base, "/browse", "document.querySelector('.itile')")
         screen(c, "browse photographs " + tag, check, tiles=3)
+        field_check(c, "browse search " + tag, check, expect=1)
         c.ev("document.querySelector('#view-people').click()"); time.sleep(0.8)
         screen(c, "browse names " + tag, check, tiles=3)
         c.ev("document.querySelector('#view-folders').click()"); time.sleep(0.8)
@@ -237,6 +238,8 @@ def run(c, base, cfg, check):
     open_(c, base, "/family/tree", "document.querySelector('#fam-propose')")
     c.ev("document.querySelector('#fam-propose').click()")
     c.wait("document.querySelector('dialog[open] #relform')", 5)
+    time.sleep(0.8)   # let the popup finish opening (it scales in)
+    field_check(c, "propose popup", check, expect=2)
     check("propose popup uses the name field with the plain list (no computer-suggested group)", "Suggested by the computer" not in c.ev("document.querySelector('dialog[open] #relform').innerText"))
     c.ev("(function(){var i=document.querySelectorAll('dialog[open] #relform input[role=combobox], dialog[open] #relform input[type=text]');var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');[%s,%s].forEach(function(v,k){i[k].focus();d.set.call(i[k],v);i[k].dispatchEvent(new Event('input',{bubbles:true}))})})()" % (json.dumps(a), json.dumps(b)))
     time.sleep(0.4)

@@ -286,7 +286,7 @@ export function GraphScreen() {
           <select id="g-depth" className="ex-select" value={draft.depth} onChange={ev => setDraft({...draft, depth: Number(ev.target.value) === 2 ? 2 : 1})}>
             <option value={1}>{M.step1}</option><option value={2}>{M.step2}</option>
           </select>
-          <div role="group" aria-label="Which lines to show">
+          <div className="ex-checks" role="group" aria-label="Which lines to show">
             {(['proposed', 'confirmed', 'rejected'] as const).map(k => (
               <label className="ex-check" key={k} htmlFor={'g-show-' + k}>
                 <input type="checkbox" id={'g-show-' + k} checked={draft.show.includes(k)}

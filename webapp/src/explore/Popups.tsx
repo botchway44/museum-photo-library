@@ -162,7 +162,7 @@ export function SimilarPopup({start, opts, onClose}: {start: PhotoSpec | null; o
               ))}
             </ol>
           </nav>
-          <p ref={head as never} tabIndex={-1}>{cur.name ? cur.name + ' ' : ''}{cur.album ? '· ' + cur.album : ''}</p>
+          <p ref={head as never} tabIndex={-1}>{[cur.name, cur.album].filter(Boolean).join(' · ')}</p>
           {err && <p className="kiosk-error">{E.loadFail(err)}</p>}
           {!data && !err && <p className="ex-note" role="status">{E.similarLoading}</p>}
           {data && !data.available && <p className="ex-note">{E.similarNoLinks}</p>}

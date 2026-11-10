@@ -146,7 +146,7 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
         <DialogHeader title={pp?.label ?? ''} onOpenChange={o => { if (!o) setPp(null); }} />
         {pp && (
           <div className="ex-pop" id="fam-person">
-            <div className="ex-pv-pic"><ImageTile id={tid(pp.thumb)} alt={'Photograph filed under the name ' + pp.label} title={pp.label} desc={'name from the file name, not checked · ' + pp.count + ' photographs'} className="root" /></div>
+            <div className="ex-pv-pic"><ImageTile id={tid(pp.thumb)} alt={'Photograph filed under the name ' + pp.label} title={pp.label} desc={'name from the file name, not checked · ' + pp.count + ' photographs'} className="root contain" /></div>
             <div className="kiosk-actions">
               {!pp.root && <Button label={F.fam.personShow(T.shortLabel(pp.label, 24))} id="fp-centre" variant="primary" size="lg" onClick={() => { setPp(null); setPerson(pp.label); }} />}
               <Button label={F.fam.picture} id="fp-ptree" variant="secondary" size="lg" onClick={() => { setPp(null); goPicture(pp.label); }} />
@@ -198,7 +198,7 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
         <div className="ex-pop" id="fam-opts">
           <label className="kiosk-label" htmlFor="fam-d">{F.fam.steps}</label>
           <select id="fam-d" className="ex-select" value={draft.depth} onChange={ev => setDraft({...draft, depth: Number(ev.target.value)})}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n === 1 ? '1 step' : n + ' steps'}</option>)}</select>
-          <div role="group" aria-label={F.fam.show}>
+          <div className="ex-checks" role="group" aria-label={F.fam.show}>
             {(['proposed', 'confirmed', 'rejected'] as const).map(k => (
               <label className="ex-check" key={k} htmlFor={'fam-s-' + k}><input type="checkbox" id={'fam-s-' + k} checked={draft.show.includes(k)}
                 onChange={ev => { const on = ev.target.checked ? [...draft.show, k] : draft.show.filter(x => x !== k); if (on.length) setDraft({...draft, show: ['proposed', 'confirmed', 'rejected'].filter(x => on.includes(x))}); }} />{F.fam.kinds[k]}</label>

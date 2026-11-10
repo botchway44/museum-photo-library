@@ -37,6 +37,7 @@ export function NameCombobox({label, value, onChange, names, suggestions, onPick
   const uid = useId();
   const listboxId = 'nc-list-' + uid.replace(/:/g, '');
   const statusId = 'nc-status-' + uid.replace(/:/g, '');
+  const inputId = 'nc-input-' + uid.replace(/:/g, '');
   const [isOpen, setOpen] = useState(false);
   const [explicit, setExplicit] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -100,9 +101,11 @@ export function NameCombobox({label, value, onChange, names, suggestions, onPick
 
   return (
     <div className="nc-wrap" ref={wrap}>
+      <label className="nc-label" htmlFor={inputId}>{label}</label>
+      <div className="nc-field">
       <TextInput
         {...(field as object)}
-        label={label} value={value} size={size} isDisabled={isDisabled} placeholder={placeholder} description={description}
+        id={inputId} label={label} isLabelHidden value={value} size={size} isDisabled={isDisabled} placeholder={placeholder} description={description}
         autoComplete="off" hasSpellCheck={false}
         aria-describedby={statusId}
         data-picked={picked !== null && picked === value ? '1' : '0'}
@@ -114,7 +117,7 @@ export function NameCombobox({label, value, onChange, names, suggestions, onPick
         }}
       />
       <span className="nc-toggle">
-        <Button label="" aria-label="Show known names" variant="ghost" size="md" isIconOnly icon={<span aria-hidden="true">▾</span>}
+        <Button label="" aria-label="Show known names" variant="ghost" size="lg" isIconOnly icon={<span aria-hidden="true">▾</span>}
           onMouseDown={e => e.preventDefault()} onClick={() => combo.onTriggerClick()} tabIndex={-1} />
       </span>
       {showList && (
@@ -141,6 +144,7 @@ export function NameCombobox({label, value, onChange, names, suggestions, onPick
           {total > shown && <div className="nc-foot">Showing {shown} of {total} names. Keep typing to narrow the list.</div>}
         </div>
       )}
+      </div>
       <div className="nc-status" id={statusId} role="status">
         {st.state === 'known' && <span className="nc-known">In the list: {plural(knownCount)}</span>}
         {st.state === 'new' && st.hint && (

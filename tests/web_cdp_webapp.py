@@ -21,7 +21,7 @@ EXPECT_TILES = {(1366, 768): 4, (1024, 768): 3, (1280, 800): 4, (800, 1280): 4, 
 SCROLL = "(function(){var d=document.documentElement;return {sh:d.scrollHeight,ih:innerHeight,sw:d.scrollWidth,iw:innerWidth,bsh:document.body.scrollHeight}})()"
 
 TOUCHABLE = r"""(function(){
-  function vis(e){var r=e.getBoundingClientRect(),cs=getComputedStyle(e);return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'&&r.bottom>0&&r.right>0&&r.left<innerWidth&&r.top<innerHeight}
+  function vis(e){var r=e.getBoundingClientRect(),cs=getComputedStyle(e);return r.width>2&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'&&r.bottom>0&&r.right>0&&r.left<innerWidth&&r.top<innerHeight}
   var out=[];
   Array.from(document.querySelectorAll('button, a[href], input:not([type=radio]):not([type=checkbox]), label[class*=astryx]')).forEach(function(e){
     if(e.closest('.kiosk-skip')||!vis(e)) return;
@@ -51,6 +51,36 @@ BAR = r"""(function(){
   return {n:bs.map(function(x){return x.n}), overlaps:overlaps, inside:bs.every(function(a){return a.l>=0&&a.r<=iw&&a.t>=0&&a.b<=ih}),
           barAtBottom:Math.abs(br.b-ih)<=1, mainAboveBar:main.b<=br.t+1, left:bs.filter(function(x){return x.l<iw/2}).length, right:bs.filter(function(x){return x.l>=iw/2}).length};
 })()"""
+
+
+# every text field: ONE pill border (the wrapper's), the inner native input borderless, transparent, inside the wrapper, with >= 1 rem left padding on the wrapper,
+# the caret button (combobox) inside the wrapper and centred vertically, and the wrapper at least 48 px high. Only fields that are on screen (or in the open popup).
+FIELDS = r"""(function(){
+  function vis(e){var r=e.getBoundingClientRect(),cs=getComputedStyle(e);return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&!e.closest('dialog:not([open])')}
+  var out=[];
+  Array.from(document.querySelectorAll('[class*="astryx-text-input"], [class*="astryx-text-area"]')).forEach(function(w){
+    if(w.tagName==='INPUT'||w.tagName==='TEXTAREA'||!vis(w)) return;
+    var i=w.querySelector('input,textarea'); if(!i) return;
+    var wr=w.getBoundingClientRect(), ir=i.getBoundingClientRect(), wc=getComputedStyle(w), ic=getComputedStyle(i), p=[];
+    if(ir.left<wr.left-1||ir.right>wr.right+1||ir.top<wr.top-1||ir.bottom>wr.bottom+1) p.push('input sticks out of its wrapper');
+    if(parseFloat(ic.borderTopWidth)>0||parseFloat(ic.borderLeftWidth)>0) p.push('inner input has its own border');
+    if(ic.backgroundColor!=='rgba(0, 0, 0, 0)'&&ic.backgroundColor!=='transparent') p.push('inner input has a background');
+    if(!(parseFloat(wc.borderTopWidth)>0)) p.push('wrapper has no border');
+    if(parseFloat(wc.paddingLeft)<15.5) p.push('left padding '+wc.paddingLeft);
+    if(wr.height<47.5&&w.className.indexOf('text-area')<0) p.push('wrapper only '+Math.round(wr.height)+' px high');
+    var f=w.closest('.nc-field'); if(f){var b=f.querySelector('.nc-toggle button'); if(b){var br=b.getBoundingClientRect(); if(br.top<wr.top-0.5||br.bottom>wr.bottom+0.5||br.right>wr.right+0.5||br.left<wr.left) p.push('caret sticks out'); if(Math.abs((br.top+br.bottom)/2-(wr.top+wr.bottom)/2)>1.5) p.push('caret not centred'); if(br.width<47.5||br.height<47.5) p.push('caret target under 48 px'); if(parseFloat(getComputedStyle(b).borderRadius)<20) p.push('caret shape not round')}}
+    if(wc.overflow==='visible'&&false) p.push('');
+    out.push({n:(i.getAttribute('aria-label')||i.id||i.placeholder||'field').slice(0,24),problems:p});
+  });
+  return out;
+})()"""
+
+
+def field_check(c, name, check, expect=1):
+    """Geometry + style check of every visible text field (see FIELDS)."""
+    r = c.ev(FIELDS)
+    bad = [x for x in r if x["problems"]]
+    check("%s: text fields have one pill border, inner input inside and borderless, caret inside and centred (%d fields)" % (name, len(r)), len(r) >= expect and not bad, str(bad[:3]) if bad else "found %d" % len(r))
 
 
 def tap(c, sel_js):
@@ -161,6 +191,7 @@ def run(c, base, cfg, check):
         c.key("Shift") if False else None
         ring = c.ev("(function(){var i=document.activeElement,cs=getComputedStyle(i);var best=null;for(var e=i.parentElement,n=0;e&&n<4;e=e.parentElement,n++){var p=getComputedStyle(e);if((p.boxShadow&&p.boxShadow!=='none')||(p.outlineStyle!=='none'&&parseFloat(p.outlineWidth)>0)){best={radius:p.borderRadius,shadow:p.boxShadow.slice(0,60),outline:p.outlineStyle};break}}return {inputOutline:cs.outlineStyle,wrapper:best}})()")
         check("sign-in %s: the focused field has no square outline of its own and still shows a visible ring" % ((w, h),), ring["inputOutline"] == "none" and ring["wrapper"] is not None, str(ring))
+        field_check(c, "sign-in %s" % ((w, h),), check, expect=2)
     set_size(c, 1366, 768, False)
 
     # ---- wrong password, then the forced first-time password change

@@ -51,7 +51,7 @@ export function PictureTab({person}: {person: string}) {
   const r = data.root, branches = r.children ?? [];
   return (
     <div className="pt" id="picture">
-      <div className="pt-root"><ImageTile id={tid(r)} alt={alt(r)} title={r.label} desc={F.pic.starting} className="root" label={F.pic.starting + ' ' + r.label} onClick={() => setSel({...r, link: undefined})} /></div>
+      <div className="pt-root"><ImageTile id={tid(r)} alt={alt(r)} title={r.label} desc={F.pic.starting} className="root contain" label={F.pic.starting + ' ' + r.label} onClick={() => setSel({...r, link: undefined})} /></div>
       <div className="pt-main">
         <div className="ex-bar">
           <p className="ex-note" style={{flex: '1 1 20rem'}}>{F.pic.note}</p>
@@ -71,7 +71,7 @@ export function PictureTab({person}: {person: string}) {
         {sel && (
           <div className="ex-pop" id="pic-pop">
             <div className="ex-pv">
-              <div className="ex-pv-pic"><ImageTile id={tid(sel)} alt={alt(sel)} title={sel.label} className="root" /></div>
+              <div className="ex-pv-pic"><ImageTile id={tid(sel)} alt={alt(sel)} title={sel.label} className="root contain" /></div>
               <div className="ex-pv-text">
                 {sel.link && <><p><b>{closerLine(r.label, sel.link.score)}</b></p><p>{closerStatus(sel.link.status)}</p></>}
                 {sel.album && <p className="ex-note">Album: {sel.album}</p>}
