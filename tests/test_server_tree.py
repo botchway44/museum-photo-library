@@ -420,3 +420,39 @@ class TestBlindCanary(TreeCase):
         for b in self.blind:
             self.assertEqual(a.get("/api/hierarchy?level=photo&image=" + b).status_code, 404)
             self.assertEqual(a.get("/api/tree/similar?root=" + b).status_code, 404)
+
+
+class TestFocusForPictureTiles(TreeCase):
+    """Every node that has a picture carries `focus` (centre of a face, percent) so a tile can crop around a person. It is read from the same non-blind
+    Index as the lists: a blind photograph is never listed and never gets one, and nothing but two percentages is added."""
+
+    def walk(self, o, found):
+        if isinstance(o, dict):
+            if "thumb" in o:
+                found.append(o)
+            for v in o.values():
+                self.walk(v, found)
+        elif isinstance(o, list):
+            for v in o:
+                self.walk(v, found)
+
+    def test_nodes_with_a_thumb_have_a_focus_and_no_blind_id_appears(self):
+        a = self.client_for("alice")
+        routes = READ_ROUTES + ["/api/graph", "/api/graph?center=img00", "/api/graph?center=p:ada lovelace"]
+        text = ""
+        for p in routes:
+            r = a.get(p)
+            self.assertEqual(r.status_code, 200, p)
+            text += r.text
+            nodes = []
+            self.walk(r.json(), nodes)
+            for n in nodes:
+                self.assertIn("focus", n, "%s %s" % (p, sorted(n)))
+                f = n["focus"]
+                self.assertTrue(f is None or (set(f) == {"x", "y"} and 0 <= f["x"] <= 100 and 0 <= f["y"] <= 100), (p, f))
+        for b in self.blind:
+            self.assertNotIn(b, text)
+        self.assertNotIn(CANARY_LEAD, text)
+        photo = a.get("/api/hierarchy?level=photo&image=img00").json()
+        faces = [c for c in photo["children"] if c["kind"] == "face"]
+        self.assertTrue(faces and all(f["focus"] is not None for f in faces), "a face leaf is centred on its own box")

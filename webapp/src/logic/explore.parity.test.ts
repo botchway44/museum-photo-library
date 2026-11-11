@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import * as X from './explore';
 
 const require = createRequire(import.meta.url);
-const EL = require(resolve(__dirname, '../../../review_server/static/js/explorelogic.js'));
+const EL = require(resolve(__dirname, '../test/oracle/explorelogic.cjs'));
 
 describe('explore logic parity with the classic explorelogic.js', () => {
   it('parseBrowse and browseQuery', () => {

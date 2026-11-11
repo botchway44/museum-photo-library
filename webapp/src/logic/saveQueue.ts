@@ -1,5 +1,5 @@
 /**
- * Save queue: optimistic saving with retry/backoff so a dropped connection does not lose answers. TypeScript port of static/js/savequeue.js.
+ * Save queue: optimistic saving with retry/backoff so a dropped connection does not lose answers. TypeScript port of the retired classic savequeue.js.
  * Entries are coalesced per key ("task|item"): only the latest intent for an item is sent. Pending entries live in memory and are mirrored to
  * sessionStorage (never localStorage; no passwords or tokens) so a reload of the tab, or signing in again after the session ended, can still
  * deliver them. Timers, storage and the api are injected for tests.

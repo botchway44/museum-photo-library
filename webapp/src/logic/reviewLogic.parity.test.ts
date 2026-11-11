@@ -1,4 +1,4 @@
-// The React review screens must decide, undo, count and zoom exactly as the classic page does: same inputs through both modules.
+// The React review screens must decide, undo, count and zoom exactly as the classic page did (frozen oracles in src/test/oracle): same inputs through both modules.
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
@@ -6,10 +6,10 @@ import * as T from './reviewLogic';
 import type {TaskId} from '../api/types';
 
 const require = createRequire(import.meta.url);
-const dir = resolve(__dirname, '../../../review_server/static/js/');
-const RL = require(resolve(dir, 'reviewlogic.js'));
-const AL = require(resolve(dir, 'applogic.js'));
-const WC = require(resolve(dir, 'webcore.js'));
+const oracle = resolve(__dirname, '../test/oracle/');
+const RL = require(resolve(__dirname, '../../../cv_experiments/js/reviewlogic.js'));
+const AL = require(resolve(oracle, 'applogic.cjs'));
+const WC = require(resolve(oracle, 'webcore.cjs'));
 
 describe('review logic parity with the classic modules', () => {
   it('decision sets and task table', () => {

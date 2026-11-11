@@ -74,7 +74,7 @@ def test_settings(data_dir, clock=None, **kw):
     kw.setdefault("argon2_time_cost", 1)
     kw.setdefault("argon2_memory_kib", 1024)
     kw.setdefault("argon2_parallelism", 1)
-    s = Settings(data_dir=Path(data_dir), env="dev", secret_key="x" * 40, static_dir=Path(data_dir) / "no-static", **kw)
+    s = Settings(data_dir=Path(data_dir), env="dev", secret_key="x" * 40, webapp_dir=Path(data_dir) / "no-webapp", **kw)
     if clock is not None:
         s.clock = clock
     return s.validate()

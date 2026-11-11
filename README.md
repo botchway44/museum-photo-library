@@ -37,16 +37,16 @@ See [the build plan](docs/BUILD_PLAN.md) for the task breakdown, [the plan](docs
 
 ## React front end (webapp/)
 
-The review web app's new front end (React 19 + Astryx design system, TypeScript, Vite) lives in `webapp/` and is served by the FastAPI server at `/app/`. The classic pages keep working at their old addresses; screens not migrated yet are reached from the new menu. Details: the "React front end" section of [docs/HANDOFF.md](docs/HANDOFF.md).
+The review web app is ONE app: the React 19 + Astryx design system front end (TypeScript, Vite) in `webapp/`, served by the FastAPI server at `/app/`. The site root `/` and every address of the old plain-HTML pages (`home.html`, `review.html?task=...`, `annotate.html`, `team.html`, `admin.html`, ...) redirect to the matching `/app/...` screen (`review_server/legacy.py`); the old pages themselves are gone. `/api`, `/media` and `/healthz` are unchanged, and the offline review package and annotation page (`cv_experiments`) are untouched. Details: the "React front end" sections of [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ```sh
 cd webapp
 npm ci                 # Node 20.19+ (the Docker build uses Node 22)
 npm test               # Vitest unit tests
 npm run build          # type-check + build into webapp/dist (served at /app/ when it exists)
-# Dev server with hot reload, proxying /api, /media and the classic pages to a running review server:
+# Dev server with hot reload, proxying /api, /media and the old page addresses (they redirect) to a running review server:
 .venv/bin/python -m review_server serve --port 8000        # in another terminal, from the repo root (REVIEW_INSECURE_COOKIES=1 for http)
 npm run dev                                                 # http://localhost:5173/app/  (REVIEW_DEV_SERVER=http://host:port to point elsewhere)
 ```
 
-Browser end-to-end test (needs a built `webapp/dist` and Chrome): `.venv/bin/python -W ignore -m unittest discover -s tests -p "test_webapp_e2e.py"`.
+Browser end-to-end tests (need a built `webapp/dist` and Chrome): `.venv/bin/python -W ignore -m unittest discover -s tests -p "test_webapp_*_e2e.py"` (shell and Home, review tasks, Browse / Photo / map / Family, Face labelling, Team and Admin, Find faces).

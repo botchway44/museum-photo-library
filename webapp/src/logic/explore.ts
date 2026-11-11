@@ -1,5 +1,5 @@
 /**
- * Pure helpers for Browse, the Photo page, "looks closer to" and the map. TypeScript port of review_server/static/js/explorelogic.js (same
+ * Pure helpers for Browse, the Photo page, "looks closer to" and the map. TypeScript port of the retired classic explorelogic.js (frozen copy in src/test/oracle) (same
  * parsing, same query building, same limits; explore.parity.test.ts runs both). Wording comes from strings.ts. A link is a PROPOSAL, never an
  * identity, and a name from a file name is provisional.
  */
@@ -64,10 +64,10 @@ export function browseHref(s: Partial<BrowseState>): string {
   return '/browse' + (t ? '?' + t : '');
 }
 export const photoHref = (id: string, back?: string): string => '/photo/' + encodeURIComponent(id) + (back ? '?back=' + encodeURIComponent(back) : '');
-/** A safe "back" target: only a Browse, map or Family screen of this app. */
+/** A safe "back" target: only a Browse, map, Find faces or Family screen of this app. */
 export function safeBack(v: unknown): string {
   const s = String(v || '');
-  return /^\/(browse|graph|family(\/[a-z]+)?)(\?[A-Za-z0-9%_.~=&+:\-]*)?$/.test(s) ? s : '/browse';
+  return /^\/(browse|graph|findfaces|family(\/[a-z]+)?)(\?[A-Za-z0-9%_.~=&+:\-]*)?$/.test(s) ? s : '/browse';
 }
 
 export interface GraphState { center: string; depth: 1 | 2; min: number; album: string; show: string[] }

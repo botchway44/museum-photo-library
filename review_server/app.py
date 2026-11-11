@@ -10,7 +10,7 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
-from review_server import db, errors, packages, routes_admin, routes_annotate, routes_auth, routes_data, routes_explore, routes_home, routes_photosearch, routes_tree, security
+from review_server import db, errors, legacy, packages, routes_admin, routes_annotate, routes_auth, routes_data, routes_explore, routes_home, routes_photosearch, routes_tree, security
 from review_server.config import Settings
 from review_server.middleware import Guard
 
@@ -77,14 +77,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     errors.install(app)
 
     webapp = settings.webapp_dir
-    if webapp and (webapp / "index.html").is_file():  # before "/" so the legacy catch-all mount never shadows it
+    if webapp and (webapp / "index.html").is_file():
         @app.get("/app", include_in_schema=False)
-        def app_slash():  # the "/" mount would otherwise answer /app with a 404
+        def app_slash():  # the mount would otherwise answer /app with a 404
             return RedirectResponse("/app/", status_code=307)
         app.mount("/app", SpaFiles(directory=str(webapp), html=True), name="webapp")
-    static = settings.static_dir
-    if static and (static / "index.html").is_file():
-        app.mount("/", StaticFiles(directory=str(static), html=True), name="static")
+        legacy.install(app)      # "/" and every old page address go to the matching /app screen
     else:
         @app.get("/", include_in_schema=False)
         def fallback():

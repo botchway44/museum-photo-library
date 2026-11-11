@@ -1,4 +1,4 @@
-"""Reference rule for the 'Did you mean ...?' hint of the name combobox (review_server/static/js/namematch.js is a port of this file).
+"""Reference rule for the 'Did you mean ...?' hint of the name combobox (webapp/src/names/nameMatch.ts is a port of this file).
 
 A typed name is 'near' a known name when, ignoring case, accents, punctuation and a leading title (Mr, Mrs, Capt, Dr, ...):
   - both have a given name and a surname,

@@ -34,3 +34,10 @@ test('external openable only for https', () => {
   for (const bad of ['http://example.org', 'file:///x', 'javascript:1', 'mailto:a@b.c', 'https://u:p@x.org', 'x', 5])
     assert.equal(isExternalOpenable(bad), false, String(bad));
 });
+
+test('the app opens at /app/ whatever path was typed (the old page addresses are redirects now)', () => {
+  const { appUrl } = require('../../src/lib/url');
+  assert.equal(appUrl('https://review.example.org/'), 'https://review.example.org/app/');
+  assert.equal(appUrl('https://review.example.org/login.html?next=/x#y'), 'https://review.example.org/app/');
+  assert.equal(appUrl('http://localhost:8000/app'), 'http://localhost:8000/app/');
+});

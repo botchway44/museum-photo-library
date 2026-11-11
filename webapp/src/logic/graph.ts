@@ -1,5 +1,5 @@
 /**
- * Pure logic of the look-alike map: a small deterministic force layout, zoom and pan maths, line styles. TypeScript port of static/js/graphlogic.js
+ * Pure logic of the look-alike map: a small deterministic force layout, zoom and pan maths, line styles. TypeScript port of the retired classic graphlogic.js (frozen copy in src/test/oracle)
  * (graph.parity.test.ts runs both on the same graphs and expects identical positions). Nothing here is random: start positions come from a hash of
  * the node id, so the same graph always settles into the same picture. World point (x, y) is drawn at screen (x * k + vx, y * k + vy).
  */

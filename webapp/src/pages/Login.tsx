@@ -3,7 +3,7 @@ import {useLocation, useNavigate} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {ApiError} from '../api/client';
-import {isClassicPath, nextTarget, useAuth} from '../auth/AuthContext';
+import {nextTarget, useAuth} from '../auth/AuthContext';
 
 export function messageForLogin(e: unknown): string {
   if (e instanceof ApiError) {
@@ -37,7 +37,6 @@ export function Login() {
       setPassword('');
       const next = nextTarget(loc.search);
       if (r.mustChange) navigate('/password' + (next !== '/' ? '?next=' + encodeURIComponent(next) : ''), {replace: true});
-      else if (isClassicPath(next)) window.location.assign(next);
       else navigate(next, {replace: true});
     } catch (e) {
       setPassword('');

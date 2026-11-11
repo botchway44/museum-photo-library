@@ -25,7 +25,7 @@ interface Option { value: string; count: number | null; group: 'suggested' | 'al
 
 /**
  * Name combobox: choose a known name or type your own (WAI-ARIA editable combobox, built on Astryx's useCombobox over a TextInput).
- * Same rules as the classic combobox (static/js/combobox.js):
+ * Same rules as the retired classic combobox:
  *  - typed text is ALWAYS kept as typed; only surrounding and doubled spaces are tidied when the field loses focus;
  *  - the list is plain relevance (prefix, then word start, then inside; ties by photograph count, then A to Z) and never ranks the file
  *    name or any computer suggestion; only the `suggestions` prop adds a separate "Suggested by the computer" group;

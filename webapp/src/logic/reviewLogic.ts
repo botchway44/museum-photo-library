@@ -1,5 +1,5 @@
 /**
- * Pure logic of the four review tasks. TypeScript port of the parts of review_server/static/js/reviewlogic.js, webcore.js and applogic.js that
+ * Pure logic of the four review tasks. TypeScript port of the parts of the offline reviewlogic.js (cv_experiments/js), webcore.js and applogic.js that
  * the screens need (decisions, undo, progress, next unanswered item, milestone, this-session text, why-line preferences, picture fitting).
  * Parity with the classic modules is tested in reviewLogic.parity.test.ts. No DOM, no network, no storage.
  */

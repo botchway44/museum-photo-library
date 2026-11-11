@@ -21,3 +21,4 @@ export const IconExternal = () => <Svg><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h
 export const IconHelp = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01" /></Svg>;
 export const IconFirst = () => <Svg><path d="M6 5v14M18 5l-7 7 7 7" /></Svg>;
 export const IconLast = () => <Svg><path d="M18 5v14M6 5l7 7-7 7" /></Svg>;
+export const IconInfo = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5h.01" /></Svg>;

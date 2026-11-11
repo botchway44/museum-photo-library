@@ -1,5 +1,5 @@
 /**
- * Typed API client. Port of review_server/static/js/api.js, same behaviour:
+ * Typed API client. Port of the retired classic api.js, same behaviour:
  *  - every request sends the session cookie (credentials) and, for state-changing methods, X-CSRF-Token;
  *  - the CSRF token comes from GET /api/me and lives in memory only (never localStorage, never the URL);
  *  - 401 -> onUnauthorized() (the app sends the person to the sign-in screen) and an ApiError;
@@ -75,6 +75,11 @@ export interface RequestOptions {
   noRedirect?: boolean;
   noCsrf?: boolean;
   raw?: boolean;
+  /** A multipart body (package import). */
+  form?: FormData;
+  /** The request body is sent as it is (a photograph for Find faces), with this content type. */
+  rawBody?: boolean;
+  contentType?: string;
   _retried?: boolean;
 }
 
@@ -135,7 +140,9 @@ export function createApi(opts: ApiOptions = {}): Api {
       try { await loadMe(true); } catch { /* the request below reports the real problem */ }
     }
     if (state && csrf) headers['X-CSRF-Token'] = csrf;
-    if (o.body !== undefined) {
+    if (o.form) init.body = o.form;
+    else if (o.rawBody) { headers['Content-Type'] = o.contentType || 'application/octet-stream'; init.body = o.body as BodyInit; }
+    else if (o.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(o.body);
     }

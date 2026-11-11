@@ -1,6 +1,6 @@
 /**
  * Pure helpers for the Family screen: the collection (hierarchy), "looks closer to" (picture tree) and the family tree. TypeScript port of the pure
- * half of static/js/treelogic.js (trees.parity.test.ts runs both). A "looks closer to" branch is the computer's proposal; a family line is something
+ * half of the retired classic treelogic.js (frozen copy in src/test/oracle) (trees.parity.test.ts runs both). A "looks closer to" branch is the computer's proposal; a family line is something
  * reviewers entered (confirmed only when enough agree) and is never worked out from faces; names from file names are provisional.
  */
 export const CONFIRM_MIN = 2;

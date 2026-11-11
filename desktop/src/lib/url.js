@@ -51,4 +51,13 @@ function isExternalOpenable(input) {
   return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname;
 }
 
-module.exports = { validateServerUrl, isExternalOpenable, LOCAL_HOSTS };
+/** The address of the app itself: the site is one app under /app/ (the old page addresses only redirect there). Any path the person typed is replaced by it. */
+function appUrl(serverUrl) {
+  const u = new URL(serverUrl);
+  u.pathname = '/app/';
+  u.search = '';
+  u.hash = '';
+  return u.href;
+}
+
+module.exports = { validateServerUrl, isExternalOpenable, appUrl, LOCAL_HOSTS };

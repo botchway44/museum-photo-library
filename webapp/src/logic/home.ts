@@ -1,6 +1,6 @@
 /**
  * Pure logic of the Home screen: task cards, progress, the person's own pace and the 'continue' pick. TypeScript port of the card half of
- * review_server/static/js/applogic.js (same wording, same numbers; src/logic/home.parity.test.ts runs both on the same fixtures).
+ * the retired classic applogic.js (frozen copy in src/test/oracle) (same wording, same numbers; src/logic/home.parity.test.ts runs both on the same fixtures).
  * Input is GET /api/overview (own progress only). Nothing here stores or sends anything.
  */
 import type {AnnotateSet, Overview, Pace, TaskCounts} from '../api/types';
@@ -119,7 +119,7 @@ export function leftText(id: string, remaining: number, pace?: Pace | null): str
 const ctaText = (s: CardState): string =>
   s === 'new' ? 'Start' : s === 'started' ? 'Continue' : s === 'done' ? 'Look back at your answers' : 'Nothing here yet';
 
-/* These links go to the classic pages (served at the site root); they are absolute so the /app base path never applies. */
+/* These are the old page addresses the logic layer still speaks (compared with the retired classic module in the parity tests); the screens turn them into /app routes with nav.ts `appHref`. */
 export const reviewHref = (id: string, itemId?: string | null): string =>
   '/review.html?task=' + encodeURIComponent(id) + (itemId ? '&item=' + encodeURIComponent(itemId) : '');
 export const annotateHref = (setName: string, imageId?: string | null): string =>
@@ -206,7 +206,7 @@ export function tasksWithWork(ov?: Partial<Overview> | null): number {
   return cards(ov).filter(c => c.progress.remaining > 0).length;
 }
 
-/** "3 answers this session, in about 2 minutes (1 marked not sure or skipped)." from the classic pages' sessionStorage record; '' if none. */
+/** "3 answers this session, in about 2 minutes (1 marked not sure or skipped)." from the review screen's sessionStorage record; '' if none. */
 export function sessionText(s: {start?: number; n?: number; notSure?: number} | null, nowMs: number): string {
   if (!s || !num(s.n)) return '';
   const n = num(s.n);

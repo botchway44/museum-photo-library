@@ -11,6 +11,8 @@ next image in the person's own list (the same ids GET /api/annotate/images alrea
 from __future__ import annotations
 
 import statistics
+import hashlib
+import json
 from datetime import datetime
 from typing import Literal
 
@@ -137,6 +139,57 @@ def _prefs(conn, uid):
     return {"intro_done": got.get("intro_done") == "1", "why_hidden": hidden}
 
 
+# ---------------------------------------------------------------- cover pictures for the Home tiles
+
+COVER_KEYS = ("pair", "label", "dup", "alias", "annotate", "browse", "graph", "family")
+COVER_TASKS = ("pair", "label", "dup", "alias", "annotate")   # tiles whose cover must be unrelated to every question the person is asked
+
+
+def _ids_in(v, out):
+    if isinstance(v, str):
+        out.add(v)
+    elif isinstance(v, (list, tuple)):
+        for x in v:
+            _ids_in(x, out)
+
+
+def queue_images(conn, pid, idx):
+    """Every photograph that any review question or face-labelling image refers to (all four tasks, every reviewer, both sets, the blind subset).
+    A cover is never one of these, so it can neither show the answer to a question nor bias one."""
+    used = {r["image_id"] for r in conn.execute("SELECT image_id FROM annotate_images WHERE package_id=?", (pid,))}
+    for r in conn.execute("SELECT payload_json FROM items WHERE package_id=? AND task IN ('pair','label','dup','alias')", (pid,)):
+        p = json.loads(r["payload_json"])
+        for k in ("ia", "ib", "id", "a", "b"):
+            _ids_in(p.get(k), used)
+        for k in ("fa", "fb"):
+            if isinstance(p.get(k), str) and p[k] in idx.face_image:
+                used.add(idx.face_image[p[k]])
+    return used
+
+
+def covers(request, conn, pkg):
+    """{key: {id, thumb, focus}} for the Home tiles: one fixed, representative, non-blind photograph with a visible face per tile, different for each tile.
+    The pick is a stable hash of the package, the tile and the photograph (the same for every person, every day). Task tiles never use a photograph
+    that appears in any question (see queue_images); when nothing else is left such a tile has no cover and the page draws an illustration. The
+    Explore tiles fall back to any non-blind photograph with a face (those screens show every photograph anyway). No name or file name is returned."""
+    from review_server import routes_explore as ex
+    idx = ex._index(request, conn, pkg)
+    used = queue_images(conn, pkg["package_id"], idx)
+    withface = [i for i, im in idx.images.items() if im.get("faces")]
+    out, taken = {}, set()
+    for key in COVER_KEYS:
+        pools = [[i for i in withface if i not in used and i not in taken]]
+        if key not in COVER_TASKS:
+            pools.append([i for i in withface if i not in taken])
+        for pool in pools:
+            if pool:
+                iid = min(pool, key=lambda i: hashlib.sha256(("%s:%s:%s" % (pkg["package_id"], key, i)).encode()).hexdigest())
+                taken.add(iid)
+                out[key] = {"id": iid, "thumb": ex._thumb(iid), "focus": ex._focus(idx.images[iid])}
+                break
+    return out
+
+
 # ---------------------------------------------------------------- reviewer: own overview and prefs
 
 @router.get("/api/overview")
@@ -145,7 +198,7 @@ def overview(request: Request, conn=Depends(get_conn), auth: Auth = Depends(revi
     pkg = repo.active_package(conn)
     base = {"package_id": None, "contact": contact, "prefs": _prefs(conn, auth.uid), "last_task": None, "last_active_at": None,
             "tasks": {t: {"total": 0, "done": 0, "skipped": 0, "answered": 0, "remaining": 0, "next_item_id": None} for t in tasks.TASKS},
-            "comments": 0, "flags": 0, "annotate": None, "pace": pace_stats([])}
+            "comments": 0, "flags": 0, "annotate": None, "pace": pace_stats([]), "covers": {}}
     if pkg is None:
         return base
     pid = pkg["package_id"]
@@ -160,7 +213,7 @@ def overview(request: Request, conn=Depends(get_conn), auth: Auth = Depends(revi
     c = conn.execute("SELECT SUM(comment<>'') AS c, SUM(flag) AS f FROM comments WHERE user_id=? AND package_id=?", (auth.uid, pid)).fetchone()
     at, last = last_activity(conn, auth.uid, pid)
     base.update(package_id=pid, tasks=prog, comments=c["c"] or 0, flags=c["f"] or 0, annotate=annotate_overview(conn, auth.uid, pid),
-                last_task=last, last_active_at=at, pace=user_pace(conn, auth.uid, pid))
+                last_task=last, last_active_at=at, pace=user_pace(conn, auth.uid, pid), covers=covers(request, conn, pkg))
     return base
 
 

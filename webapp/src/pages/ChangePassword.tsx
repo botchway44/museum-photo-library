@@ -3,7 +3,7 @@ import {useLocation, useNavigate} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {ApiError} from '../api/client';
-import {isClassicPath, nextTarget, useAuth} from '../auth/AuthContext';
+import {nextTarget, useAuth} from '../auth/AuthContext';
 
 export const MIN_LEN = 12;
 
@@ -37,7 +37,7 @@ export function ChangePassword() {
       await changePassword(oldPw, n1);
       setOld(''); setN1(''); setN2('');
       const next = nextTarget(loc.search);
-      if (isClassicPath(next)) window.location.assign(next); else navigate(next, {replace: true});
+      navigate(next, {replace: true});
     } catch (e) {
       setOld(''); setN1(''); setN2('');
       setError(e instanceof ApiError && e.status === 0 ? 'Cannot reach the server. Try again.' : e instanceof Error ? e.message || 'Password not changed.' : 'Password not changed.');

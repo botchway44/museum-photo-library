@@ -264,26 +264,29 @@ class TestAuth(ServerCase):
         from review_server.app import create_app
         from review_server.config import Settings
         from starlette.testclient import TestClient
-        s = Settings(data_dir=self.tmp / "p", env="prod", secret_key="z" * 40, static_dir=self.tmp / "nostatic").validate()
+        s = Settings(data_dir=self.tmp / "p", env="prod", secret_key="z" * 40, webapp_dir=self.tmp / "nowebapp").validate()
         c = TestClient(create_app(s), base_url="https://testserver")
         self.assertIn("max-age", c.get("/healthz").headers["strict-transport-security"])
 
-    def test_static_fallback_and_static_dir(self):
+    def test_root_fallback_without_the_front_end_and_redirect_with_it(self):
         r = self.new_client().get("/")
-        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.status_code, 200)               # no built front end: a plain notice, the server still runs
         self.assertIn("Private museum collection", r.text)
-        sd = self.tmp / "static"
-        sd.mkdir()
-        (sd / "index.html").write_text("<html>login page</html>")
-        (sd / "secret.txt").write_text("x")
+        wd = self.tmp / "webapp"
+        wd.mkdir()
+        (wd / "index.html").write_text("<html>app shell</html>")
+        (wd / "secret.txt").write_text("x")
         from review_server.app import create_app
         from starlette.testclient import TestClient
         s = test_settings(self.tmp / "d3")
-        s.static_dir = sd
+        s.webapp_dir = wd
         c = TestClient(create_app(s), base_url="https://testserver")
-        self.assertIn("login page", c.get("/").text)
+        r = c.get("/", follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (307, "/app/"))
+        self.assertIn("app shell", c.get("/app/").text)
         self.assertEqual(c.get("/..%2f..%2fetc/passwd").status_code, 404)
         self.assertEqual(c.get("/%2e%2e/%2e%2e/etc/passwd").status_code, 404)
+        self.assertEqual(c.get("/secret.txt").status_code, 404)    # nothing outside /app/ is served as a file any more
 
     def test_errors_are_uniform_and_do_not_leak(self):
         a = self.client_for("alice")

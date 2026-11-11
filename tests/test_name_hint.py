@@ -50,9 +50,9 @@ class TestNearScore(unittest.TestCase):
 
 
 class TestGeneratedTable(unittest.TestCase):
-    def test_checked_in_nicknames_js_matches_the_generator(self):
+    def test_checked_in_oracle_nicknames_matches_the_generator(self):
         gen = load_gen()
-        self.assertEqual((ROOT / "review_server" / "static" / "js" / "nicknames.js").read_text(encoding="utf-8"), gen.render(),
+        self.assertEqual((ROOT / "webapp" / "src" / "test" / "oracle" / "nicknames.cjs").read_text(encoding="utf-8"), gen.render(),
                          "run: .venv/bin/python scripts/gen_name_tables.py")
 
     def test_checked_in_nicknames_ts_matches_the_generator(self):
@@ -74,14 +74,14 @@ class TestGeneratedTable(unittest.TestCase):
 
 @unittest.skipIf(NODE is None, "node not installed")
 class TestJsParity(unittest.TestCase):
-    def test_javascript_port_gives_the_same_scores(self):
+    def test_frozen_javascript_port_gives_the_same_scores(self):
         pairs = [(a, b) for a in NAMES for b in NAMES]
         want = [NH.near_score(a, b) for a, b in pairs]
         with tempfile.TemporaryDirectory() as t:
             f = Path(t) / "pairs.json"
             f.write_text(json.dumps(pairs))
             code = ("const NM=require(%s);const p=JSON.parse(require('fs').readFileSync(%s,'utf8'));"
-                    "process.stdout.write(JSON.stringify(p.map(x=>NM.nearScore(x[0],x[1]))))" % (json.dumps(str(ROOT / "review_server/static/js/namematch.js")), json.dumps(str(f))))
+                    "process.stdout.write(JSON.stringify(p.map(x=>NM.nearScore(x[0],x[1]))))" % (json.dumps(str(ROOT / "webapp/src/test/oracle/namematch.cjs")), json.dumps(str(f))))
             r = subprocess.run([NODE, "-e", code], capture_output=True, text=True, cwd=t)
             self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)

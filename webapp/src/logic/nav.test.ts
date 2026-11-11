@@ -6,19 +6,20 @@ describe('menu sections', () => {
     expect(grouped(navEntries('reviewer', true, null)).map(g => g.title)).toEqual(['Review', 'Explore', 'Family']);
     expect(grouped(navEntries('admin', true, null)).map(g => g.title)).toEqual(['Review', 'Explore', 'Family', 'Admin']);
   });
-  it('Face labelling only when the package has it; Find faces only for admins while the switch is on', () => {
+  it('Face labelling only when the package has it; Find faces only while the admin switch is on (then in Explore for everyone)', () => {
     const keys = (r: 'admin' | 'reviewer', a: boolean, f: any) => navEntries(r, a, f).map(e => e.key);
     expect(keys('reviewer', false, null)).not.toContain('annotate');
     expect(keys('reviewer', true, null)).toContain('annotate');
     expect(keys('admin', true, null)).not.toContain('photosearch');
     expect(keys('admin', true, {photo_search: true})).toContain('photosearch');
-    expect(keys('reviewer', true, {photo_search: true})).not.toContain('photosearch');
+    expect(keys('reviewer', true, {photo_search: true})).toContain('photosearch');
+    expect(navEntries('reviewer', true, {photo_search: true}).find(e => e.key === 'photosearch')!.section).toBe('explore');
   });
-  it('no entry says Classic any more for ported screens; the rest are classic pages in the same tab', () => {
+  it('every entry is a screen of this app (no classic pages are left)', () => {
     const e = navEntries('admin', true, {photo_search: true});
-    expect(e.filter(x => x.to).map(x => x.key)).toEqual(['task:pair', 'task:label', 'task:dup', 'task:alias', 'browse', 'graph', 'family']);
-    expect(e.filter(x => !x.to).map(x => x.key)).toEqual(['annotate', 'team', 'admin', 'photosearch']);
-    e.filter(x => !x.to).forEach(x => expect(x.legacy).toMatch(/^\/[a-z]+\.html/));
+    expect(e.map(x => x.key)).toEqual(['task:pair', 'task:label', 'task:dup', 'task:alias', 'annotate', 'browse', 'graph', 'photosearch', 'family', 'team', 'admin']);
+    e.forEach(x => expect(x.to).toMatch(/^\/[a-z]/));
+    expect(e.find(x => x.key === 'annotate')!.to).toBe('/annotate');
   });
   it('maps routes to entries and classic hrefs to app routes', () => {
     expect(keyForPath('/review/dup')).toBe('task:dup');
@@ -28,6 +29,17 @@ describe('menu sections', () => {
     expect(appHref('/review.html?task=pair')).toBe('/app/review/pair');
     expect(appHref('/browse.html')).toBe('/app/browse');
     expect(appHref('/picturetree.html')).toBe('/app/family/picture');
-    expect(appHref('/annotate.html#set=pilot')).toBe('/annotate.html#set=pilot');
+    expect(appHref('/annotate.html#set=pilot&img=img9')).toBe('/app/annotate?set=pilot&img=img9');
+    expect(appHref('/annotate.html')).toBe('/app/annotate');
+    expect(appHref('/team.html')).toBe('/app/team');
+    expect(appHref('/admin.html')).toBe('/app/admin');
+    expect(appHref('/photosearch.html')).toBe('/app/findfaces');
+    expect(appHref('/help.html#photosearch')).toBe('/app/help#photosearch');
+    expect(appHref('/photo.html?id=a%20b&back=%2Fbrowse')).toBe('/app/photo/a%20b?back=%2Fbrowse');
+    expect(appHref('/graph.html?center=img00')).toBe('/app/graph?center=img00');
+    expect(appHref('/home.html')).toBe('/app/');
+    expect(appHref('/somewhere/else')).toBe('/somewhere/else');
+    expect(keyForPath('/annotate')).toBe('annotate');
+    expect(keyForPath('/findfaces')).toBe('photosearch');
   });
 });

@@ -12,11 +12,15 @@ import {BrowseScreen} from './explore/BrowseScreen';
 import {GraphScreen} from './explore/GraphScreen';
 import {PhotoScreen} from './explore/PhotoScreen';
 import {FamilyScreen} from './trees/FamilyScreen';
+import {AnnotateScreen} from './annotate/AnnotateScreen';
+import {TeamScreen} from './admin/TeamScreen';
+import {AdminScreen} from './admin/AdminScreen';
+import {FindFacesScreen} from './findfaces/FindFacesScreen';
 
 /** An old Picture tree address keeps its root (?root=...) on the new tab. */
 function RedirectPicture() { const l = useLocation(); return <Navigate to={'/family/picture' + l.search} replace />; }
 
-/** Routes (paths are relative to the /app base). Screens not migrated yet are not routes: the menu links to their classic pages. */
+/** Routes (paths are relative to the /app base). Every screen of the site is here; the old page addresses are redirected by the server. */
 export function AppRoutes() {
   return (
     <Routes>
@@ -34,6 +38,10 @@ export function AppRoutes() {
           <Route path="/family/:tab?" element={<FamilyScreen />} />
           <Route path="/hierarchy" element={<Navigate to="/family/hierarchy" replace />} />
           <Route path="/picturetree" element={<RedirectPicture />} />
+          <Route path="/annotate" element={<AnnotateScreen />} />
+          <Route path="/team" element={<TeamScreen />} />
+          <Route path="/admin" element={<AdminScreen />} />
+          <Route path="/findfaces" element={<FindFacesScreen />} />
           <Route path="/password" element={<ChangePassword />} />
           <Route path="*" element={<NotFound />} />
         </Route>

@@ -1,7 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {Outlet, useLocation, useNavigate} from 'react-router';
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
 import {IconButton} from '@astryxdesign/core/IconButton';
@@ -14,6 +13,7 @@ import {appHref, grouped, keyForPath, navEntries, type NavEntry} from '../logic/
 import {cards, tasksWithWork} from '../logic/home';
 import {taskTitle} from '../logic/reviewLogic';
 import {S} from '../strings';
+import {Thumb} from '../media/Thumb';
 import {OverlaysProvider, useOverlays} from './Overlays';
 import {MODES, isMode} from '../theme';
 import {useThemeMode} from '../theme/ThemeProvider';
@@ -21,7 +21,7 @@ import {IconBack, IconBell, IconGear, IconHelp, IconHome, IconMenu, IconLogout} 
 
 export const BASENAME = '/app';
 
-const TITLES: Record<string, string> = {'/': 'Home', '/help': 'Help', '/password': 'Change password', browse: 'Browse', graph: 'Look-alike map', family: 'Family'};
+const TITLES: Record<string, string> = {'/': 'Home', '/help': 'Help', '/password': 'Change password', browse: 'Browse', graph: 'Look-alike map', family: 'Family', annotate: 'Face labelling', team: 'Team', admin: 'Admin', photosearch: 'Find faces'};
 export function titleFor(path: string): string {
   if (TITLES[path]) return TITLES[path];
   const m = /^\/review\/([a-z]+)/.exec(path);
@@ -59,8 +59,7 @@ function ShellBody() {
 
   function open(e: NavEntry) {
     setMenu(false);
-    if (e.to) navigate(e.to);
-    else if (e.legacy) window.location.assign(e.legacy);   // not migrated yet: the classic page, same tab
+    navigate(e.to);
   }
   const here = (e: NavEntry) => e.key === keyForPath(loc.pathname);
   const waiting = cards(overview).filter(c => c.progress.remaining > 0);
@@ -105,8 +104,7 @@ function ShellBody() {
             {grouped(entries).map(g => (
               <SideNavSection key={g.section} title={g.title}>
                 {g.items.map(e => (
-                  <SideNavItem key={e.key} label={e.label} size="lg" isSelected={here(e)} href={e.to ? BASENAME + e.to : e.legacy}
-                    endContent={e.legacy ? <Badge label="Classic" /> : undefined}
+                  <SideNavItem key={e.key} label={e.label} size="lg" isSelected={here(e)} href={BASENAME + e.to}
                     onClick={ev => { ev.preventDefault(); open(e); }} />
                 ))}
               </SideNavSection>
@@ -121,6 +119,9 @@ function ShellBody() {
             {waiting.length > 0 && <p className="kiosk-label">{S.notices.waiting}</p>}
             {waiting.map(c => (
               <div className="kiosk-notice-row" key={c.id} data-task={c.id}>
+                <span className="kiosk-notice-pic">{overview?.covers?.[c.id]
+                  ? <Thumb id={overview.covers[c.id].id} alt={S.home.coverAlt} width={96} height={72} pos={overview.covers[c.id].focus ? overview.covers[c.id].focus!.x + '% ' + overview.covers[c.id].focus!.y + '%' : undefined} />
+                  : null}</span>
                 <p><b>{c.title}</b><br /><span className="kiosk-soft">{S.notices.count(c.progress.remaining)}</span></p>
                 <Button label={S.notices.open} variant="primary" size="lg" aria-label={S.notices.open + ': ' + c.title} onClick={() => openTask(c.href)} />
               </div>

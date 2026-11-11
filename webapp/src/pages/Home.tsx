@@ -1,10 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {IconButton} from '@astryxdesign/core/IconButton';
 import {Button} from '@astryxdesign/core/Button';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {useAuth} from '../auth/AuthContext';
 import {useShellData} from '../data/ShellData';
 import {cards, pickContinue, sessionText, type Card} from '../logic/home';
-import {IconChevronRight} from '../layout/icons';
+import {IconChevronRight, IconInfo} from '../layout/icons';
+import type {Cover} from '../api/types';
 import {appHref} from '../logic/nav';
 import {Pager} from './Pager';
 import {useOverlays} from '../layout/Overlays';
@@ -25,55 +28,83 @@ function readSession() {
   }
 }
 
-function TaskTile({c}: {c: Card}) {
-  const p = c.progress, done = p.state === 'done';
+/** What a tile without a photograph shows: a plain picture drawn here (never an empty grey slab). */
+function Illustration({kind}: {kind: string}) {
+  const paths: Record<string, string> = {
+    team: 'M16 70V40M32 70V24M48 70V48M64 70V30M10 74h60',
+    admin: 'M40 14a10 10 0 100 20 10 10 0 000-20zM18 70c0-14 10-24 22-24s22 10 22 24',
+    findfaces: 'M30 16a22 22 0 100 44 22 22 0 000-44zM46 52l20 20',
+    help: 'M40 12a28 28 0 100 56 28 28 0 000-56zM32 32a8 8 0 1114 5c-4 3-6 5-6 10M40 58h.01',
+    pair: 'M26 20a12 12 0 100 24 12 12 0 000-24zM54 20a12 12 0 100 24 12 12 0 000-24zM8 66c0-10 8-16 18-16s18 6 18 16M36 66c0-10 8-16 18-16s18 6 18 16',
+    label: 'M12 22h56v36H12zM20 48h22M20 38h40',
+    dup: 'M14 18h34v34H14zM32 30h34v34H32z',
+    alias: 'M10 28h26M10 52h26M44 28h26M44 52h26M36 28l8 24',
+    annotate: 'M14 14h52v52H14zM26 28h18v18H26z',
+    browse: 'M12 20h56v40H12zM12 48l16-14 14 12 10-8 16 14',
+    graph: 'M20 20a6 6 0 100 12 6 6 0 000-12zM58 18a6 6 0 100 12 6 6 0 000-12zM40 54a6 6 0 100 12 6 6 0 000-12zM25 31l12 24M54 29L43 55M26 24l26-2',
+    family: 'M40 12a6 6 0 100 12 6 6 0 000-12zM20 44a6 6 0 100 12 6 6 0 000-12zM60 44a6 6 0 100 12 6 6 0 000-12zM40 24v10M40 34H20v10M40 34h20v10',
+  };
   return (
-    <AppLink className={'tile' + (done ? ' tile-done' : '')} href={appHref(c.href)} data-task={c.id} data-cta={c.id} aria-label={c.cta + ': ' + c.title}>
-      <span className="tile-art tile-art-ring" aria-hidden="true">
-        <span className="tile-ringbox">
-          <svg className="tile-ring" viewBox="0 0 120 120" focusable="false">
-            <circle className="tile-ring-track" cx="60" cy="60" r="52" />
-            {p.total > 0 && p.pct > 0 && <circle className="tile-ring-bar" cx="60" cy="60" r="52" transform="rotate(-90 60 60)" strokeDasharray={String(Math.round(2 * Math.PI * 52 * (p.total ? p.pct : 0) / 100 * 10) / 10) + ' ' + String(Math.round(2 * Math.PI * 52 * 10) / 10)} />}
-          </svg>
-          <span className="tile-pct">{p.total ? p.pct + '%' : '–'}</span>
-        </span>
-      </span>
-      <span className="tile-scrim">
-        <span className="tile-head"><h3 className="tile-title">{c.title}</h3><IconChevronRight /></span>
-        <span className="tile-sub">{c.sub}</span>
-        <span className="tile-why">{c.why}</span>
-        {p.total > 0 ? (
-          <>
-            <ProgressBar label={c.title + ': ' + p.answered + ' of ' + p.total + ' answered'} isLabelHidden value={p.pct} max={100} variant={done ? 'success' : 'accent'} />
-            <span className="tile-count"><b>{p.answered}</b> of {p.total} {c.kind === 'annotate' ? 'images finished' : 'answered'}{p.notSure ? ' · ' + p.notSure + ' not sure or skipped' : ''}</span>
-          </>
-        ) : <span className="tile-count">Nothing to do here yet.</span>}
-        {c.lines && <span className="tile-lines">{c.lines.map(l => <span key={l.key}>{l.label}: {l.done} of {l.total}</span>)}</span>}
-        <span className="tile-foot" data-measured={c.paceMeasured ? '1' : '0'}>{done ? 'All answered' : p.remaining > 0 ? c.leftText : ''}</span>
-      </span>
-    </AppLink>
+    <svg className="tile-illu" viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={paths[kind] ?? paths.browse} />
+    </svg>
   );
 }
 
-function ExploreTile({id, title, sub, purpose, href, cta, cover}: {id: string; title: string; sub: string; purpose: string; href: string; cta: string; cover?: string}) {
+/** The picture at the top of a tile: the museum photograph chosen by the server for this tile (cropped around its face), else a drawing. */
+function Cover({cover, kind}: {cover?: Cover; kind: string}) {
   return (
-    <AppLink className="tile tile-explore" href={href} data-task={id} data-cta={id} aria-label={cta + ': ' + title}>
-      <span className="tile-art">
-        {cover ? <Thumb id={cover} alt="" width={480} height={360} className="tile-cover" /> : null}
-        <span className="tile-tag" aria-hidden="true">{S.home.optional}</span>
-      </span>
-      <span className="tile-scrim">
-        <span className="tile-head"><h3 className="tile-title">{title}</h3><IconChevronRight /></span>
-        <span className="tile-sub">{sub}</span>
-        <span className="tile-why">{purpose}</span>
-      </span>
-    </AppLink>
+    <span className="tile-art" aria-hidden={cover ? undefined : true}>
+      {cover
+        ? <Thumb id={cover.id} alt={S.home.coverAlt} width={480} height={360} className="tile-cover" pos={cover.focus ? cover.focus.x + '% ' + cover.focus.y + '%' : '50% 28%'} />
+        : <Illustration kind={kind} />}
+    </span>
+  );
+}
+
+const p0 = (c: Card) => (c.progress.remaining > 0 ? c.leftText : '');
+
+function TaskTile({c, cover, onInfo}: {c: Card; cover?: Cover; onInfo(): void}) {
+  const p = c.progress, done = p.state === 'done';
+  return (
+    <div className="tile-wrap">
+      <AppLink className={'tile' + (done ? ' tile-done' : '')} href={appHref(c.href)} data-task={c.id} data-cta={c.id} aria-label={c.cta + ': ' + c.title}>
+        <Cover cover={cover} kind={c.id} />
+        <span className="tile-scrim">
+          <span className="tile-head"><h3 className="tile-title">{c.title}</h3><IconChevronRight /></span>
+          <span className="tile-sub">{c.sub}</span>
+          {p.total > 0 ? (
+            <>
+              <ProgressBar label={c.title + ': ' + p.answered + ' of ' + p.total + ' answered'} isLabelHidden value={p.pct} max={100} variant={done ? 'success' : 'accent'} />
+              <span className="tile-count"><b>{p.answered}</b> of {p.total} {c.kind === 'annotate' ? 'images finished' : 'answered'}{p.notSure ? ' · ' + p.notSure + ' not sure or skipped' : ''}{done ? ' · All answered' : ''}</span>
+            </>
+          ) : <span className="tile-count">Nothing to do here yet.</span>}
+        </span>
+      </AppLink>
+      <IconButton label={'About ' + c.title} icon={<IconInfo />} variant="secondary" size="lg" className="tile-info" data-info={c.id} onClick={onInfo} />
+    </div>
+  );
+}
+
+function ExploreTile({id, title, sub, href, cta, cover, kind = id, onInfo, tag}: {id: string; title: string; sub: string; href: string; cta: string; cover?: Cover; kind?: string; onInfo?(): void; tag?: string}) {
+  return (
+    <div className="tile-wrap">
+      <AppLink className="tile tile-explore" href={href} data-task={id} data-cta={id} aria-label={cta + ': ' + title}>
+        <Cover cover={cover} kind={kind} />
+        <span className="tile-scrim">
+          <span className="tile-head"><h3 className="tile-title">{title}</h3><IconChevronRight /></span>
+          <span className="tile-sub">{sub}</span>
+          {tag && <span className="tile-count">{tag}</span>}
+        </span>
+      </AppLink>
+      {onInfo && <IconButton label={'About ' + title} icon={<IconInfo />} variant="secondary" size="lg" className="tile-info" data-info={id} onClick={onInfo} />}
+    </div>
   );
 }
 
 export function Home() {
   const {user} = useAuth();
-  const {overview: ov, error, loading, reload} = useShellData();
+  const {overview: ov, pkg, error, loading, reload} = useShellData();
   const first = useRef(true);
   useEffect(() => {   // coming back from another screen: fresh numbers (the first load is the shell's own)
     if (first.current) { first.current = false; return; }
@@ -86,13 +117,7 @@ export function Home() {
     if (ov && ov.package_id && !ov.prefs?.intro_done && !tourAsked.current) { tourAsked.current = true; overlays.openTour(); }
   }, [ov, overlays]);
 
-  const {api} = useAuth();
-  const [covers, setCovers] = useState<string[]>([]);
-  useEffect(() => {   // cover pictures come from the ordinary Browse list (the server never lists a blind photograph there)
-    let alive = true;
-    api.get<{items?: {id: string}[]}>('/api/browse', {limit: 6}).then(j => { if (alive) setCovers((j?.items ?? []).map(i => i.id)); }, () => { /* tiles simply have no picture */ });
-    return () => { alive = false; };
-  }, [api]);
+  const [about, setAbout] = useState<null | {title: string; text: string[]}>(null);
   const name = user?.display_name || user?.username || '';
   if (error && !ov) {
     return (
@@ -118,6 +143,7 @@ export function Home() {
   const session = readSession();
   const line = session ? sessionText(session, Date.now()) : '';
   const list = cards(ov);
+  const covers: Record<string, Cover> = ov.covers ?? {};
 
   return (
     <div className="kiosk-home" id="home">
@@ -142,10 +168,17 @@ export function Home() {
         </section>
       </div>
       <Pager label="Tasks and places to explore">
-        {list.map(c => <TaskTile key={c.id} c={c} />)}
-        {S.home.explore.map((x, i) => <ExploreTile key={x.id} id={x.id} title={x.title} sub={x.sub} purpose={x.purpose} href={x.to} cta={x.cta} cover={covers[i]} />)}
-        {user?.role === 'admin' && <ExploreTile id="team" title={S.home.team.title} sub={S.home.team.sub} purpose={S.home.team.purpose} href="/team.html" cta="Open the team page" />}
+        {list.map(c => <TaskTile key={c.id} c={c} cover={covers[c.id]} onInfo={() => setAbout({title: c.title, text: [c.purpose, c.why, ...(c.lines ?? []).map(l => l.label + ': ' + l.done + ' of ' + l.total), p0(c)].filter(Boolean)})} />)}
+        {S.home.explore.map(x => <ExploreTile key={x.id} id={x.id} title={x.title} sub={x.sub} href={x.to} cta={x.cta} cover={covers[x.id]} tag={S.home.optional} onInfo={() => setAbout({title: x.title, text: [x.purpose]})} />)}
+        {user?.role === 'admin' && <ExploreTile id="team" title={S.home.team.title} sub={S.home.team.sub} href="/app/team" cta="Open the team page" onInfo={() => setAbout({title: S.home.team.title, text: [S.home.team.purpose]})} />}
+        {user?.role === 'admin' && <ExploreTile id="admin" title={S.home.admin.title} sub={S.home.admin.sub} href="/app/admin" cta="Open the admin page" onInfo={() => setAbout({title: S.home.admin.title, text: [S.home.admin.purpose]})} />}
+        {pkg?.features?.photo_search && <ExploreTile id="findfaces" title={S.home.find.title} sub={S.home.find.sub} href="/app/findfaces" cta="Open Find faces" kind="findfaces" onInfo={() => setAbout({title: S.home.find.title, text: [S.home.find.purpose]})} />}
+        <ExploreTile id="help" title={S.home.help.title} sub={S.home.help.sub} href="/app/help" cta="Open Help" onInfo={() => setAbout({title: S.home.help.title, text: [S.home.help.purpose]})} />
       </Pager>
+      <Dialog isOpen={!!about} onOpenChange={o => { if (!o) setAbout(null); }} width={520}>
+        <DialogHeader title={about?.title ?? ''} onOpenChange={o => { if (!o) setAbout(null); }} />
+        <div className="kiosk-dialog" id="about-pop">{about?.text.map((t, i) => <p key={i}>{t}</p>)}<Button label={S.common.close} variant="primary" size="lg" onClick={() => setAbout(null)} /></div>
+      </Dialog>
     </div>
   );
 }

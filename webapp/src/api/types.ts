@@ -69,7 +69,10 @@ export interface Overview {
   flags: number;
   annotate: {sets: AnnotateSet[]} | null;
   pace?: Pace;
+  /** One fixed, non-blind photograph per Home tile (never a photograph a question refers to): id, thumbnail path, centre of the largest face in percent. */
+  covers?: Record<string, Cover>;
 }
+export interface Cover { id: string; thumb?: string; focus?: {x: number; y: number} | null }
 
 /** GET /api/package (only what the shell needs). */
 export interface PackageInfo {

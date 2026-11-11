@@ -44,7 +44,6 @@ class Settings:
     secret_key: str = ""
     insecure_cookies: bool = False
     allowed_origins: Tuple[str, ...] = ()
-    static_dir: Path = Path(__file__).resolve().parent / "static"
     webapp_dir: Path = ROOT / "webapp" / "dist"   # built React front end (npm run build in webapp/), served at /app/ when index.html exists
     session_absolute_s: int = 12 * 3600
     session_idle_s: int = 2 * 3600

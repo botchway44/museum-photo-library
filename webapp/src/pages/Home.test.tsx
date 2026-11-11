@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {screen, within} from '@testing-library/react';
+import {screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {ADMIN, fakeApi, me, overview, renderApp} from '../test/helpers';
 import {greeting} from './Home';
@@ -18,10 +18,14 @@ describe('Home', () => {
     const pair = document.querySelector('[data-task="pair"]') as HTMLAnchorElement;
     expect(within(pair).getByRole('heading', {name: 'Same person?'})).toBeInTheDocument();
     expect(pair).toHaveAttribute('href', '/review/pair?item=P7');
-    expect(pair).toHaveTextContent('The computer thinks these two faces may be the same person.');
     expect(pair).toHaveTextContent('3 of 12 answered');
     expect(pair).toHaveTextContent('1 not sure or skipped');
-    expect(pair).toHaveTextContent('9 left, about 4 minutes at a typical pace of 25 seconds each');
+    expect(pair).not.toHaveTextContent('…');
+    // the full reason and the estimate are in the About popup (never cut off with an ellipsis)
+    (document.querySelector('[data-info="pair"]') as HTMLButtonElement).click();
+    const pop = await screen.findByText('The computer thinks these two faces may be the same person. Your answer tells us whether it is right.');
+    expect(pop).toBeInTheDocument();
+    expect(document.getElementById('about-pop')).toHaveTextContent('9 left, about 4 minutes at a typical pace of 25 seconds each');
     const dup = document.querySelector('[data-task="dup"]') as HTMLAnchorElement;
     expect(dup).toHaveTextContent('All answered');
     expect(dup).toHaveAttribute('href', '/review/dup');
@@ -59,8 +63,10 @@ describe('Home', () => {
     renderApp(fakeApi({ov: overview({annotate: ann})}), '/');
     await screen.findByRole('heading', {level: 1, name: /Reviewer One/});
     const t = document.querySelector('[data-task="annotate"]') as HTMLAnchorElement;
-    expect(t).toHaveAttribute('href', '/annotate.html#set=pilot&img=img9');
-    expect(t).toHaveTextContent('First pass, without suggestions: 1 of 2');
+    expect(t).toHaveAttribute('href', '/annotate?set=pilot&img=img9');
+    (document.querySelector('[data-info="annotate"]') as HTMLButtonElement).click();
+    await waitFor(() => expect(document.getElementById('about-pop')).toHaveTextContent('Draw a box'));
+    expect(document.getElementById('about-pop')).toHaveTextContent('First pass, without suggestions: 1 of 2');
   });
 
   it('no package: says so plainly; an error offers Try again', async () => {
@@ -80,5 +86,31 @@ describe('Home', () => {
     expect(layoutFor(880, 600)).toEqual({cols: 2, rows: 1});
     expect(layoutFor(1024, 768)).toEqual({cols: 3, rows: 1});
     expect(layoutFor(1366, 768)).toEqual({cols: 4, rows: 1});
+  });
+
+  it('every tile has a photograph chosen by the server (cropped around its face), a drawing when it has none, and no progress ring', async () => {
+    const covers = {pair: {id: 'c1', thumb: '/media/thumb/c1', focus: {x: 31.5, y: 22}}, browse: {id: 'c2', thumb: '/media/thumb/c2', focus: null}};
+    renderApp(fakeApi({ov: overview({covers})}), '/');
+    await screen.findByRole('heading', {level: 1, name: /Reviewer One/});
+    const pair = document.querySelector('[data-task="pair"]') as HTMLElement;
+    const img = pair.querySelector('img.thumb-img') as HTMLImageElement;
+    expect(img).toHaveAttribute('src', '/media/thumb/c1');
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('width');
+    expect(img).toHaveAttribute('alt', 'A photograph from the museum collection');
+    expect(img.style.objectPosition).toBe('31.5% 22%');
+    expect((document.querySelector('[data-task="browse"] img.thumb-img') as HTMLImageElement).style.objectPosition).toBe('50% 28%');
+    expect(document.querySelector('[data-task="label"] img.thumb-img')).toBeNull();           // no cover for this tile (nothing unrelated to its questions was left)
+    expect(document.querySelector('[data-task="label"] .tile-illu')).not.toBeNull();         // so it shows a drawing, never an empty slab
+    expect(document.querySelector('.tile-ring, .tile-ringbox')).toBeNull();
+    expect(document.body.textContent).not.toContain('…');                                      // no description is cut off with an ellipsis
+  });
+
+  it('Find faces has a tile only while the administrator switch is on; Help always has one', async () => {
+    renderApp(fakeApi({packageInfo: () => Promise.resolve({package_id: 'pkg1', counts: {}, features: {photo_search: true}})}), '/');
+    await screen.findByRole('heading', {level: 1, name: /Reviewer One/});
+    expect(document.querySelector('[data-task="findfaces"]')).toHaveAttribute('href', '/findfaces');
+    expect(document.querySelector('[data-task="help"]')).toHaveAttribute('href', '/help');
+    expect(document.querySelector('[data-task="team"]')).toBeNull();
   });
 });

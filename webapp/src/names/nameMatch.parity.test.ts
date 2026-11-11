@@ -1,11 +1,11 @@
-// The React name matching must give exactly the classic module's answers (review_server/static/js/namematch.js).
+// The React name matching must give exactly the classic module's answers (the retired classic namematch.js (frozen copy in src/test/oracle)).
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import * as NM from './nameMatch';
 
 const require = createRequire(import.meta.url);
-const OLD = require(resolve(__dirname, '../../../review_server/static/js/namematch.js'));
+const OLD = require(resolve(__dirname, '../test/oracle/namematch.cjs'));
 
 const NAMES = [
   {name: 'Mary Coleman', count: 3}, {name: 'Marian Coleman', count: 1}, {name: 'Grace Thompson', count: 5}, {name: 'Gracie Thompson', count: 2},

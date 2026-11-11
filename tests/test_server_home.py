@@ -273,3 +273,75 @@ class TestMigration(ServerCase):
         self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], len(db.MIGRATIONS))
         self.assertIsNotNone(conn.execute("SELECT name FROM sqlite_master WHERE name='user_prefs'").fetchone())
         conn.close()
+
+
+class TestCovers(AnnotateCase):
+    """The Home tile cover pictures: one fixed non-blind photograph per tile, never one a question refers to, never a blind image, no name."""
+
+    def setUp(self):
+        super().setUp()
+        self.alice = self.client_for("alice")
+        self.bob = self.client_for("bob")
+
+    def add_spares(self, n=12):
+        """Photographs with a face that no question refers to (so task tiles can have a cover), inserted next to the package's own images."""
+        pid = self.data["package_id"]
+        c = self.conn()
+        try:
+            for k in range(n):
+                p = dict(id="spare%02d" % k, file="Spare %02d Someone.jpg" % k, cat="identified", lead="Someone Spare", w=400, h=300, search="spare", chain=[],
+                         faces=[dict(id="spare%02d_0" % k, x=10, y=20, w=30, h=40, score=0.9, sug=[])])
+                c.execute("INSERT INTO items(package_id, task, item_id, payload_json) VALUES (?,?,?,?)", (pid, "image", p["id"], json.dumps(p)))
+            c.commit()
+        finally:
+            c.close()
+
+    def covers(self, client=None):
+        return (client or self.alice).get("/api/overview").json()["covers"]
+
+    def test_no_cover_is_a_blind_or_queue_image_and_none_names_anyone(self):
+        self.add_spares()
+        j = self.alice.get("/api/overview")
+        cv = j.json()["covers"]
+        self.assertEqual(set(cv), {"pair", "label", "dup", "alias", "annotate", "browse", "graph", "family"})
+        ids = [v["id"] for v in cv.values()]
+        self.assertEqual(len(ids), len(set(ids)), "a different photograph for every tile")
+        from review_server import routes_home
+        c = self.conn()
+        try:
+            from review_server import routes_explore
+            idx = routes_explore.Index(c, self.data["package_id"])
+            used = routes_home.queue_images(c, self.data["package_id"], idx)
+        finally:
+            c.close()
+        for k, v in cv.items():
+            self.assertNotIn(v["id"], self.blind, k)
+            self.assertTrue(v["id"].startswith("spare"), k)
+            if k in routes_home.COVER_TASKS:
+                self.assertNotIn(v["id"], used, k)
+            self.assertEqual(set(v), {"id", "thumb", "focus"})
+            self.assertEqual(v["thumb"], "/media/thumb/" + v["id"])
+        for leak in ("Someone", "Spare 0", ".jpg", "lead", "name"):
+            self.assertNotIn(leak, json.dumps(cv), leak)
+        for b in self.blind:
+            self.assertNotIn(b, j.text.replace('"next_image_id":"%s"' % b, ""), "a blind id appears in /api/overview only as the person's own next image")
+
+    def test_covers_are_stable_and_the_same_for_everyone(self):
+        self.add_spares()
+        a = self.covers()
+        self.assertEqual(a, self.covers())
+        self.assertEqual(a, self.covers(self.bob))
+
+    def test_answering_does_not_change_the_covers(self):
+        self.add_spares()
+        before = self.covers()
+        q = self.alice.get("/api/tasks/label/queue").json()["item_ids"]
+        self.assertEqual(self.decide(self.alice, "label", q[0], "correct").status_code, 200)
+        self.assertEqual(before, self.covers())
+
+    def test_explore_tiles_fall_back_but_task_tiles_have_no_cover_when_nothing_is_unrelated(self):
+        cv = self.covers()     # no spare photographs: every photograph with a face is in some question or in face labelling
+        for k in ("pair", "label", "dup", "alias", "annotate"):
+            self.assertNotIn(k, cv)
+        for v in cv.values():
+            self.assertNotIn(v["id"], self.blind)

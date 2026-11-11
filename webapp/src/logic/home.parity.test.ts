@@ -1,4 +1,4 @@
-// The React Home must say what the classic Home says. This runs the classic module (review_server/static/js/applogic.js, loaded as the
+// The React Home must say what the classic Home says. This runs the classic module (the retired classic applogic.js (frozen copy in src/test/oracle), loaded as the
 // browser would) and the TypeScript port on the same server payloads and compares the results field by field.
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
@@ -8,7 +8,7 @@ import type {Overview} from '../api/types';
 import {overview} from '../test/helpers';
 
 const require = createRequire(import.meta.url);
-const L = require(resolve(__dirname, '../../../review_server/static/js/applogic.js'));
+const L = require(resolve(__dirname, '../test/oracle/applogic.cjs'));
 
 const ann = {sets: [
   {name: 'pilot', total: 4, complete: 1, remaining: 3, next_image_id: 'img9', blind: {total: 2, done: 1, skipped: 0}, assisted: {total: 4, done: 1, skipped: 1}},

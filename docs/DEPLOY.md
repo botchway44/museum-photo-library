@@ -83,6 +83,10 @@ curl -s http://localhost:18080/healthz
 docker compose -f docker-compose.yml -f docker-compose.local.yml --env-file .env.local down -v   # tear down and delete test volumes
 ```
 
+## One app, old addresses redirect
+
+The site is only the React app under `/app/`. `/` and every old page address (`/index.html`, `/home.html`, `/review.html?task=&item=`, `/browse.html`, `/photo.html?id=`, `/graph.html`, `/hierarchy.html`, `/picturetree.html`, `/family.html`, `/team.html`, `/admin.html`, `/help.html`, `/annotate.html`, `/photosearch.html`, `/login.html`, `/password.html`) answer a 307 redirect to the matching `/app/...` screen, so bookmarks and links in old e-mails keep working; the old scripts and style sheets (`/js/...`, `/css/...`) are gone (404). Caddy needs no change. If the front end was not built into the image (no `webapp/dist/index.html`), `/` shows a one-line notice and `/app/` does not exist: check `docker run --rm museum-review:latest ls /app/webapp/dist`. The Electron shell opens `<server>/app/`.
+
 ## Image contents
 
 The image has two builders: a Node 22 stage runs `npm ci && npm run build` in `webapp/` (needs the npm registry at build time only) and the built static files are copied to `/app/webapp/dist`, where the server serves them at `/app/` (`REVIEW_WEBAPP_DIR` overrides the folder; without an `index.html` there the route does not exist). The final image has no Node, no `node_modules` and no front-end sources; the front end loads no script, style or font from anywhere but the app's own origin, so the strict CSP is unchanged. Rebuild after any change in `webapp/`: `docker compose ... up -d --build`.

@@ -37,6 +37,7 @@ from review_server.deps import Auth, Model, admin, body, get_conn, reviewer
 from review_server.errors import ApiError
 from review_server.routes_explore import (CONFIRM_MIN, ID_RE, NAME_NOTE, SIMILAR_NOTE, Answers, _View, _edge_ok, _group_node, _image_or_404, _index,
                                           _norm, _package, _photo_node, _photo_summary, _thumb, extra_views)
+from review_server.routes_explore import _focus, _face_focus
 
 router = APIRouter()
 admin_router = APIRouter(prefix="/api/admin")
@@ -98,7 +99,7 @@ def _folder_node(h, name):
     named = [k for k in a["people"] if k]
     return {"kind": "folder" if name else "nofolder", "key": "f:" + name, "label": name or "(no album folder)", "album": name,
             "count_people": len(named), "count_photos": len(a["photos"]), "count_faces": h.faces(a["photos"]),
-            "count_unnamed": len(a["people"].get("", [])), "thumb": _thumb(a["photos"][0]), "sample": _sample(h, a["photos"]),
+            "count_unnamed": len(a["people"].get("", [])), "thumb": _thumb(a["photos"][0]), "focus": _focus(h.idx.images[a["photos"][0]]), "sample": _sample(h, a["photos"]),
             "query": {"level": "album", **({"album": name} if name else {"nofolder": 1})}}
 
 
@@ -107,20 +108,20 @@ def _person_node(h, album, key):
     label = h.person_label(key) if key else ""
     q = {"level": "person", **({"album": album} if album else {"nofolder": 1}), **({"person": key} if key else {"unnamed": 1})}
     return {"kind": "person" if key else "unnamed", "key": "p:%s␟%s" % (album, key), "label": label or "(no name in the file name)", "person": key, "album": album,
-            "named": bool(key), "name_note": NAME_NOTE if key else "", "count_photos": len(photos), "count_faces": h.faces(photos), "thumb": _thumb(photos[0]),
+            "named": bool(key), "name_note": NAME_NOTE if key else "", "count_photos": len(photos), "count_faces": h.faces(photos), "thumb": _thumb(photos[0]), "focus": _focus(h.idx.images[photos[0]]),
             "sample": _sample(h, photos), "query": q, "graph_id": "p:" + key if key else ""}
 
 
 def _photo_child(h, iid):
     im = h.idx.images[iid]
     return {"kind": "photo", "key": iid, "id": iid, "label": im["file"] or iid, "name": im["lead"], "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"],
-            "album": im["album"], "count_faces": len(im["faces"]), "thumb": _thumb(iid), "query": {"level": "photo", "image": iid}}
+            "album": im["album"], "count_faces": len(im["faces"]), "thumb": _thumb(iid), "focus": _focus(im), "query": {"level": "photo", "image": iid}}
 
 
 def _face_child(h, im, n, f):
     n_sim = sum(1 for b in h.idx.adj.get(im["id"], {}).values() for l in b if l[0] == f["id"])
     return {"kind": "face", "key": f["id"], "id": f["id"], "image": im["id"], "index": n + 1, "label": "Face %d" % (n + 1), "leaf": True,
-            "box": {"x": f.get("x"), "y": f.get("y"), "w": f.get("w"), "h": f.get("h")}, "n_similar": n_sim, "thumb": _thumb(im["id"])}
+            "box": {"x": f.get("x"), "y": f.get("y"), "w": f.get("w"), "h": f.get("h")}, "n_similar": n_sim, "thumb": _thumb(im["id"]), "focus": _face_focus(f)}
 
 
 @router.get("/api/hierarchy")
@@ -346,7 +347,7 @@ def _person_key(idx, name, rels):
 
 def _person_node_fam(rels, h, key, gen, root):
     g = rels.idx.groups["p:" + key]
-    return {"key": key, "id": "p:" + key, "label": g["label"], "name_note": NAME_NOTE, "count": len(g["photos"]), "thumb": _thumb(g["photos"][0]),
+    return {"key": key, "id": "p:" + key, "label": g["label"], "name_note": NAME_NOTE, "count": len(g["photos"]), "thumb": _thumb(g["photos"][0]), "focus": _focus(rels.idx.images[g["photos"][0]]),
             "generation": gen, "root": root}
 
 
@@ -360,7 +361,7 @@ def relationship_people(request: Request, conn=Depends(get_conn), auth: Auth = D
         if d["status"] in ("confirmed", "proposed"):
             for k in (d["a"], d["b"]):
                 cnt[k][d["status"]] += 1
-    items = [{"key": k, "id": "p:" + k, "name": rels.label(k), "name_note": NAME_NOTE, "thumb": _thumb(idx.groups["p:" + k]["photos"][0]), **v}
+    items = [{"key": k, "id": "p:" + k, "name": rels.label(k), "name_note": NAME_NOTE, "thumb": _thumb(idx.groups["p:" + k]["photos"][0]), "focus": _focus(idx.images[idx.groups["p:" + k]["photos"][0]]), **v}
              for k, v in sorted(cnt.items(), key=lambda kv: (kv[0], kv[0]))]
     return {"items": items[:300], "total": len(items), "note": FAMILY_NOTE, "confirm_min": CONFIRM_MIN, "name_note": NAME_NOTE}
 

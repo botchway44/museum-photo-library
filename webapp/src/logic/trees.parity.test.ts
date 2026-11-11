@@ -4,7 +4,7 @@ import {describe, expect, it} from 'vitest';
 import * as T from './trees';
 
 const require = createRequire(import.meta.url);
-const TL = require(resolve(__dirname, '../../../review_server/static/js/treelogic.js'));
+const TL = require(resolve(__dirname, '../test/oracle/treelogic.cjs'));
 
 const people = [{key: 'a', generation: -1}, {key: 'b', generation: -1}, {key: 'c', generation: 0}, {key: 'd', generation: 0}, {key: 'e', generation: 1}, {key: 'f', generation: 0}];
 const links = [{a: 'a', b: 'c', kind: 'parent'}, {a: 'a', b: 'b', kind: 'spouse'}, {a: 'c', b: 'd', kind: 'sibling'}, {a: 'c', b: 'e', kind: 'parent'}, {a: 'd', b: 'f', kind: 'spouse'}];

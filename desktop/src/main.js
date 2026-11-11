@@ -1,7 +1,7 @@
 'use strict';
 const path = require('node:path');
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
-const { validateServerUrl, isExternalOpenable } = require('./lib/url');
+const { validateServerUrl, isExternalOpenable, appUrl } = require('./lib/url');
 const { handleExternal } = require('./lib/external');
 const guard = require('./lib/guard');
 const { loadConfig, saveConfig } = require('./lib/config');
@@ -64,7 +64,7 @@ function showLocal(file, query) {
 function connect() {
   if (!win) return;
   if (!serverUrl) return showLocal('setup.html');
-  return win.loadURL(serverUrl).catch(() => { /* did-fail-load shows the error page */ });
+  return win.loadURL(appUrl(serverUrl)).catch(() => { /* did-fail-load shows the error page */ });
 }
 
 function senderIsLocal(event) {

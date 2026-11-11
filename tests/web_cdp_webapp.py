@@ -98,7 +98,22 @@ def btn(text, scope="document"):
             "((e.getAttribute('aria-label')||e.textContent).trim()===%s)})[0]" % (scope, json.dumps(text)))
 
 
+def shot(c, name):
+    """Visual audit: with AUDIT_SHOTS=<folder> in the environment, save a PNG of the screen (synthetic data only; the folder is outside the repository)."""
+    import base64
+    import os
+    d = os.environ.get("AUDIT_SHOTS")
+    if not d:
+        return
+    os.makedirs(d, exist_ok=True)
+    time.sleep(0.5)
+    open(os.path.join(d, name + ".png"), "wb").write(base64.b64decode(c.send("Page.captureScreenshot", format="png")["data"]))
+
+
 def set_size(c, w, h, touch):
+    # switch touch emulation off first: after a two-finger gesture Chrome otherwise drops the first touches of the next page (a test-driver quirk, not the app)
+    c.send("Emulation.setTouchEmulationEnabled", enabled=False)
+    time.sleep(0.2)
     c.send("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=bool(touch))
     c.send("Emulation.setTouchEmulationEnabled", enabled=bool(touch), maxTouchPoints=5)
     time.sleep(0.4)
@@ -137,6 +152,20 @@ def console_errors(c):
                 continue
             if "status of 404" in e.get("text", "") and any(x in e.get("url", "") for x in EXPECTED_404_PROBES):
                 continue
+            if "status of 422" in e.get("text", "") and "/api/annotate/images/" in e.get("url", ""):
+                continue   # the deliberate refused-save scenario
+            if any("status of %d" % n in e.get("text", "") for n in (403, 409, 422)) and "/api/admin/" in e.get("url", ""):
+                continue   # deliberate refusals in the Team / Admin scenario (a reviewer opening admin data, a duplicate name, a bad package)
+            if any("status of %d" % n in e.get("text", "") for n in (404, 429)) and e.get("url", "").endswith("/api/photo-search"):
+                continue   # Find faces: off (404) before an administrator switches it on, and the deliberate rate limit (429)
+            if "ERR_INTERNET_DISCONNECTED" in e.get("text", ""):
+                continue   # the deliberate offline scenario
+            if "status of 409" in e.get("text", "") and "/api/annotate/images/" in e.get("url", ""):
+                continue   # the deliberate conflict scenario (a second device saved the same image first)
+            if "status of 403" in e.get("text", "") and "?mode=assisted" in e.get("url", ""):
+                continue   # the deliberate blind probe: the server must refuse the assisted view of a locked blind image
+            if "status of 404" in e.get("text", "") and "/media/caption/" in e.get("url", ""):
+                continue   # the deliberate probe of the caption crop of a locked blind image
             if "status of 404" in e.get("text", "") and e.get("url", "").endswith("/favicon.ico"):
                 continue   # the classic pages (opened once, from the menu) have no icon link; not this app's page
             bad.append("log: %s %s" % (ev["params"]["entry"].get("text", "")[:120], ev["params"]["entry"].get("url", "")))
@@ -238,7 +267,16 @@ def run(c, base, cfg, check):
         vis = c.ev("Array.from(document.querySelectorAll('.kiosk-page:first-child .tile')).filter(function(t){var r=t.getBoundingClientRect();return r.width>40&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}).length")
         check("Home %s: %d tiles on the first page" % ((w, h), EXPECT_TILES[(w, h)]), vis == EXPECT_TILES[(w, h)], str(vis))
         tiles = c.ev("Array.from(document.querySelectorAll('.tile')).map(function(t){return t.getAttribute('data-task')})")
-        check("Home %s: task tiles then explore tiles in the classic order" % ((w, h),), tiles[:4] == ["pair", "label", "dup", "alias"] and "annotate" in tiles and tiles[-1] in ("family", "team"), str(tiles))
+        check("Home %s: task tiles, then Face labelling, the explore tiles and Help last" % ((w, h),), tiles[:4] == ["pair", "label", "dup", "alias"] and tiles[4:8] == ["annotate", "browse", "graph", "family"] and tiles[-1] == "help", str(tiles))
+        pics = c.ev("""Array.from(document.querySelectorAll('.tile')).map(function(t){var im=t.querySelector('img.thumb-img'),a=t.querySelector('.tile-art'),r=a.getBoundingClientRect();
+          return {task:t.getAttribute('data-task'), inview:r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1, img:im?(im.complete&&im.naturalWidth>0):null, w:Math.round(r.width), h:Math.round(r.height), lazy:im?im.getAttribute('loading'):null, dims:im?(im.getAttribute('width')&&im.getAttribute('height')):null,
+                  alt:im?im.getAttribute('alt'):null, ring:!!t.querySelector('svg.tile-ring, .tile-ringbox'), strip:t.querySelector('.tile-scrim').getBoundingClientRect().top>=a.getBoundingClientRect().bottom-1}})""")
+        shown = [x for x in pics if x["w"] > 0 and x["inview"]]
+        check("Home %s: the first page of tiles is in view" % ((w, h),), len(shown) >= 2, str(pics)[:200])
+        check("Home %s: every task and explore tile with a photograph shows it (loaded, lazy, with width and height, a neutral alt text); the others show a drawing, not a grey slab" % ((w, h),),
+              all(x["img"] in (True, None) for x in shown) and all(x["lazy"] == "lazy" and x["dims"] for x in shown if x["img"] is not None) and all(x["alt"] == "A photograph from the museum collection" for x in shown if x["img"] is not None)
+              and all(c.ev("!!document.querySelector('[data-task=%s] .tile-illu')" % x["task"]) for x in shown if x["img"] is None), str(shown)[:400])
+        check("Home %s: no progress ring any more, and the title strip sits below the picture" % ((w, h),), not any(x["ring"] for x in pics) and all(x["strip"] for x in shown), str(pics)[:200])
         bar = c.ev(BAR)
         check("bottom bar %s: back, home | tasks bell, help, settings, sign out; inside the window, no overlap, above nothing else" % ((w, h),),
               bar and bar["n"] == ["Back", "Home", c.ev("document.querySelector('.kiosk-bell button').getAttribute('aria-label')"), "Help", "Settings", None] and bar["left"] == 2 and bar["right"] == 4
@@ -260,7 +298,7 @@ def run(c, base, cfg, check):
     drawer = c.ev("(function(){var d=document.querySelector('[class*=astryx-drawer]');return {text:d.innerText, items:Array.from(d.querySelectorAll('a')).map(function(a){return a.textContent.trim()})}})()")
     for sec in ("Review", "Explore", "Family"):
         check("menu has the section %s" % sec, sec in drawer["text"], drawer["text"][:200])
-    check("menu: four sections at most, only Face labelling is still marked Classic, no Admin section for a reviewer, no Home or Help entry", drawer["text"].count("Classic") == 1 and "Admin" not in drawer["text"].split("\n")[1:] and not any(i.startswith(("Team", "Home", "Help", "Hierarchy", "Picture tree")) for i in drawer["items"]), str(drawer["items"]))
+    check("menu: four sections at most, nothing is marked Classic, Face labelling is there, no Admin section for a reviewer, no Home or Help entry", "Classic" not in drawer["text"] and "Face labelling" in drawer["items"] and "Admin" not in drawer["text"].split("\n")[1:] and not any(i.startswith(("Team", "Home", "Help", "Hierarchy", "Picture tree")) for i in drawer["items"]), str(drawer["items"]))
     s = c.ev(SCROLL)
     check("menu open: page still does not scroll", s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
     small = [t for t in c.ev(TOUCHABLE) if min(t["w"], t["h"]) < 47]
@@ -278,13 +316,18 @@ def run(c, base, cfg, check):
         screen_checks(c, "Help", (w, h), check)
     topics = c.ev("Array.from(document.querySelectorAll('.kiosk-topics button')).length")
     tap(c, btn("Saving and undo"))
-    check("Help: a topic button shows that topic", c.ev("document.querySelector('#help-topic').textContent")=="Saving and undo" and topics == 8)
-    # a classic page link in the menu is a normal page load in the same tab
+    check("Help: a topic button shows that topic", c.ev("document.querySelector('#help-topic').textContent")=="Saving and undo" and topics == 9, str(topics))
+    tap(c, btn("Words we use"))
+    check("Help: the glossary lists the words used on screen, with plain meanings", c.ev("document.querySelectorAll('#glossary dt').length")>=10 and "First pass" in c.ev("document.getElementById('glossary').textContent") and "Looks closer to" in c.ev("document.getElementById('glossary').textContent"))
+    c.goto(app + "help#photosearch")
+    c.wait("document.querySelector('#help-topic')", 10)
+    check("Help: a link such as /app/help#photosearch opens that topic", c.ev("document.querySelector('#help-topic').textContent")=="Find faces")
+    c.ev("window.__marker=1")
+    # Face labelling is a screen of this app now: the menu entry navigates without a page load
     tap(c, btn("Menu")); time.sleep(0.4)
-    c.ev("window.__classic=1")
     tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Face labelling')===0})[0]")
-    c.wait("location.pathname==='/annotate.html'", 10, "classic Face labelling page loads")
-    check("a classic entry leaves the app in the same tab", c.ev("window.__classic===undefined"))
+    c.wait("location.pathname==='/app/annotate' && document.querySelector('.an')", 15, "Face labelling opens in the app")
+    check("Face labelling opens inside the app (no page load)", c.ev("window.__marker===1"))
     c.goto(app)
     c.wait("document.querySelector('#greeting')", 15)
 
@@ -341,11 +384,16 @@ def run(c, base, cfg, check):
         c.wait("location.pathname==='/app/help'", 15)
     c.goto(app)
     c.wait("document.querySelector('#greeting')", 15)
-    check("administrator: Home has a Team tile", c.ev("!!document.querySelector('[data-task=team]')"))
+    check("administrator: Home has Team and Admin tiles that open the React screens", c.ev("!!document.querySelector('[data-task=team]')") and c.ev("document.querySelector('[data-task=team]').getAttribute('href')")=="/app/team" and c.ev("document.querySelector('[data-task=admin]').getAttribute('href')")=="/app/admin")
     c.ev("(function(){%s.click()})()" % btn("Menu"))
     time.sleep(0.5)
     adm = c.ev("document.querySelector('[class*=astryx-drawer]').innerText")
-    check("administrator: menu has the Admin section with Team and Admin", "Admin" in adm and "Team" in adm, adm[:300])
+    check("administrator: menu has the Admin section with Team and Admin, no Classic badge", "Admin" in adm and "Team" in adm and "Classic" not in adm, adm[:300])
+    c.ev("window.__marker=2")
+    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.trim()==='Team'})[0]")
+    c.wait("location.pathname==='/app/team' && document.querySelector('#team-content')", 15, "team screen")
+    check("administrator: Team opens inside the app (no page load)", c.ev("window.__marker===2"))
+    screen_checks(c, "team", (1366, 768), check)
     c.key("Escape")
 
     summary["csp_violations"] = len([x for x in c.diag() if x.startswith("csp:")])

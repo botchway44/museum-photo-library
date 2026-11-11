@@ -4,11 +4,15 @@ This guide is for the person who manages who can use the photo review website. Y
 
 The site is private. Please keep the banner at the top of every page in mind: "Private museum collection - do not share outside the team."
 
+## Where things are (one app, 2026-11-10)
+
+The site is one app with a bottom bar (Back, Home, notifications, Help, Settings, Sign out) and a menu (the three-line button) with four sections: Review, Explore, Family and, for administrators, Admin. The old pages are gone; their addresses redirect to the new screens. Administrators have **Team** (counts, coverage, who has done what, agreement, control items, downloads) and **Admin** (People, Add a person, Face labelling progress and downloads, Agreement, Export, Find faces switch, Photo package) in the Admin section, and tiles for them on Home. Each of these screens shows one section at a time (buttons across the top), so nothing needs scrolling. Passwords you create or reset are shown once in a window and are never kept on the screen afterwards. Everything below still describes the same features; wherever it says "page", read "screen".
+
 ## Signing in
 
 1. Open the website address you were given (it starts with `https://`).
 2. Type your username and password. The first time, the site asks you to choose a new password (the page "Change password").
-3. When you are finished, choose **Log out** (top right), especially on a shared computer.
+3. When you are finished, choose **Sign out** (bottom bar, right), especially on a shared computer.
 
 ### Password rules
 

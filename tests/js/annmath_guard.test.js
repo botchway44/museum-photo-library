@@ -1,10 +1,9 @@
 'use strict';
-// Run: node --test tests/js   Tests the export guard of the local annotation page (and its verbatim copy in the web app).
+// Run: node --test tests/js/*.test.js   Tests the export guard of the local (offline) annotation page.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const M = require(path.join(__dirname, '..', '..', 'cv_experiments', 'js', 'annmath.js'));
-const W = require(path.join(__dirname, '..', '..', 'review_server', 'static', 'js', 'annmath.js'));
 
 const mk = (id, faces, extra) => Object.assign({ id, category: 'album', album: '', w: 1000, h: 800, dw: 500, dh: 400, scale: 0.5, src: id + '.jpg',
   faces: (faces || []).map((b, i) => ({ id: id + '_' + i, box: b, score: 0.9 })) }, extra || {});
@@ -21,7 +20,7 @@ function scenario(M) {
   return st;                                      // e: locked blind-subset image; f: never opened
 }
 
-for (const [name, Mod] of [['local', M], ['web copy', W]]) {
+for (const [name, Mod] of [['local', M]]) {
   test(name + ': guardSummary buckets every unlocked image and counts locked ones apart', () => {
     const g = Mod.guardSummary(scenario(Mod), METAS);
     assert.deepEqual([g.total, g.locked, g.finished, g.notFinished], [5, 1, 0, 5]);

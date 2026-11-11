@@ -2,6 +2,7 @@ import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useS
 import {Navigate, Outlet, useLocation} from 'react-router';
 import {ApiError, createApi, safeNext, type Api} from '../api/client';
 import type {User} from '../api/types';
+import {appHref} from '../logic/nav';
 
 export type AuthStatus = 'loading' | 'in' | 'out';
 
@@ -67,20 +68,11 @@ export function AuthProvider({api = defaultApi, children}: {api?: Api; children:
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** Where to go after signing in: the `next` the guard put in the address, if it is a safe same-site path. */
+/** Where to go after signing in: the `next` the guard put in the address, if it is a safe same-site path. An old classic address (`/review.html?task=pair`) is turned into its screen here. */
 export function nextTarget(search: string): string {
-  return safeNext(new URLSearchParams(search).get('next'), '/');
-}
-
-/** Go to a `next` target: an in-app path goes through the router, a classic page (`/review.html?...`) is a normal page load. */
-export function isClassicPath(p: string): boolean {
-  return /^\/[A-Za-z0-9_-]+\.html([?#]|$)/.test(p);
-}
-
-/** Full page load to a classic page (same tab). */
-export function ClassicRedirect({to}: {to: string}) {
-  useEffect(() => { window.location.assign(to); }, [to]);
-  return <Loading />;
+  let n = safeNext(new URLSearchParams(search).get('next'), '/');
+  if (/^\/[A-Za-z0-9_-]+\.html([?#]|$)/.test(n)) { const a = appHref(n); n = a.startsWith('/app') ? a.slice(4) || '/' : '/'; }
+  return safeNext(n, '/');
 }
 
 const Loading = () => <p className="kiosk-loading" role="status">Loading…</p>;
@@ -110,7 +102,6 @@ export function PublicOnly() {
   if (status === 'loading') return <Loading />;
   if (status === 'in') {
     const next = nextTarget(loc.search);
-    if (!mustChange && isClassicPath(next)) return <ClassicRedirect to={next} />;
     return <Navigate to={mustChange ? '/password' + (next !== '/' ? '?next=' + encodeURIComponent(next) : '') : next} replace />;
   }
   return <Outlet />;

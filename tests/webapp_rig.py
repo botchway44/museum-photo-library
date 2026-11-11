@@ -2,7 +2,6 @@
 a many-photograph alias, 'looks like' neighbours) imported into a REAL review_server serving webapp/dist at /app/.
 Synthetic data only. Run `python tests/webapp_rig.py` to keep such a server up for manual looks (prints the address and the logins)."""
 import os
-import socket
 import subprocess
 import sys
 import tempfile
@@ -13,19 +12,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from annotate_helpers import annotate_images, make_annotate_package  # noqa: E402
-from test_web_layout_e2e import add_neighbors, make_awkward_package  # noqa: E402
-
-
-def free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
+from awkward_package import add_cover_photos, add_neighbors, free_port, make_awkward_package  # noqa: E402
 
 
 class Rig:
     """Start with Rig().start(); .base, .pw, .package (the data.json dict), .log; .stop() when done."""
+
+    env_extra = {}          # extra environment for every command and the server (a subclass can switch a feature on)
+    server_script = None    # a launcher script taking the port (default: `python -m review_server serve`)
 
     def __init__(self, extra=None):
         self.tmp = tempfile.TemporaryDirectory()
@@ -55,21 +49,22 @@ class Rig:
 
     def start(self):
         imgs = annotate_images(3, 3, None, 2)
-        _, self.section = make_annotate_package(self.pkg, imgs, suggest={"controls": ["ann04_0"]})
+        _, self.section = make_annotate_package(self.pkg, imgs, suggest={"controls": ["ann04_0"], "file_faces": {"ann05_0": "fiona file"}, "caption": {"ann05_1": "Cora Caption"}, "caption_crops": {"ann03_0": ("linked", "unlabelled"), "ann03_1": ("ambiguous", "unlabelled")}})
         self.package = make_awkward_package(self.pkg)
         add_neighbors(self.pkg, self.package)
         self.add_albums_and_suggestions()
+        add_cover_photos(self.pkg, self.package)
         if self.extra:
             self.extra(self)
-        self.env = dict(os.environ, REVIEW_INSECURE_COOKIES="1", REVIEW_SECRET_KEY="k" * 40, REVIEW_DATA_DIR=str(self.data_dir), REVIEW_ENV="dev")
+        self.env = dict(os.environ, REVIEW_INSECURE_COOKIES="1", REVIEW_SECRET_KEY="k" * 40, REVIEW_DATA_DIR=str(self.data_dir), REVIEW_ENV="dev", **self.env_extra)
         self.cli("create-admin", "boss", "--display-name", "The Boss", REVIEW_ADMIN_PASSWORD=self.pw["admin"])
         self.cli("create-user", "review1", "--display-name", "Reviewer One", REVIEW_USER_PASSWORD=self.pw["r1"])
         self.cli("create-user", "review2", "--display-name", "Reviewer Two", REVIEW_USER_PASSWORD=self.pw["r2"])
         self.cli("import-package", str(self.pkg))
         port = free_port()
         self.base = "http://127.0.0.1:%d" % port
-        self.srv = subprocess.Popen([sys.executable, "-m", "review_server", "--data-dir", str(self.data_dir), "serve", "--port", str(port)],
-                                    cwd=ROOT, env=self.env, stdout=subprocess.DEVNULL, stderr=open(self.log, "wb"))
+        cmd = [sys.executable, str(ROOT / "tests" / self.server_script), str(port)] if self.server_script else [sys.executable, "-m", "review_server", "--data-dir", str(self.data_dir), "serve", "--port", str(port)]
+        self.srv = subprocess.Popen(cmd, cwd=ROOT, env=self.env, stdout=subprocess.DEVNULL, stderr=open(self.log, "wb"))
         for _ in range(100):
             try:
                 urllib.request.urlopen(self.base + "/healthz", timeout=1)
@@ -82,6 +77,12 @@ class Rig:
         self.srv.terminate()
         self.srv.wait(10)
         self.tmp.cleanup()
+
+
+class PhotoRig(Rig):
+    """The same rig with Find faces switched on in the environment (REVIEW_PHOTO_SEARCH=1) and a FAKE face engine with a synthetic gallery (tests/photosearch_server.py)."""
+    env_extra = {"REVIEW_PHOTO_SEARCH": "1", "PS_PER_MIN": "6"}
+    server_script = "photosearch_server.py"
 
 
 if __name__ == "__main__":

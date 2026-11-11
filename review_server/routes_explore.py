@@ -104,6 +104,8 @@ class Index:
             if im["album"]:
                 g["albums"].add(im["album"])
             self.group_of[iid] = gid
+        for g in self.groups.values():          # where the first photograph's largest face is, for a picture crop (read from the same non-blind images)
+            g["focus"] = _focus(self.images[g["photos"][0]])
         self.gadj = defaultdict(lambda: defaultdict(list))
         for a, row in self.adj.items():
             ga = self.group_of.get(a)
@@ -232,6 +234,15 @@ def _thumb(iid):
 
 def _name_fields(im):
     return {"name": im["lead"], "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"]}
+
+
+def _face_focus(f):
+    """Centre of one face box (percent of the picture) as {x, y}, or None."""
+    try:
+        x, y, w, h = float(f["x"]), float(f["y"]), float(f["w"]), float(f["h"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {"x": round(max(0.0, min(100.0, x + w / 2)), 1), "y": round(max(0.0, min(100.0, y + h / 2)), 1)}
 
 
 def _focus(im):
@@ -510,12 +521,12 @@ def _edges(view, ans, nodes, min_score, show):
 
 def _photo_node(im, depth, center):
     return {"id": im["id"], "kind": "photo", "label": im["lead"] or im["file"], "named": bool(im["lead"]), "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"],
-            "album": im["album"], "thumb": _thumb(im["id"]), "n_faces": len(im["faces"]), "depth": depth, "center": center}
+            "album": im["album"], "thumb": _thumb(im["id"]), "focus": _focus(im), "n_faces": len(im["faces"]), "depth": depth, "center": center}
 
 
 def _group_node(g, depth, center):
     return {"id": g["id"], "kind": g["kind"], "label": g["label"], "named": g["kind"] == "person", "name_note": NAME_NOTE if g["kind"] == "person" else "",
-            "count": len(g["photos"]), "albums": sorted(g["albums"])[:3], "thumb": _thumb(g["photos"][0]), "depth": depth, "center": center}
+            "count": len(g["photos"]), "albums": sorted(g["albums"])[:3], "thumb": _thumb(g["photos"][0]), "focus": g.get("focus"), "depth": depth, "center": center}
 
 
 @router.get("/api/graph")

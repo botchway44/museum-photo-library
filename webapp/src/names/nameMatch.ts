@@ -1,5 +1,5 @@
 /**
- * Name matching for the name combobox (pure, no DOM). TypeScript port of review_server/static/js/namematch.js, same rules and same output
+ * Name matching for the name combobox (pure, no DOM). TypeScript port of the retired classic namematch.js (frozen copy in src/test/oracle), same rules and same output
  * (src/names/nameMatch.parity.test.ts runs the old module and this one on the same inputs).
  *  fold(s)    case, accent and punctuation insensitive key ("Zoe  O'Neil-Smith" -> "zoe oneil smith")
  *  tidy(s)    trims and collapses whitespace only; the spelling is kept exactly as typed

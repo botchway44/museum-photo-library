@@ -4,7 +4,7 @@ import {describe, expect, it} from 'vitest';
 import * as G from './graph';
 
 const require = createRequire(import.meta.url);
-const GL = require(resolve(__dirname, '../../../review_server/static/js/graphlogic.js'));
+const GL = require(resolve(__dirname, '../test/oracle/graphlogic.cjs'));
 
 function sample(n: number) {
   const nodes = Array.from({length: n}, (_, i) => ({id: 'n' + i, kind: (i % 5 === 0 ? 'person' : i % 7 === 0 ? 'album' : 'photo') as 'photo', depth: i === 0 ? 0 : 1 + (i % 2), center: i === 0}));
