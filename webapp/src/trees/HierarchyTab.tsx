@@ -63,7 +63,7 @@ export function HierarchyTab({onPerson}: {onPerson(name: string, to: 'picture' |
         </>}
       </div>
       {err ? <p className="kiosk-error" role="alert">{F.hier.loadFail(err)}</p> : (
-        <PagedGrid total={lvl?.total ?? 0} page={page} setPage={setPage} per={per} onShape={onShape} label={'Inside ' + path[path.length - 1].label} empty={lvl ? F.hier.empty : 'Loading…'}>{kids.map(tile)}</PagedGrid>
+        <PagedGrid total={lvl?.total ?? 0} page={page} setPage={setPage} per={per} onShape={onShape} label={'Inside ' + path[path.length - 1].label} empty={lvl ? F.hier.empty : 'Loading…'} minH={280}>{kids.map(tile)}</PagedGrid>
       )}
       <p className="ex-note">{F.hier.note}</p>
     </div>

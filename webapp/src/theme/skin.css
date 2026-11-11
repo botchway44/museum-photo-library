@@ -1,14 +1,113 @@
-/* THEME SKIN (3 of 3): tablet adjustments on top of the Astryx neutral theme. Unlayered, so these win over every Astryx layer.
- * Colours are NOT set here: light, dark and automatic come from the base theme. To recolour, add token overrides in the marked block.
+/* THEME SKIN (3 of 3): THE PALETTE, in one place, plus the tablet adjustments. Unlayered, so it wins over every Astryx layer.
+ *
+ * ONE theme, no light / dark / automatic: ink-indigo page, warm paper cards, brick terracotta actions, amber highlights.
+ * To change the colours edit ONLY the "palette" block below (the --mp-* values) and, if you like, the section colours.
+ * Everything else (the Astryx tokens, the paper scope, every screen in ../styles/app.css) is derived from those names.
+ * `src/theme/palette.test.ts` reads this file and checks WCAG AA contrast of the text and control pairs, so a palette edit that
+ * makes something unreadable fails `npm test`.
+ *
  * Touch rules: body text 16 px or more, every control at least 48 px, pill shapes, no hover-only behaviour. */
 
 html {
   font-size: 114.5%;                    /* Astryx sizes are rem based: 14 px body becomes 16 px; headings grow with it */
   -webkit-text-size-adjust: 100%;
   touch-action: manipulation;           /* no 300 ms tap delay and no double-tap zoom on controls; pinch zoom stays allowed */
+  color-scheme: light;                  /* one theme: native controls (checkbox, scrollbar, date) are the light kind, they sit on paper */
 }
 
-html [data-astryx-theme] {
+html [data-astryx-theme], :root {
+  /* ======================= PALETTE (edit here) ======================= */
+  --mp-ink:        #14213D;   /* deep ink: page gradient start, text on paper */
+  --mp-indigo:     #1F3A6B;   /* page gradient end, borders on paper, secondary surfaces */
+  --mp-navy-deep:  #0E1830;   /* top bar, bottom bar, menu */
+  --mp-navy-raise: #26457E;   /* raised panels on the page (hero, mode bars, tool buttons) */
+  --mp-cream:      #FBF6EC;   /* page text, paper (cards, tiles, popups, inputs) */
+  --mp-cream-2:    #F1E8D6;   /* paper, second level (strips, table heads, wells) */
+  --mp-cream-line: #D8CBB0;   /* hairlines on paper */
+  --mp-mist:       #D3D9EA;   /* secondary text on the page */
+  --mp-terracotta: #BE4B33;   /* primary buttons, the 'Up next' action (cream text 4.6:1) */
+  --mp-terracotta-ink: #A13D27; /* terracotta used as TEXT or a line on paper */
+  --mp-amber:      #F2A541;   /* badges, progress fill, focus ring, active underline */
+  --mp-amber-ink:  #7F4A00;   /* amber used as TEXT on paper */
+  --mp-green:      #3FA796;   /* 'Saved', confirmed links */
+  --mp-green-ink:  #1D6B5E;   /* green used as TEXT on paper */
+  --mp-green-lite: #7ED6C5;   /* green used as TEXT on the page */
+  --mp-rose:       #D1495B;   /* danger */
+  --mp-rose-ink:   #AC3046;   /* danger as TEXT or a button on paper */
+  --mp-rose-lite:  #FF9DAA;   /* danger as TEXT on the page */
+  --mp-periwinkle: #8FA8E8;   /* admin colour, info */
+  --mp-field-line: #3B5BA5;   /* input border on paper (3:1 against cream) */
+  --mp-scrim:      rgba(8, 14, 32, 0.74);
+
+  /* section colours: used for the tile bands, the top bar line, the menu and the bottom bar, so a colour always means the same part of the site */
+  --sec-review:  var(--mp-terracotta);
+  --sec-explore: var(--mp-green);
+  --sec-family:  var(--mp-amber);
+  --sec-admin:   var(--mp-periwinkle);
+  --sec-help:    #C79BE0;
+  /* the text colour that reads on each section colour (ink on the light ones, cream on terracotta) */
+  --sec-review-on:  var(--mp-cream);
+  --sec-explore-on: var(--mp-ink);
+  --sec-family-on:  var(--mp-ink);
+  --sec-admin-on:   var(--mp-ink);
+  --sec-help-on:    var(--mp-ink);
+  /* ===================== END PALETTE ===================== */
+
+  /* ---- Astryx tokens, page level (ink-indigo, cream text) ---- */
+  --color-background-body: var(--mp-ink);
+  --color-background-surface: var(--mp-navy-raise);
+  --color-background-muted: #1A2C54;
+  --color-background-card: var(--mp-cream);
+  --color-background-popover: var(--mp-cream);
+  --color-accent: var(--mp-terracotta);
+  --color-accent-muted: #3B4B7A;
+  --color-on-accent: var(--mp-cream);
+  --color-neutral: rgba(251, 246, 236, 0.16);
+  --color-overlay: var(--mp-scrim);
+  --color-overlay-hover: rgba(251, 246, 236, 0.10);
+  --color-overlay-pressed: rgba(251, 246, 236, 0.20);
+  --color-tint-hover: rgba(251, 246, 236, 0.10);
+  --color-text-primary: var(--mp-cream);
+  --color-text-secondary: var(--mp-mist);
+  --color-text-disabled: #8E98B4;
+  --color-text-accent: var(--mp-amber);
+  --color-icon-primary: var(--mp-cream);
+  --color-icon-secondary: var(--mp-mist);
+  --color-icon-disabled: #8E98B4;
+  --color-icon-accent: var(--mp-amber);
+  --color-border: #3C5388;
+  --color-border-emphasized: #9FB1DA;
+  --color-skeleton: #2A4274;
+  --color-shadow: rgba(4, 8, 22, 0.55);
+  --color-success: var(--mp-green);
+  --color-on-success: var(--mp-ink);
+  --color-text-success: var(--mp-green-lite);
+  --color-icon-success: var(--mp-green-lite);
+  --color-success-muted: #1F4D55;
+  --color-on-success-muted: var(--mp-cream);
+  --color-border-success: var(--mp-green);
+  --color-error: var(--mp-rose-ink);
+  --color-on-error: var(--mp-cream);
+  --color-text-error: var(--mp-rose-lite);
+  --color-icon-error: var(--mp-rose-lite);
+  --color-error-muted: #5A2A3E;
+  --color-on-error-muted: var(--mp-cream);
+  --color-border-error: var(--mp-rose);
+  --color-warning: var(--mp-amber);
+  --color-on-warning: var(--mp-ink);
+  --color-text-warning: var(--mp-amber);
+  --color-icon-warning: var(--mp-amber);
+  --color-warning-muted: #5C4A3C;
+  --color-on-warning-muted: var(--mp-cream);
+  --color-border-warning: var(--mp-amber);
+  --color-info: var(--mp-periwinkle);
+  --color-on-info: var(--mp-ink);
+  --color-text-info: var(--mp-periwinkle);
+  --color-icon-info: var(--mp-periwinkle);
+  --color-info-muted: #2B4272;
+  --color-on-info-muted: var(--mp-cream);
+  --color-border-info: var(--mp-periwinkle);
+
   /* font: a rounded geometric system stack (nothing is downloaded) */
   --font-family-body: "SF Pro Rounded", ui-rounded, "Avenir Next Rounded", "Nunito", "Avenir Next", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   --font-family-heading: var(--font-family-body);
@@ -18,8 +117,69 @@ html [data-astryx-theme] {
   --font-size-xs: 0.8rem;               /* 14.6 px: tags only */
 
   --radius-element: 9999px;             /* pills: buttons, inputs, segments */
-  --radius-container: 1.25rem;          /* tiles and cards */
+  --radius-container: 1.5rem;           /* tiles and cards */
   --radius-page: 1.75rem;
-
-  /* ---- colour overrides go here (none today): --color-accent, --color-background-body, --color-background-card, ... ---- */
 }
+
+/* ---- PAPER: every surface that is a card, a tile, a popup, a list or a field. The same Astryx tokens, re-pointed at cream and ink, so every Astryx
+ *      component inside (buttons, checkboxes, sliders, segmented controls, tables, toasts, the name list) takes the paper look without its own rules. ---- */
+.paper, .tile, .itile, .nc-pop, dialog, [popover], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"], [class*="astryx-popover"], [class*="astryx-tooltip"],
+.an-panel, .ad-tablewrap, .ad-stat, .ad-explain, .kiosk-glossary > div, .rv-details, .kiosk-callout, .tour-card,
+.gm-msg, .an-note, .kiosk-skip, .rv-toast, .an-toast, .rv-alert, .tile-info, .astryx-drawer:not(.menu-drawer) {
+  --color-background-body: var(--mp-cream);
+  --color-background-surface: var(--mp-cream-2);
+  --color-background-muted: var(--mp-cream-2);
+  --color-background-card: var(--mp-cream);
+  --color-background-popover: var(--mp-cream);
+  --color-accent-muted: #F4D9C9;
+  --color-neutral: rgba(20, 33, 61, 0.09);
+  --color-overlay-hover: rgba(20, 33, 61, 0.07);
+  --color-overlay-pressed: rgba(20, 33, 61, 0.14);
+  --color-tint-hover: rgba(20, 33, 61, 0.07);
+  --color-text-primary: var(--mp-ink);
+  --color-text-secondary: #46506B;
+  --color-text-disabled: #7A8197;
+  --color-text-accent: var(--mp-terracotta-ink);
+  --color-icon-primary: var(--mp-ink);
+  --color-icon-secondary: #46506B;
+  --color-icon-disabled: #7A8197;
+  --color-icon-accent: var(--mp-terracotta-ink);
+  --color-border: var(--mp-cream-line);
+  --color-border-emphasized: var(--mp-field-line);
+  --color-skeleton: #E6DAC2;
+  --color-shadow: rgba(20, 33, 61, 0.28);
+  --color-text-success: var(--mp-green-ink);
+  --color-icon-success: var(--mp-green-ink);
+  --color-success-muted: #D5EEE8;
+  --color-on-success-muted: var(--mp-ink);
+  --color-text-error: var(--mp-rose-ink);
+  --color-icon-error: var(--mp-rose-ink);
+  --color-error-muted: #F8DADF;
+  --color-on-error-muted: var(--mp-ink);
+  --color-text-warning: var(--mp-amber-ink);
+  --color-icon-warning: var(--mp-amber-ink);
+  --color-warning-muted: #FBE6C4;
+  --color-on-warning-muted: var(--mp-ink);
+  --color-text-info: #2F4F9A;
+  --color-icon-info: #2F4F9A;
+  --color-info-muted: #DCE4F7;
+  --color-on-info-muted: var(--mp-ink);
+  color: var(--mp-ink);
+}
+
+/* ---- BARS and the menu: a darker navy, cream icons ---- */
+.kiosk-top, .kiosk-bottom, .kiosk-notice, [class*="astryx-drawer"].menu-drawer {
+  --color-background-surface: #1B2F5C;
+}
+
+/* ---- SECTIONS: data-section="review|explore|family|admin|help" gives a part of the site its colour ---- */
+[data-section="review"]  { --sec: var(--sec-review);  --sec-on: var(--sec-review-on); }
+[data-section="explore"] { --sec: var(--sec-explore); --sec-on: var(--sec-explore-on); }
+[data-section="family"]  { --sec: var(--sec-family);  --sec-on: var(--sec-family-on); }
+[data-section="admin"]   { --sec: var(--sec-admin);   --sec-on: var(--sec-admin-on); }
+[data-section="help"]    { --sec: var(--sec-help);    --sec-on: var(--sec-help-on); }
+[data-section="home"]    { --sec: var(--mp-amber);    --sec-on: var(--mp-ink); }
+
+/* modal pages: cream paper on a dimmed navy scrim */
+dialog { background: var(--mp-cream); color: var(--mp-ink); border: 0; box-shadow: 0 1.5rem 3.5rem rgba(4, 8, 22, 0.5); border-radius: var(--radius-container); }
+dialog::backdrop { background: var(--mp-scrim); }

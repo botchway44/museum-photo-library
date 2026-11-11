@@ -4,7 +4,6 @@ import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {SideNav, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
 import {Button} from '@astryxdesign/core/Button';
 import {useAuth} from '../auth/AuthContext';
@@ -15,8 +14,7 @@ import {taskTitle} from '../logic/reviewLogic';
 import {S} from '../strings';
 import {Thumb} from '../media/Thumb';
 import {OverlaysProvider, useOverlays} from './Overlays';
-import {MODES, isMode} from '../theme';
-import {useThemeMode} from '../theme/ThemeProvider';
+import type {SectionId} from '../theme';
 import {IconBack, IconBell, IconGear, IconHelp, IconHome, IconMenu, IconLogout} from './icons';
 
 export const BASENAME = '/app';
@@ -29,6 +27,17 @@ export function titleFor(path: string): string {
   if (path.startsWith('/photo')) return 'Photograph';
   const k = keyForPath(path);
   return TITLES[k] ?? 'Museum photo review';
+}
+
+/** Which coloured part of the site a screen belongs to (theme/skin.css: --sec-*). Used for the top bar line, the menu and the bottom bar. */
+export function sectionOf(path: string): SectionId {
+  if (path === '/' || path === '') return 'home';
+  if (/^\/(review|annotate)/.test(path)) return 'review';
+  if (/^\/(browse|photo|graph|findfaces)/.test(path)) return 'explore';
+  if (/^\/(family|hierarchy|picturetree)/.test(path)) return 'family';
+  if (/^\/(team|admin)/.test(path)) return 'admin';
+  if (/^\/help/.test(path)) return 'help';
+  return 'home';
 }
 
 export function Shell() {
@@ -46,7 +55,6 @@ function ShellBody() {
   const overlays = useOverlays();
   const [settings, setSettings] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
-  const {mode, setMode} = useThemeMode();
   const main = useRef<HTMLElement>(null);
 
   // a screen change moves focus to the screen (keyboard and screen-reader users start at the top of the new content)
@@ -70,7 +78,7 @@ function ShellBody() {
   }
 
   return (
-    <div className="kiosk">
+    <div className="kiosk" data-section={sectionOf(loc.pathname)}>
       <a className="kiosk-skip" href="#main" onClick={ev => { ev.preventDefault(); main.current?.focus(); }}>Skip to the content</a>
       <div className="kiosk-notice" role="note">Private museum collection - do not share outside the team.</div>
       <header className="kiosk-top">
@@ -82,14 +90,14 @@ function ShellBody() {
         <nav className="kiosk-bottom" aria-label="Tools">
           <div className="kiosk-group">
             <IconButton label="Back" icon={<IconBack />} variant="ghost" size="lg" isDisabled={!canGoBack} onClick={() => navigate(-1)} />
-            <IconButton label="Home" icon={<IconHome />} variant="ghost" size="lg" onClick={() => navigate('/')} />
+            <IconButton label="Home" icon={<IconHome />} variant="ghost" size="lg" className={'kiosk-tool' + (loc.pathname === '/' ? ' here' : '')} aria-current={loc.pathname === '/' ? 'page' : undefined} onClick={() => navigate('/')} />
           </div>
           <div className="kiosk-group">
             <span className="kiosk-bell">
               <IconButton label={count ? 'Tasks with questions left: ' + count : 'No tasks with questions left'} icon={<IconBell />} variant="ghost" size="lg" onClick={() => setNotices(true)} />
               {count > 0 && <span className="kiosk-count" aria-hidden="true">{count}</span>}
             </span>
-            <IconButton label="Help" icon={<IconHelp />} variant="ghost" size="lg" onClick={() => navigate('/help')} />
+            <IconButton label="Help" icon={<IconHelp />} variant="ghost" size="lg" className={'kiosk-tool' + (loc.pathname === '/help' ? ' here' : '')} aria-current={loc.pathname === '/help' ? 'page' : undefined} onClick={() => navigate('/help')} />
             <IconButton label="Settings" icon={<IconGear />} variant="ghost" size="lg" onClick={() => setSettings(true)} />
             <Button label="Sign out" icon={<IconLogout />} variant="ghost" size="lg" onClick={() => setConfirmOut(true)} />
           </div>
@@ -98,13 +106,13 @@ function ShellBody() {
 
       {!mustChange && (
         <>
-        <Drawer isOpen={menu} onOpenChange={setMenu} side="start" label="Sections" width={340}>
+        <Drawer isOpen={menu} onOpenChange={setMenu} side="start" label="Sections" width={340} className="menu-drawer">
           <DrawerHeader title="Museum photo review" onOpenChange={setMenu} />
           <SideNav>
             {grouped(entries).map(g => (
-              <SideNavSection key={g.section} title={g.title}>
+              <SideNavSection key={g.section} title={g.title} className="menu-sec" data-section={g.section}>
                 {g.items.map(e => (
-                  <SideNavItem key={e.key} label={e.label} size="lg" isSelected={here(e)} href={BASENAME + e.to}
+                  <SideNavItem key={e.key} label={e.label} size="lg" isSelected={here(e)} data-section={g.section} href={BASENAME + e.to}
                     onClick={ev => { ev.preventDefault(); open(e); }} />
                 ))}
               </SideNavSection>
@@ -132,10 +140,6 @@ function ShellBody() {
         <Dialog isOpen={settings} onOpenChange={setSettings} width={440}>
           <DialogHeader title="Settings" onOpenChange={setSettings} />
           <div className="kiosk-dialog">
-            <p className="kiosk-label">Colours</p>
-            <SegmentedControl label="Colours" value={mode} layout="fill" size="lg" onChange={v => { if (isMode(v)) setMode(v); }}>
-              {MODES.map(m => <SegmentedControlItem key={m.id} value={m.id} label={m.label} />)}
-            </SegmentedControl>
             <p className="kiosk-label">Account</p>
             <p className="kiosk-soft">Signed in as {user?.display_name || user?.username}.</p>
             <Button label="Change password" variant="secondary" size="lg" onClick={() => { setSettings(false); navigate('/password'); }} />

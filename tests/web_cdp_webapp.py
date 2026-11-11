@@ -53,6 +53,25 @@ BAR = r"""(function(){
 })()"""
 
 
+# the palette as it is painted: computed colours of the main surfaces, and the contrast of the text that sits on them (WCAG relative luminance)
+COLOURS = r"""(function(){
+  function rgb(s){var m=/rgba?\((\d+), (\d+), (\d+)/.exec(s);return m?[+m[1],+m[2],+m[3]]:null}
+  function L(c){var f=function(v){v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)};return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2])}
+  function cr(a,b){var x=L(a),y=L(b);if(x<y){var t=x;x=y;y=t}return (x+0.05)/(y+0.05)}
+  function cs(sel){var e=document.querySelector(sel);return e?getComputedStyle(e):null}
+  var top=cs('.kiosk-top'), bot=cs('.kiosk-bottom'), tile=cs('.tile'), title=cs('.tile-title'), primary=cs('.astryx-button[data-variant=primary]'), ratios={}, out={};
+  out.topBg=top&&top.backgroundColor; out.botBg=bot&&bot.backgroundColor; out.tileBg=tile&&tile.backgroundColor; out.tileInk=title&&title.color; out.primaryBg=primary&&primary.backgroundColor; out.primaryFg=primary&&primary.color;
+  out.bodyImage=getComputedStyle(document.body).backgroundImage.slice(0,40);
+  if(top) ratios['top bar title']=cr(rgb(cs('.kiosk-screen').color),rgb(top.backgroundColor));
+  if(tile&&title) ratios['tile title on its strip']=cr(rgb(title.color),rgb(cs('.tile-scrim').backgroundColor));
+  if(primary) ratios['primary button text']=cr(rgb(primary.color),rgb(primary.backgroundColor));
+  var h=cs('#greeting'); if(h) ratios['page heading on the page']=cr(rgb(h.color),[20,33,61]);
+  out.ratios=ratios;
+  out.ok=out.topBg==='rgb(14, 24, 48)'&&out.botBg==='rgb(14, 24, 48)'&&(!tile||out.tileBg==='rgb(251, 246, 236)')&&(!primary||out.primaryBg==='rgb(190, 75, 51)')&&out.bodyImage.indexOf('linear-gradient')===0;
+  return out;
+})()"""
+
+
 # every text field: ONE pill border (the wrapper's), the inner native input borderless, transparent, inside the wrapper, with >= 1 rem left padding on the wrapper,
 # the caret button (combobox) inside the wrapper and centred vertically, and the wrapper at least 48 px high. Only fields that are on screen (or in the open popup).
 FIELDS = r"""(function(){
@@ -338,21 +357,29 @@ def run(c, base, cfg, check):
     ring = c.ev("(function(){var cs=getComputedStyle(document.activeElement);return cs.outlineStyle!=='none'&&parseFloat(cs.outlineWidth)>=2})()")
     check("keyboard: the focused control shows a focus ring", ring)
 
-    # ---- settings: colour mode, remembered; dark and light both fit
+    # ---- settings: ONE theme. No colour-mode control, nothing stored, the system's dark / light setting changes nothing
     set_size(c, 1366, 768, False)
-    c.click_js = None
     c.ev("(function(){var b=%s;b.click()})()" % btn("Settings"))
-    c.wait("document.querySelectorAll('button[role=radio]').length>=3", 5, "settings dialog")
-    for mode in ("Dark", "Light"):
-        c.ev("(function(){var l=Array.from(document.querySelectorAll('button[role=radio]')).filter(function(x){return x.textContent.trim()===%s})[0];l.click()})()" % json.dumps(mode))
-        time.sleep(0.3)
-        scheme = c.ev("document.documentElement.getAttribute('data-theme')||getComputedStyle(document.documentElement).colorScheme")
-        check("colour mode %s is applied" % mode, mode.lower() in str(scheme), str(scheme))
-        check("colour mode %s is remembered in this browser" % mode, c.ev("localStorage.getItem('museum-review-mode-v1')") == mode.lower())
-        s = c.ev(SCROLL)
-        check("settings open in %s: page does not scroll" % mode, s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
+    c.wait("document.querySelector('dialog[open] #nav-tour')", 5, "settings dialog")
+    check("settings: no light / dark / automatic control any more (no radio group, no Colours heading)", c.ev("document.querySelectorAll('dialog[open] [role=radio]').length") == 0 and "Colours" not in c.ev("document.querySelector('dialog[open]').innerText"))
+    check("settings: still offers Change password, the quick tour and the shortcuts", all(t in c.ev("document.querySelector('dialog[open]').innerText") for t in ("Change password", "Show the quick tour", "Keyboard shortcuts")))
+    check("settings: no colour-mode preference is stored in this browser", c.ev("localStorage.getItem('museum-review-mode-v1')") is None)
+    s = c.ev(SCROLL)
+    check("settings open: page does not scroll", s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
+    pop = c.ev("(function(){var d=getComputedStyle(document.querySelector('dialog[open]'));return {bg:d.backgroundColor,fg:d.color}})()")
+    check("settings: the popup is cream paper with ink text", pop["bg"] == "rgb(251, 246, 236)" and pop["fg"] == "rgb(20, 33, 61)", str(pop))
     c.key("Escape")
     c.wait("!document.querySelector('dialog[open]')", 5)
+    look = lambda: c.ev(COLOURS)
+    base_look = look()
+    for scheme in ("dark", "light"):
+        c.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+        time.sleep(0.3)
+        check("one theme: the system setting '%s' changes no colour on screen" % scheme, look() == base_look, str((look(), base_look)))
+    c.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": ""}])
+    check("the palette is on screen: ink page, darker navy bars, cream tiles with ink text, terracotta primary button, amber progress / active underline", base_look["ok"], str(base_look))
+    for name, ratio in base_look["ratios"].items():
+        check("live contrast %s is at least 4.5:1 (%.2f)" % (name, ratio), ratio >= 4.5, str(ratio))
 
     # ---- reduced motion
     c.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])

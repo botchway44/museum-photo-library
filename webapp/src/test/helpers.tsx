@@ -60,7 +60,7 @@ export function fakeApi(over: Partial<Api> & {signedOut?: boolean; meValue?: Me;
 
 export function renderApp(api: Api, path = '/') {
   return render(
-    <ThemeProvider initial="light">
+    <ThemeProvider>
       <LinkProvider component={AppLink}>
         <MemoryRouter initialEntries={[path]}>
           <AuthProvider api={api}><AppRoutes /></AuthProvider>

@@ -174,7 +174,7 @@ export const S = {
     team: {title: 'Team', sub: 'How far everyone has got', purpose: 'See how far each reviewer has got, where reviewers agree, and download the answers.'},
     admin: {title: 'Admin', sub: 'People, exports and photo package', purpose: 'Add people, reset a password, download the answers and load a new photo package.'},
     find: {title: 'Find faces', sub: 'Search with your own photograph', purpose: 'Choose one photograph of your own and see which faces of the collection look closer to the faces in it. The photograph is not kept.'},
-    help: {title: 'Help', sub: 'What each task is, and the words we use', purpose: 'Plain explanations of every task, how saving and Undo work, and who to ask.'},
+    help: {title: 'Help', sub: 'Tasks, words and who to ask', purpose: 'Plain explanations of every task, how saving and Undo work, and who to ask.'},
     coverAlt: 'A photograph from the museum collection',
     optional: 'Optional',
   },

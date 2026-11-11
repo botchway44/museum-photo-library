@@ -198,7 +198,7 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
           <span className={'an-decision ' + decided + (started ? ' started' : '')} id="decision">
             {decided === 'done' ? A.decisionDone : decided === 'skip' ? A.decisionSkip + (img.skip_reason ? ': ' + (A.skipReasons.find(r => r[0] === img.skip_reason)?.[1] ?? img.skip_reason) : '') : A.decisionNone}{started ? A.decisionStarted : ''}
           </span>
-          <Button label={A.done} id="b-done" variant={decided === 'done' ? 'primary' : 'secondary'} aria-pressed={decided === 'done'} size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.decide('done')} />
+          <Button label={A.done} id="b-done" variant={decided === 'skip' ? 'secondary' : 'primary'} aria-pressed={decided === 'done'} size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.decide('done')} />
           <Button label={A.noFaces} id="b-nofaces" variant={decided === 'skip' && img.skip_reason === 'no-faces-visible' ? 'primary' : 'secondary'} size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.decide('skip', 'no-faces-visible')} />
           <Button label={decided === 'skip' ? A.changeReason : A.skip} id="b-skip" variant="secondary" size="lg" isDisabled={ctrl.blocked} onClick={() => setPopup('skip')} />
           <Button label={A.undo} id="b-undo" variant="ghost" size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.undoLast()} />

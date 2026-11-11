@@ -37,7 +37,7 @@ See [the build plan](docs/BUILD_PLAN.md) for the task breakdown, [the plan](docs
 
 ## React front end (webapp/)
 
-The review web app is ONE app: the React 19 + Astryx design system front end (TypeScript, Vite) in `webapp/`, served by the FastAPI server at `/app/`. The site root `/` and every address of the old plain-HTML pages (`home.html`, `review.html?task=...`, `annotate.html`, `team.html`, `admin.html`, ...) redirect to the matching `/app/...` screen (`review_server/legacy.py`); the old pages themselves are gone. `/api`, `/media` and `/healthz` are unchanged, and the offline review package and annotation page (`cv_experiments`) are untouched. Details: the "React front end" sections of [docs/HANDOFF.md](docs/HANDOFF.md).
+The review web app is ONE app: the React 19 + Astryx design system front end (TypeScript, Vite) in `webapp/`, served by the FastAPI server at `/app/`. The site root `/` and every address of the old plain-HTML pages (`home.html`, `review.html?task=...`, `annotate.html`, `team.html`, `admin.html`, ...) redirect to the matching `/app/...` screen (`review_server/legacy.py`); the old pages themselves are gone. `/api`, `/media` and `/healthz` are unchanged, and the offline review package and annotation page (`cv_experiments`) are untouched. The app has ONE colour theme (ink-indigo page, cream paper cards, terracotta and amber accents; no light / dark switch). The whole palette is the `--mp-*` block at the top of `webapp/src/theme/skin.css`; `npm test` checks WCAG AA contrast from it. Details: the "React front end" and "One colour theme" sections of [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ```sh
 cd webapp

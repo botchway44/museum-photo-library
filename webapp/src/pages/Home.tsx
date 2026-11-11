@@ -64,11 +64,23 @@ function Cover({cover, kind}: {cover?: Cover; kind: string}) {
 
 const p0 = (c: Card) => (c.progress.remaining > 0 ? c.leftText : '');
 
+/** Which coloured part of the site a Home tile belongs to; its band says so in words (and the menu and bars use the same colour). */
+const TILE_SECTION: Record<string, {section: 'review' | 'explore' | 'family' | 'admin' | 'help'; label: string}> = {
+  pair: {section: 'review', label: 'Review'}, label: {section: 'review', label: 'Review'}, dup: {section: 'review', label: 'Review'}, alias: {section: 'review', label: 'Review'}, annotate: {section: 'review', label: 'Review'},
+  browse: {section: 'explore', label: 'Explore'}, graph: {section: 'explore', label: 'Explore'}, findfaces: {section: 'explore', label: 'Explore'},
+  family: {section: 'family', label: 'Family'}, team: {section: 'admin', label: 'Admin'}, admin: {section: 'admin', label: 'Admin'}, help: {section: 'help', label: 'Help'},
+};
+function Band({id}: {id: string}) {
+  const t = TILE_SECTION[id];
+  return t ? <span className="tile-band" aria-hidden="true">{t.label}</span> : null;
+}
+
 function TaskTile({c, cover, onInfo}: {c: Card; cover?: Cover; onInfo(): void}) {
   const p = c.progress, done = p.state === 'done';
   return (
-    <div className="tile-wrap">
+    <div className="tile-wrap" data-section={TILE_SECTION[c.id]?.section}>
       <AppLink className={'tile' + (done ? ' tile-done' : '')} href={appHref(c.href)} data-task={c.id} data-cta={c.id} aria-label={c.cta + ': ' + c.title}>
+        <Band id={c.id} />
         <Cover cover={cover} kind={c.id} />
         <span className="tile-scrim">
           <span className="tile-head"><h3 className="tile-title">{c.title}</h3><IconChevronRight /></span>
@@ -88,8 +100,9 @@ function TaskTile({c, cover, onInfo}: {c: Card; cover?: Cover; onInfo(): void}) 
 
 function ExploreTile({id, title, sub, href, cta, cover, kind = id, onInfo, tag}: {id: string; title: string; sub: string; href: string; cta: string; cover?: Cover; kind?: string; onInfo?(): void; tag?: string}) {
   return (
-    <div className="tile-wrap">
+    <div className="tile-wrap" data-section={TILE_SECTION[id]?.section}>
       <AppLink className="tile tile-explore" href={href} data-task={id} data-cta={id} aria-label={cta + ': ' + title}>
+        <Band id={id} />
         <Cover cover={cover} kind={kind} />
         <span className="tile-scrim">
           <span className="tile-head"><h3 className="tile-title">{title}</h3><IconChevronRight /></span>

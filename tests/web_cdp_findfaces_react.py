@@ -139,7 +139,7 @@ def run(c, rig, picture, textfile, check):
     c.ev("document.getElementById('ps-go').click()")
     c.wait("document.getElementById('ps-sum').textContent.indexOf('You have searched a lot')>=0", 10, "limit on a fresh screen")
     check("rate limit: on a fresh screen nothing is shown for a refused search", c.ev("document.querySelectorAll('#ps-list .ff-row').length") == 0)
-    check("nothing about the upload is in the address, sessionStorage or localStorage", c.ev("location.search===''&&!Array.from({length:sessionStorage.length},function(_,i){return sessionStorage.key(i)}).some(function(k){return /photo|upload|search/i.test(k)})&&localStorage.getItem('museum-review-mode-v1')!==undefined&&!Object.keys(localStorage).some(function(k){return /photo|upload|search/i.test(k)})"))
+    check("nothing about the upload is in the address, sessionStorage or localStorage", c.ev("location.search===''&&!Array.from({length:sessionStorage.length},function(_,i){return sessionStorage.key(i)}).some(function(k){return /photo|upload|search/i.test(k)})&&!Object.keys(localStorage).some(function(k){return /photo|upload|search/i.test(k)})"))
     c.goto(base + "/app/findfaces")
     c.wait("document.querySelector('#ps-choose')", 15)
     choose(c, textfile)

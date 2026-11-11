@@ -213,6 +213,7 @@ def run(c, base, cfg, check):
 
     # ---------------------------------------------------------------- draw with the mouse, name, certainty, evidence
     drag_mouse(c, (45, 45), (120, 120))
+    WA.shot(c, "annotate_blind_box_synthetic")
     check("blind: a box was drawn (one chip, one box on the picture, selected)", len(chips(c)) == 1 and c.ev("document.querySelectorAll('#overlay g').length") == 1 and c.ev("document.querySelector('#overlay g').getAttribute('data-sel')") == "1")
     check("blind: the panel opens with Delete and without Accept / Reject (a box you drew needs no answer)", c.ev("!!document.getElementById('f-del') && !document.getElementById('b-accepted')"))
     set_react(c, ".an-panel .nc-field input", HOSTILE_NAME)
@@ -441,6 +442,7 @@ def run_suggest(c, base, cfg, check):
     st = c.ev("(function(){var rows=[].map.call(document.querySelectorAll('#sug .sugrow'),function(r){var im=r.querySelector('img');return {text:r.textContent,img:im?(im.complete&&im.naturalWidth>0):null}});return {rows:rows,text:document.getElementById('sug').textContent}})()")
     check("suggest: the panel shows its candidates, each with a loaded reference crop", len(st["rows"]) >= 3 and all(x["img"] for x in st["rows"] if x["img"] is not None), json.dumps(st)[:300])
     check("suggest: nothing says 'control', 'deliberate' or shows a score", all(w not in st["text"].lower() for w in ("control", "deliberate", "score")) and "0." not in st["text"])
+    WA.shot(c, "annotate_suggestions_synthetic")
     yes0 = c.ev("document.querySelector('#sug .sugrow button').textContent")
     c.ev("document.querySelector('#sug .sugrow button').click()")
     name = yes0[len("Yes, "):]

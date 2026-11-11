@@ -1,21 +1,8 @@
-import {createContext, useCallback, useContext, useMemo, useState, type ReactNode} from 'react';
+import type {ReactNode} from 'react';
 import {Theme} from '@astryxdesign/core/theme';
-import {appTheme, loadMode, saveMode, type Mode} from './index';
+import {appTheme, THEME_MODE} from './index';
 
-interface ModeValue {
-  mode: Mode;
-  setMode(m: Mode): void;
-}
-const Ctx = createContext<ModeValue>({mode: 'system', setMode: () => {}});
-export const useThemeMode = () => useContext(Ctx);
-
-export function ThemeProvider({children, initial}: {children: ReactNode; initial?: Mode}) {
-  const [mode, setModeState] = useState<Mode>(() => initial ?? loadMode());
-  const setMode = useCallback((m: Mode) => { setModeState(m); saveMode(m); }, []);
-  const value = useMemo(() => ({mode, setMode}), [mode, setMode]);
-  return (
-    <Ctx.Provider value={value}>
-      <Theme theme={appTheme} mode={mode}>{children}</Theme>
-    </Ctx.Provider>
-  );
+/** The one theme. (There is no colour-mode choice any more: see theme/index.ts and theme/skin.css.) */
+export function ThemeProvider({children}: {children: ReactNode}) {
+  return <Theme theme={appTheme} mode={THEME_MODE}>{children}</Theme>;
 }

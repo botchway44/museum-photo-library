@@ -570,4 +570,161 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--color-text-sec
 .ff-row .itile-desc { white-space: normal; -webkit-line-clamp: 3 !important; line-height: 1.25; }
 
 /* every Home tile has the same strip under its picture, so all the pictures in a row are the same height */
-.tile .tile-scrim { height: 6.6rem; box-sizing: border-box; overflow: hidden; justify-content: flex-start; }
+.tile .tile-scrim { height: 7.6rem; box-sizing: border-box; overflow: hidden; justify-content: flex-start; }
+
+/* =====================================================================================================================================================
+ * COLOUR (one theme). Every colour below is a token from theme/skin.css (--mp-*, --sec-*, --color-*): nothing here is a literal colour except black
+ * scrims over photographs. To recolour the app edit the palette block in theme/skin.css, not this file.
+ * ===================================================================================================================================================== */
+html, body, #root { background: var(--mp-ink); }
+body { background: linear-gradient(160deg, var(--mp-ink) 0%, var(--mp-indigo) 100%) fixed; color: var(--mp-cream); }
+.kiosk, .kiosk-split { background: linear-gradient(160deg, var(--mp-ink) 0%, var(--mp-indigo) 100%); color: var(--mp-cream); }
+.kiosk-notice { background: var(--mp-navy-deep); color: var(--mp-mist); }
+
+/* top bar and bottom bar: darker navy, cream icons; the section colour runs along the top bar, the active tool has an amber underline */
+.kiosk-top { background: var(--mp-navy-deep); border-bottom: 0.3rem solid var(--sec, var(--mp-amber)); }
+.kiosk-screen { display: inline-flex; align-items: center; gap: 0.6rem; }
+.kiosk-screen::before { content: ''; width: 0.9rem; height: 0.9rem; border-radius: 9999px; background: var(--sec, var(--mp-amber)); flex: 0 0 auto; }
+.kiosk-bottom { background: var(--mp-navy-deep); border-top: 1px solid var(--color-border); }
+.kiosk-top button, .kiosk-bottom button { color: var(--mp-cream); }
+.kiosk-tool { position: relative; }
+.kiosk-tool.here::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 3px; height: 0.28rem; border-radius: 9999px; background: var(--mp-amber); }
+.kiosk-count { background: var(--mp-amber); color: var(--mp-ink); }
+
+/* buttons: primary = terracotta with cream text; secondary = a translucent cream pill with a cream line; ghost = text only */
+.astryx-button[data-variant="primary"] { background: var(--mp-terracotta); color: var(--mp-cream); border-color: transparent; box-shadow: 0 0.15rem 0 rgba(4, 8, 22, 0.35); }
+.astryx-button[data-variant="primary"]:hover { background: #A93F29; }
+.astryx-button[data-variant="secondary"] { background: var(--color-neutral); color: var(--color-text-primary); box-shadow: inset 0 0 0 2px var(--color-border-emphasized); }
+.astryx-button[data-variant="secondary"]:hover { background: var(--color-overlay-pressed); }
+.astryx-button[data-variant="ghost"] { color: var(--color-text-primary); }
+.astryx-button[aria-disabled="true"], .astryx-button:disabled { opacity: 0.55; }
+/* paper-scope secondary buttons: ink line on cream */
+:is(.paper, .tile, dialog, .an-panel, .ad-tablewrap, .nc-pop) .astryx-button[data-variant="secondary"] { background: var(--mp-cream-2); box-shadow: inset 0 0 0 2px var(--mp-field-line); color: var(--mp-ink); }
+:is(.paper, .tile, dialog, .an-panel, .ad-tablewrap, .nc-pop) .astryx-button[data-variant="primary"] { color: var(--mp-cream); }
+
+/* focus: an ink line inside, an amber ring outside (readable on cream and on navy) */
+:is(.kiosk, .kiosk-split, dialog) :focus-visible:not(:is(input, textarea, select)) { outline: 3px solid var(--mp-amber); outline-offset: 2px; box-shadow: 0 0 0 2px var(--mp-ink); }
+dialog button:focus-visible { outline: 3px solid var(--mp-amber); outline-offset: 2px; box-shadow: 0 0 0 2px var(--mp-ink); }
+.astryx-text-input:focus-within, .astryx-text-area:focus-within { box-shadow: 0 0 0 3px var(--mp-amber), 0 0 0 5px var(--mp-ink) !important; border-color: var(--mp-field-line) !important; }
+
+/* progress: amber on translucent navy */
+.astryx-progress-bar-track { background: rgba(8, 14, 32, 0.42) !important; }
+.astryx-progress-bar-fill, .astryx-progress-bar-fill[data-variant] { background: var(--mp-amber) !important; }
+.astryx-progress-bar-fill[data-variant="success"] { background: var(--mp-green) !important; }
+:is(.tile, .paper, dialog, .ad-tablewrap) .astryx-progress-bar-track { background: rgba(14, 24, 48, 0.78) !important; }   /* dark pill on paper too, so the amber fill is always visible */
+
+/* inputs: cream fill, navy text, an indigo pill line, amber focus ring */
+.astryx-text-input, .astryx-text-area, [class*="astryx-select"], .ex-select, .ad-file { background: var(--mp-cream) !important; color: var(--mp-ink) !important; border: 2px solid var(--mp-field-line) !important; }
+.astryx-text-input input, .astryx-text-area textarea { color: var(--mp-ink) !important; background: transparent !important; caret-color: var(--mp-terracotta-ink); }
+.astryx-text-input input::placeholder, .astryx-text-area textarea::placeholder { color: #5A6480; opacity: 1; }
+.astryx-field-label, .nc-label { color: inherit; }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--mp-terracotta); }
+.ex-select { color-scheme: light; }
+
+/* tiles: warm paper, big radius, soft shadow; a colour band names the part of the site; the photograph on top; the text strip below in cream */
+.tile { background: var(--mp-cream); border: 0; box-shadow: 0 0.55rem 1.2rem rgba(4, 8, 22, 0.45); }
+.tile:hover { box-shadow: 0 0.7rem 1.4rem rgba(4, 8, 22, 0.55); }
+.tile-band { flex: 0 0 auto; padding: 0.35rem 1rem; background: var(--sec, var(--mp-amber)); color: var(--sec-on, var(--mp-ink)); font-size: var(--font-size-sm); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.tile .tile-art { background: var(--mp-cream-2); color: var(--mp-ink); }
+.tile .tile-illu { color: var(--sec-on, var(--mp-ink)); }
+.tile-wrap[data-section] .tile:not(:has(.thumb)) .tile-art { background: var(--sec); }
+.tile-scrim { background: var(--mp-cream); }
+.tile-title { color: var(--mp-ink); }
+.tile-info { background: var(--mp-cream) !important; color: var(--mp-ink) !important; box-shadow: 0 0.15rem 0.5rem rgba(4, 8, 22, 0.5); }
+.tile-info svg { color: var(--mp-ink); }
+.kiosk-hero { background: var(--mp-navy-raise); border: 0; box-shadow: 0 0.4rem 1rem rgba(4, 8, 22, 0.35); }
+.kiosk-hero .astryx-button[data-variant="primary"] { background: var(--mp-terracotta); box-shadow: 0 0 0 3px var(--mp-cream); }   /* the cream ring keeps the button 3:1 against the raised panel */
+
+/* the menu: navy, a coloured bar by every section, the active item an amber pill */
+.menu-drawer { background: var(--mp-navy-deep) !important; color: var(--mp-cream); --color-text-primary: var(--mp-cream); --color-text-secondary: var(--mp-mist); --color-icon-primary: var(--mp-cream); --color-border: #3C5388; }
+.menu-sec { position: relative; }
+.menu-sec::before { content: ''; display: block; height: 0.3rem; width: 3rem; border-radius: 9999px; background: var(--sec); margin: 0.9rem 0 0.3rem 0.75rem; }
+.astryx-side-nav-item[data-section] { border-left: 0.35rem solid var(--sec); border-radius: 0 9999px 9999px 0; }
+.astryx-side-nav-item[data-selected] { background: var(--mp-amber) !important; color: var(--mp-ink) !important; }
+.astryx-side-nav-item[data-selected] * { color: var(--mp-ink) !important; }
+.menu-drawer .astryx-drawer-header-title-block, .menu-drawer h2 { color: var(--mp-cream); }
+
+/* the notification sheet (right drawer) is paper */
+.astryx-drawer:not(.menu-drawer) { background: var(--mp-cream) !important; color: var(--mp-ink); }
+.kiosk-notice-row { border-bottom-color: var(--mp-cream-line); }
+
+/* modal pages */
+.astryx-dialog, .astryx-alert-dialog { background: var(--mp-cream) !important; color: var(--mp-ink); border-radius: var(--radius-container); }
+.astryx-dialog-header, .astryx-dialog h2, .astryx-alert-dialog h2 { color: var(--mp-ink); }
+
+/* the name list, popovers */
+.nc-pop { background: var(--mp-cream); border: 2px solid var(--mp-field-line); box-shadow: 0 0.8rem 1.6rem rgba(4, 8, 22, 0.45); }
+.nc-opt.on { background: #F4D9C9; outline-color: var(--mp-terracotta); }
+.nc-tag { border-color: var(--mp-amber-ink); color: var(--mp-amber-ink); background: #FBE6C4; }
+.nc-gh { color: var(--mp-terracotta-ink); }
+.nc-known { color: var(--mp-green-ink); }
+
+/* kbd, tags, pills */
+kbd { background: var(--mp-cream-2); color: var(--mp-ink); border-color: var(--mp-field-line); }
+.rv-tag, .ad-pill { background: var(--mp-cream); color: var(--mp-ink); border-color: var(--mp-field-line); }
+.ad-pill.admin { background: var(--mp-periwinkle); border-color: var(--mp-periwinkle); }
+.ad-pill.off { color: var(--mp-rose-ink); border-color: var(--mp-rose-ink); }
+
+/* tables and stat blocks are paper */
+.ad-tablewrap { background: var(--mp-cream); border: 0; box-shadow: 0 0.4rem 1rem rgba(4, 8, 22, 0.35); }
+.ad-table th { background: var(--mp-cream-2); color: var(--mp-ink); }
+.ad-table td, .ad-table th { border-bottom-color: var(--mp-cream-line); }
+.ad-stat { background: var(--mp-cream); border: 0; border-left: 0.5rem solid var(--sec, var(--mp-amber)); box-shadow: 0 0.35rem 0.9rem rgba(4, 8, 22, 0.35); }
+[data-section="admin"] .ad-stat { border-left-color: var(--sec-admin); }
+.ad-explain, .kiosk-glossary > div, .kiosk-callout { background: var(--mp-cream); border: 0; box-shadow: 0 0.3rem 0.8rem rgba(4, 8, 22, 0.3); }
+.ad-secret { background: var(--mp-cream-2); border-color: var(--mp-field-line); color: var(--mp-ink); }
+.ad-tabs .astryx-button[data-variant="primary"] { background: var(--sec, var(--mp-terracotta)); color: var(--sec-on, var(--mp-cream)); }
+
+/* toasts and messages */
+.rv-toast, .an-toast { background: var(--mp-cream); color: var(--mp-ink); box-shadow: 0 0.6rem 1.4rem rgba(4, 8, 22, 0.5); border: 0; }
+.rv-toast span[aria-hidden="true"] { color: var(--mp-green-ink); }
+.rv-milestone { background: var(--mp-amber); color: var(--mp-ink); }
+.rv-alert { background: var(--mp-cream); color: var(--mp-ink); border-color: var(--mp-rose-ink); border-width: 2px; }
+.rv-save.failed, .rv-save.retrying { color: var(--color-text-error); }
+.rv-save.saved { color: var(--mp-green-lite); }
+.ad-msg.bad, .ff-say.bad, .kiosk-error { color: var(--color-text-error); }
+
+/* ---- colour, second pass (found in the visual audit) ---- */
+/* review answers: green yes, rose no, neutral not sure; the chosen one is amber with a cream ring */
+.rv-ans.good:not(.sel) { background: var(--mp-green) !important; color: var(--mp-ink) !important; box-shadow: none !important; }
+.rv-ans.bad:not(.sel) { background: var(--mp-rose-ink) !important; color: var(--mp-cream) !important; box-shadow: none !important; }
+.rv-ans.sel { background: var(--mp-amber) !important; color: var(--mp-ink) !important; box-shadow: 0 0 0 3px var(--mp-cream) !important; }
+.rv-ans.sel::before { content: '✓ '; }
+/* any chosen toggle (tabs, chips, the page choice) takes the colour of its part of the site; actions stay terracotta */
+.astryx-button[data-variant="primary"][aria-pressed="true"], .astryx-button[data-variant="primary"][aria-selected="true"] { background: var(--sec, var(--mp-terracotta)); color: var(--sec-on, var(--mp-cream)); }
+.an-chip.accepted { background: var(--mp-green) !important; color: var(--mp-ink) !important; }
+/* image tiles: a cream strip with ink text and a line in the colour of the section */
+.itile, .itile-scrim { background: var(--mp-cream) !important; }
+.itile { border: 0 !important; box-shadow: 0 0.35rem 0.9rem rgba(4, 8, 22, 0.4); }
+.itile-scrim { border-top: 0.3rem solid var(--sec, var(--mp-amber)) !important; color: var(--mp-ink); }
+.itile-desc { color: #46506B !important; }
+.itile-badge { background: var(--mp-amber); color: var(--mp-ink); }
+.itile.on { outline-color: var(--mp-amber); }
+.itile.contain { background: var(--mp-cream-2) !important; }
+/* the notification sheet: the button never loses its label */
+.kiosk-notice-row .astryx-button { flex: 0 0 auto; min-width: 7.5rem; }
+.kiosk-notice-row p { flex: 1 1 7rem; min-width: 0; }
+
+/* picture tool buttons (zoom, fit, hand) are navy discs with an amber ring: never grey */
+.zctl .astryx-button, .an-zctl .astryx-button { background: var(--mp-navy-deep) !important; color: var(--mp-cream) !important; box-shadow: inset 0 0 0 2px var(--mp-amber), 0 0.15rem 0.5rem rgba(4, 8, 22, 0.5) !important; }
+.an-zctl .astryx-button[aria-pressed="true"] { background: var(--mp-amber) !important; color: var(--mp-ink) !important; }
+
+/* popups: the sticky action row is the colour of the popup, not a second beige */
+.ex-pop > .kiosk-actions, .kiosk-dialog > .kiosk-actions { background: var(--mp-cream) !important; box-shadow: 0 -0.5rem 0.5rem var(--mp-cream) !important; }
+
+/* segmented controls (Role choice, Browse views): a navy track, cream labels, the chosen one in the colour of its part of the site */
+[role="radiogroup"] { background: rgba(8, 14, 32, 0.55) !important; border-color: var(--color-border-emphasized) !important; }
+[role="radiogroup"] [role="radio"] { color: var(--mp-cream) !important; background: transparent !important; }
+[role="radiogroup"] [role="radio"][aria-checked="true"], [role="radiogroup"] [role="radio"][data-selected], [role="radiogroup"] [role="radio"][data-state="checked"] { background: var(--sec, var(--mp-terracotta)) !important; color: var(--sec-on, var(--mp-cream)) !important; }
+dialog [role="radiogroup"] { background: var(--mp-cream-2) !important; }
+dialog [role="radiogroup"] [role="radio"] { color: var(--mp-ink) !important; }
+.ff-file { border: 0 !important; background: transparent !important; padding: 0 !important; width: 1px !important; min-width: 0 !important; min-height: 0 !important; height: 1px !important; }   /* the real file input stays invisible: the cream pill style is for the visible fields */
+.tile .tile-art:not(:has(.thumb)) { align-items: center !important; justify-content: center !important; }   /* a drawing sits in the middle of its colour block */
+/* the strip under a picture clears the rounded corners (a larger radius must not clip the last line) */
+.itile-scrim { padding: 0.45rem 0.9rem 0.85rem !important; }
+.itile-scrim { border-top-width: 0.25rem !important; }
+.itile-scrim { height: 5.5rem; box-sizing: border-box; }   /* two title lines and one line of facts, with room under them */
+.ex-sugs .itile-scrim, .ex-sim .itile-scrim, .ex-mini .itile-scrim, .pt-grid .itile-scrim, .ff-row .itile-scrim { height: auto !important; }
+.itile-scrim { height: 6.4rem; }
+.itile .itile-desc { -webkit-line-clamp: 2 !important; }   /* the facts under a title (people, photographs, faces) are read in full */
+.ex-sugs .itile .itile-desc, .ex-sim .itile .itile-desc, .ex-mini .itile .itile-desc, .pt-grid .itile .itile-desc { -webkit-line-clamp: 1 !important; }
