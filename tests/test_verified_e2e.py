@@ -314,7 +314,7 @@ class TestBuild(World):
         second = {p.name: sha(p) for p in (self.tmp / "out").iterdir()}
         self.assertEqual(first, second)
         self.assertEqual({"verified_faces.csv", "verified_pairs.csv", "reviewer_reliability.csv", "reviewer_agreement.csv", "reviewer_map.csv",
-                          "verified_suggestion_answers.csv", "verified_gallery_leads.csv", "verified_labels.config.json"}, set(first))
+                          "verified_suggestion_answers.csv", "verified_gallery_leads.csv", "ambiguous_filename_leads.csv", "verified_labels.config.json"}, set(first))
         after = {str(p): sha(p) for p in list(self.d.iterdir()) + list(self.ex.iterdir())}
         self.assertEqual(before, after)
         cfg = json.loads((self.tmp / "out" / "verified_labels.config.json").read_text())
@@ -341,7 +341,8 @@ class TestBuild(World):
         empty.mkdir()
         res, text = self.build(exports=empty, out=self.tmp / "out_empty")
         self.assertEqual(res["reliability"], [])
-        self.assertEqual({r["status"] for r in res["faces"]}, {"unverified"})   # only the file-name leads, nobody looked
+        self.assertEqual({r["status"] for r in res["faces"]}, {"museum_filename"})   # only the file-name leads: accepted as museum-written, nobody looked, none verified
+        self.assertEqual({r["label_source"] for r in res["faces"]}, {"museum_filename"})
         self.assertEqual(len(res["faces"]), 6)
         res2, _ = self.build(exports=self.tmp / "does_not_exist", out=self.tmp / "out_missing")
         self.assertEqual(len(res2["faces"]), 6)
@@ -359,7 +360,7 @@ class TestBuild(World):
             (only_ann / p.name).write_bytes(p.read_bytes())
         res, _ = self.build(exports=only_ann, out=self.tmp / "o2")
         self.assertEqual({r["pair_id"] for r in res["pairs"]}, set())   # no review export: no pair items
-        self.assertEqual({r["face_id"]: r["status"] for r in res["faces"]}["img02_0"], "unverified")   # only its file-name lead is left
+        self.assertEqual({r["face_id"]: r["status"] for r in res["faces"]}["img02_0"], "museum_filename")   # only its file-name name is left: accepted as museum-written, not reviewer-verified
         # WITHOUT the suggestion log a name typed in assisted mode may really be an accepted suggestion: it is counted, but never as model-independent evidence,
         # and the rubber-stamper cannot be detected (no control answers)
         self.assertEqual(res["report"]["flagged_reviewers"], 0)

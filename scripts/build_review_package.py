@@ -64,9 +64,8 @@ lead tells you the review is finished.
                        Can't tell, or Skip. "Can't tell" is a good answer when it is hard. You
                        can open the full photos with "Show full photos". Please do not open
                        "Details": answers given after opening it are set aside.
-   Is the name right?  A photo with the name taken from its file name. Say whether the name is
-                       correct, wrong, or unsure. If it is wrong, type the right name. If the
-                       photo has several faces, click the face that belongs to the name.
+   Is the name right?  (Only in the web app.) A name the computer read off the picture is shown
+                       with the caption itself. Say whether the reading is right.
    Same photograph?    Two images: are they the same picture (copy, scan, crop), a different
                        frame from the same sitting, or different photos?
    Same name?          Two spellings of a name: same person or not?
@@ -217,7 +216,10 @@ def assemble(args):
         neighbors = RB.neighbors_section(neigh, args.neighbors_k, args.neighbors_min_face_px)
         assert not any(f.rsplit("_", 1)[0] in blind_all or n.rsplit("_", 1)[0] in blind_all for f, v in neigh.items() for n, _ in v)
     faces_by_image = {im: faces for im, faces in det.items()}
-    labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed, exclude)
+    # A name from a file name was written on purpose by the museum: it is accepted and never asked again, so no file-name item goes into the
+    # package. "Is the name right?" is made by the server from the names READ OFF THE PICTURE (typed captions) in the face-labelling section.
+    # --legacy-filename-labels brings the retired file-name items back (only for the offline review page's own tests and for old comparisons).
+    labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed, exclude) if getattr(args, "legacy_filename_labels", False) else []
     dup_cands = L.read_rows(args.dup_candidates) if Path(args.dup_candidates).exists() else []
     dup_dec = L.read_rows(args.dup_decisions) if Path(args.dup_decisions).exists() else []
     dups = RB.build_dup_items(dup_cands, dup_dec, sp_rows, valid_tasks, args.n_adjacent, args.dbl_frac, args.seed)
@@ -417,6 +419,8 @@ def main(argv=None):
     sm.add_argument("--cutoff", type=float, default=RB.HELD_OUT_CUTOFF, help="cosine decision cutoff chosen on validation people (docs/results/poc_linking_report.md)")
     sm.add_argument("--anchors", type=int, default=10, help="clear positives and clear negatives each (informative strategy)")
     sm.add_argument("--anchor-margin", type=float, default=0.10, help="a clear positive scores at least cutoff + margin")
+    sm.add_argument("--legacy-filename-labels", action="store_true", help="RETIRED: also write file-name 'Is the name right?' items (the museum wrote those names on purpose, "
+                    "so they are accepted and not asked again; the web app does not show them)")
     sm.add_argument("--labels-limit", type=int, default=0, help="keep N name-check items, clearest first (0 = all)")
     sm.add_argument("--dups-limit", type=int, default=0, help="keep N 'Same photograph?' items, a mix of kinds (0 = all)")
     sm.add_argument("--aliases-limit", type=int, default=0, help="keep N 'Same name?' items (0 = all)")

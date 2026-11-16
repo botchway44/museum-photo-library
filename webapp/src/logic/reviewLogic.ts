@@ -7,7 +7,7 @@ import type {TaskId} from '../api/types';
 
 export const TASKS: {id: TaskId; title: string}[] = [
   {id: 'pair', title: 'Same person?'},
-  {id: 'label', title: 'Is the name right?'},
+  {id: 'label', title: 'Name read from the photo'},
   {id: 'dup', title: 'Same photograph?'},
   {id: 'alias', title: 'Same name?'},
 ];

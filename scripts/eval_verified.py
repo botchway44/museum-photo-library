@@ -64,7 +64,7 @@ def main(argv=None):
         universe = {r["face_id"] for r in index if category.get(r["image_id"]) in ("unidentified", "album") and r["image_id"] not in lead_images}
 
     verdicts = VE.answer_verdicts(answers)
-    good = [r for r in faces if r["status"] in V.GOOD]
+    good = [r for r in faces if r["status"] in V.ACCEPTED]
     groups_by = {}
     for r in good:
         groups_by.setdefault(r["person_key"], set()).add(r["image_id"])
@@ -93,7 +93,8 @@ def main(argv=None):
     if not faces and not pairs and not answers:
         inputs.append("**No verified-label data found. Run scripts/build_verified_labels.py after collecting reviewer exports; every number below is empty.**")
     res = dict(inputs=inputs, status_counts={s: st.get(s, 0) for s in V.STATUSES}, n_people=len(groups_by), n_people_2plus=n2,
-               n_independent_good=sum(1 for r in faces if r["independent_status"] in V.GOOD), reliability=rel, reviewer_summary=VE.reviewer_summary(rel) if rel else
+               n_independent_good=sum(1 for r in faces if r["independent_status"] in V.ACCEPTED),
+               label_sources={s: sum(1 for r in faces if r["status"] in V.ACCEPTED and r.get("label_source") == s) for s in V.LABEL_SOURCES}, reliability=rel, reviewer_summary=VE.reviewer_summary(rel) if rel else
                dict(n=0, flagged=0, pair_control_same=VE.rate(0, 0)),
                pair_precision=VE.pair_precision(pairs), answer_precision={t: VE.answer_precision(verdicts, t) for t in ("verified", "single")},
                recognition=rec, acceptance=VE.acceptance(answers), source_error=VE.source_error(faces), coverage=VE.coverage(faces, pairs, verdicts, universe))

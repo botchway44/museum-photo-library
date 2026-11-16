@@ -154,7 +154,7 @@ def admin_progress(conn=Depends(get_conn), auth: Auth = Depends(admin)):
     users = []
     for u in conn.execute("SELECT id, username, display_name, role, disabled, last_login_at FROM users ORDER BY username"):
         per = {t: {"total": totals.get(t, 0), "done": 0, "skipped": 0} for t in tasks.TASKS}
-        for r in conn.execute("SELECT task, decision, COUNT(*) AS n FROM decisions WHERE user_id=? AND package_id=? GROUP BY task, decision", (u["id"], pid)):
+        for r in conn.execute("SELECT task, decision, COUNT(*) AS n FROM decisions WHERE user_id=? AND package_id=? AND " + repo.LIVE_DECISION + " GROUP BY task, decision", (u["id"], pid)):
             if r["task"] in per:
                 per[r["task"]]["skipped" if r["decision"] == "skip" else "done"] += r["n"]
         users.append({"id": u["id"], "username": u["username"], "display_name": u["display_name"], "role": u["role"],

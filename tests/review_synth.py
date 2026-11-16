@@ -121,6 +121,7 @@ def make_world(root, n_people=12, seed=0):
             "--dup-candidates", str(root / "dupc.csv"), "--dup-decisions", str(root / "dupd.csv"), "--same-photo", str(root / "spp.csv"),
             "--alias-suggestions", str(root / "alias_sug.csv"), "--person-aliases", str(root / "pal.csv"),
             "--n-unid-top", "20", "--n-unid-deep", "6", "--n-ident-top", "10", "--n-ident-deep", "4", "--n-adjacent", "5",
-            "--workers", "1", "--date", "20260101"]
+            "--workers", "1", "--date", "20260101",
+            "--legacy-filename-labels"]   # the offline page's own label tab is still tested; the default build writes NO file-name items (see test_review_small)
     return dict(args=args, manifest=rowobjs, spa=spa, spb=spb, un=un, multi=multi, group=group, root=root, names=names,
                 face_ids=face_ids, face_images=face_images, pof=pof, emb=L.l2norm(emb), imgdir=imgdir)

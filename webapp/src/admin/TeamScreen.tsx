@@ -117,7 +117,7 @@ function TeamBody() {
     <div className="ad" id="team-content">
       <p className="kiosk-soft">{T.counts}</p>
       <Tabs tabs={TABS} value={tab} onChange={setTab} label="Team sections" />
-      <section className="ad-panel" aria-labelledby={'tab-' + tab}>{body}</section>
+      <section className="ad-panel" role="tabpanel" id={'panel-' + tab} aria-labelledby={'tab-' + tab}>{body}</section>
       <Msg m={msg} />
     </div>
   );

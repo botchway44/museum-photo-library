@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useNavigate} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Pick} from '../layout/fields';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {useAuth} from '../auth/AuthContext';
@@ -221,10 +222,7 @@ export function FlagPopup({photo, mine, onSaved, onClose}: {photo: Summary | nul
       <DialogHeader title={E.flagTitle} onOpenChange={o => { if (!o) close(); }} />
       <div className="ex-pop" id="flag-pop">
         <p className="ex-note">{photo?.name ? E.nameNote + ': ' + photo.name : photo?.file || E.noName}</p>
-        <label className="kiosk-label" htmlFor="flagtype">{E.flagWhat}</label>
-        <select id="flagtype" className="ex-select" value={t} onChange={ev => setT(ev.target.value)}>
-          {X.reasonOptions(t).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+        <Pick id="flagtype" label={E.flagWhat} value={t} onChange={setT} options={X.reasonOptions(t).map(o => ({value: o.value, label: o.label}))} />
         <TextInput label={E.flagNote} id="flagnote" value={n} onChange={setN} size="lg" />
         <TextArea label={E.flagComment} id="comment" rows={3} value={c} onChange={setC} />
         <p className="ex-note">{E.flagKept}</p>
@@ -232,7 +230,7 @@ export function FlagPopup({photo, mine, onSaved, onClose}: {photo: Summary | nul
         <div className="kiosk-actions">
           <Button label={flagged ? E.flagUpdate : E.flagBtn} id="btn-flag" variant="primary" size="lg" onClick={() => void save(true, 'flagged')} />
           <Button label={E.commentOnly} id="btn-comment" variant="secondary" size="lg" onClick={() => void save(false, 'comment saved')} />
-          {flagged && <Button label={E.flagRemove} id="btn-unflag" variant="ghost" size="lg" onClick={() => void save(false, 'flag removed')} />}
+          {flagged && <Button label={E.flagRemove} id="btn-unflag" variant="secondary" size="lg" onClick={() => void save(false, 'flag removed')} />}
         </div>
       </div>
     </Dialog>

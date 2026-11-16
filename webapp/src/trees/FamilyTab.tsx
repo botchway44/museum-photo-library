@@ -2,6 +2,8 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate, useSearchParams} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {List, ListItem} from '@astryxdesign/core/List';
+import {Check, Pick} from '../layout/fields';
 import {useAuth} from '../auth/AuthContext';
 import {ImageTile} from '../media/ImageTile';
 import {mediaUrl} from '../media/Thumb';
@@ -180,15 +182,13 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
         <DialogHeader title={F.fam.listTitle(links.length)} onOpenChange={setList} />
         <div className="ex-pop">
           {!links.length && <p>{F.fam.listNone}</p>}
-          <ul className="fy-list" id="fam-links">
+          <List className="fy-list" id="fam-links" hasDividers density="spacious">
             {links.map(l => (
-              <li key={String(l.id)}><button type="button" className="fy-item" data-id={String(l.id)} onClick={() => { setList(false); setLmsg(''); setLink(l); }}>
-                <b>{T.relSentence(l)}</b>
-                <span><span className={'fy-chip ' + l.status}>{T.relChip(l.status)}</span> {l.n_agree} agree{l.n_disagree ? ', ' + l.n_disagree + ' disagree' : ''}</span>
-                {l.conflict && <span className="ex-note">{F.fam.conflict}</span>}
-              </button></li>
+              <ListItem key={String(l.id)} data-id={String(l.id)} className="fy-item" onClick={() => { setList(false); setLmsg(''); setLink(l); }}
+                label={<b>{T.relSentence(l)}</b>}
+                description={<><span className={'fy-chip ' + l.status}>{T.relChip(l.status)}</span> {l.n_agree} agree{l.n_disagree ? ', ' + l.n_disagree + ' disagree' : ''}{l.conflict ? ' · ' + F.fam.conflict : ''}</>} />
             ))}
-          </ul>
+          </List>
           <p className="ex-note">{F.fam.hidden}</p>
         </div>
       </Dialog>
@@ -196,12 +196,11 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
       <Dialog isOpen={opts} onOpenChange={setOpts} width={440}>
         <DialogHeader title={F.fam.options} onOpenChange={setOpts} />
         <div className="ex-pop" id="fam-opts">
-          <label className="kiosk-label" htmlFor="fam-d">{F.fam.steps}</label>
-          <select id="fam-d" className="ex-select" value={draft.depth} onChange={ev => setDraft({...draft, depth: Number(ev.target.value)})}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n === 1 ? '1 step' : n + ' steps'}</option>)}</select>
+          <Pick id="fam-d" label={F.fam.steps} value={String(draft.depth)} onChange={v => setDraft({...draft, depth: Number(v)})} options={[1, 2, 3, 4].map(n => ({value: String(n), label: n === 1 ? '1 step' : n + ' steps'}))} />
           <div className="ex-checks" role="group" aria-label={F.fam.show}>
             {(['proposed', 'confirmed', 'rejected'] as const).map(k => (
-              <label className="ex-check" key={k} htmlFor={'fam-s-' + k}><input type="checkbox" id={'fam-s-' + k} checked={draft.show.includes(k)}
-                onChange={ev => { const on = ev.target.checked ? [...draft.show, k] : draft.show.filter(x => x !== k); if (on.length) setDraft({...draft, show: ['proposed', 'confirmed', 'rejected'].filter(x => on.includes(x))}); }} />{F.fam.kinds[k]}</label>
+              <Check key={k} id={'fam-s-' + k} label={F.fam.kinds[k]} checked={draft.show.includes(k)}
+                onChange={on => { const next = on ? [...draft.show, k] : draft.show.filter(x => x !== k); if (next.length) setDraft({...draft, show: ['proposed', 'confirmed', 'rejected'].filter(x => next.includes(x))}); }} />
             ))}
           </div>
           <div className="kiosk-actions"><Button label={F.apply} id="fam-apply" variant="primary" size="lg" onClick={() => { setOpts(false); setOpt({depth: draft.depth, show: draft.show}); }} /></div>

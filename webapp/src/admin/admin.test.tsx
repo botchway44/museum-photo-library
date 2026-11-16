@@ -42,15 +42,15 @@ describe('Team screen', () => {
     expect(await screen.findByText('active accounts')).toBeInTheDocument();
     expect(document.getElementById('st-accounts')).toHaveTextContent('2');
     expect(document.getElementById('st-answers')).toHaveTextContent('4');
-    await userEvent.click(screen.getByRole('button', {name: 'Coverage'}));
+    await userEvent.click(screen.getByRole('tab', {name: 'Coverage'}));
     expect(document.querySelector('.coverage-table tbody')).toHaveTextContent(/Same person\?40400%/);   // items 4, none unanswered, 4 by one person, 0 by two or more
-    await userEvent.click(screen.getByRole('button', {name: 'Who has done what'}));
+    await userEvent.click(screen.getByRole('tab', {name: 'Who has done what'}));
     expect(document.querySelector('[data-answered="4"]')).toHaveTextContent('4 / 4 (25% not sure)');   // answers = done + skipped, with the share that was not sure
-    await userEvent.click(screen.getByRole('button', {name: 'Do reviewers agree?'}));
+    await userEvent.click(screen.getByRole('tab', {name: 'Do reviewers agree?'}));
     expect(screen.getByText(/Nobody has answered the same item/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', {name: 'Control items'}));
+    await userEvent.click(screen.getByRole('tab', {name: 'Control items'}));
     expect(screen.getByText('This package has no face-labelling task.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', {name: 'Downloads'}));
+    await userEvent.click(screen.getByRole('tab', {name: 'Downloads'}));
     expect(screen.getByRole('button', {name: 'Download face labelling for Excel (safe)'})).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', {name: 'Download family relationships for Excel (safe)'})).toBeInTheDocument();
   });
@@ -76,7 +76,7 @@ describe('Admin screen', () => {
     const create = vi.fn((_m: string, _p: string, o: unknown) => ({initial_password: 'Zq7Rk2Wm9Xc4Vb8Nn3Pa', user: (o as {body: {username: string}}).body}));
     const {api} = adminApi({'/api/admin/users': (m, p, o) => (m === 'POST' ? create(m, p, o) : {users: [{id: 1, username: 'boss', role: 'admin'}]})});
     renderApp(api, '/admin');
-    await userEvent.click(await screen.findByRole('button', {name: 'Add a person'}));
+    await userEvent.click(await screen.findByRole('tab', {name: 'Add a person'}));
     await userEvent.type(screen.getByLabelText(/^Username/), 'Bad Name!');
     await userEvent.click(screen.getByRole('button', {name: 'Create user'}));
     expect(await screen.findByText(/3 to 32 letters/)).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe('Admin screen', () => {
   it('the Find faces switch is off and explained when the server setting is missing', async () => {
     const {api} = adminApi({'/api/admin/photo-search': () => ({env_flag: false, enabled: false, effective: false, engine: {available: false, reason: 'no model'}, gallery: {available: false, reason: 'none'}})});
     renderApp(api, '/admin');
-    await userEvent.click(await screen.findByRole('button', {name: 'Find faces'}));
+    await userEvent.click(await screen.findByRole('tab', {name: 'Find faces'}));
     expect(await screen.findByText(/Museum approval is required/)).toBeInTheDocument();
     expect(screen.getByRole('button', {name: 'Switch on'})).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(/REVIEW_PHOTO_SEARCH=1 is not set/)).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe('Admin screen', () => {
   it('the package section names the package in use and asks for a file', async () => {
     const {api} = adminApi();
     renderApp(api, '/admin');
-    await userEvent.click(await screen.findByRole('button', {name: 'Photo package'}));
+    await userEvent.click(await screen.findByRole('tab', {name: 'Photo package'}));
     expect(await screen.findByText('Package in use now: pkgX')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', {name: 'Import package'}));
     expect(await screen.findByText('Choose the package zip first.')).toBeInTheDocument();

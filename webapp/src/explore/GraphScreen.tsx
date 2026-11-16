@@ -4,6 +4,7 @@ import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {useAuth} from '../auth/AuthContext';
 import {useOverlays} from '../layout/Overlays';
+import {Check, Pick, Range} from '../layout/fields';
 import * as X from '../logic/explore';
 import type {GraphData, GraphEdge, GraphNode} from '../logic/explore';
 import * as G from '../logic/graph';
@@ -195,7 +196,10 @@ export function GraphScreen() {
         {state.center && <Button label={M.overview} id="btn-overview" variant="secondary" size="lg" onClick={() => setCentre('')} />}
         <Button label={M.options} id="btn-options" variant="secondary" size="lg" aria-haspopup="dialog" onClick={() => { setDraft(state); setOpts(true); }} />
       </div>
-      <p className="ex-note" id="gline">{E.mapLine}</p>
+      <div className="gm-lines">
+        <p className="ex-note" id="gline">{E.mapLine}</p>
+        {(note || trunc || empty) && <p className="ex-note gm-note" id="gmsg" role="status">{note || trunc || X.emptyGraphText(data)}</p>}
+      </div>
       <div className="gm-stage" id="gstage">
         {err ? <p className="kiosk-error" role="alert" style={{padding: '1rem'}}>{M.loadFail(err)}</p> : (
           <svg ref={svgRef} id="gsvg" className={'gsvg' + (labels ? ' labels' : '') + (hl ? ' hl' : '')} role="group" aria-label={M.aria} tabIndex={0} data-zoom={view.k.toFixed(2)}
@@ -245,7 +249,6 @@ export function GraphScreen() {
           </svg>
         )}
         {!data && !err && <p className="gm-msg" role="status">{S.common.loading}</p>}
-        {(note || trunc || empty) && <p className="gm-msg" id="gmsg" role="status">{note || trunc || X.emptyGraphText(data)}</p>}
         <details className="gm-legend" id="glegend">
           <summary>{M.legend}</summary>
           <ul>
@@ -264,10 +267,10 @@ export function GraphScreen() {
           <Button label={M.zoomIn} id="btn-zin" variant="secondary" size="lg" onClick={() => zoomBy(1.4)} />
           <Button label={M.zoomOut} id="btn-zout" variant="secondary" size="lg" onClick={() => zoomBy(1 / 1.4)} />
           <Button label={M.fit} id="btn-fit" variant="secondary" size="lg" onClick={doFit} />
-          <Button label={M.reset} id="btn-reset" variant="ghost" size="lg" onClick={() => { lay.current = null; fitNext.current = true; setSp(new URLSearchParams(), {replace: true}); }} />
+          <Button label={M.reset} id="btn-reset" variant="secondary" size="lg" onClick={() => { lay.current = null; fitNext.current = true; setSp(new URLSearchParams(), {replace: true}); }} />
         </div>
         <span className="ex-note" id="gsummary" aria-live="polite">{err ? '' : data ? X.graphSummary(data) : S.common.loading}</span>
-        <Button label={S.common.back} id="btn-back" variant="ghost" size="lg" onClick={() => nav('/browse')} />
+        <Button label={S.common.back} id="btn-back" variant="secondary" size="lg" onClick={() => nav('/browse')} />
       </div>
 
       <Preview spec={spec} opts={popOpts} onClose={() => setSpec(null)} />
@@ -275,29 +278,20 @@ export function GraphScreen() {
       <Dialog isOpen={opts} onOpenChange={setOpts} width={480}>
         <DialogHeader title={M.optionsTitle} onOpenChange={setOpts} />
         <div className="ex-pop" id="g-options">
-          <label className="kiosk-label" htmlFor="g-album">{M.album}</label>
-          <select id="g-album" className="ex-select" value={draft.album} onChange={ev => setDraft({...draft, album: ev.target.value})}>
-            <option value="">{E.allAlbums}</option>
-            {albums.map(a => <option key={a.name} value={a.name}>{a.name + ' (' + a.count + ')'}</option>)}
-          </select>
-          <label className="kiosk-label" htmlFor="g-min">{M.minAlike}: {draft.min.toFixed(2)}</label>
-          <input id="g-min" type="range" min={0} max={0.9} step={0.05} value={draft.min} onChange={ev => setDraft({...draft, min: Number(ev.target.value)})} aria-label={M.minAlike} />
-          <label className="kiosk-label" htmlFor="g-depth">{M.steps}</label>
-          <select id="g-depth" className="ex-select" value={draft.depth} onChange={ev => setDraft({...draft, depth: Number(ev.target.value) === 2 ? 2 : 1})}>
-            <option value={1}>{M.step1}</option><option value={2}>{M.step2}</option>
-          </select>
+          <Pick id="g-album" label={M.album} value={draft.album} onChange={v => setDraft({...draft, album: v})}
+            options={[{value: '', label: E.allAlbums}, ...albums.map(a => ({value: a.name, label: a.name + ' (' + a.count + ')'}))]} />
+          <Range id="g-min" label={M.minAlike} value={draft.min} min={0} max={0.9} step={0.05} format={v => v.toFixed(2)} onChange={v => setDraft({...draft, min: v})} />
+          <Pick id="g-depth" label={M.steps} value={String(draft.depth)} onChange={v => setDraft({...draft, depth: Number(v) === 2 ? 2 : 1})}
+            options={[{value: '1', label: M.step1}, {value: '2', label: M.step2}]} />
           <div className="ex-checks" role="group" aria-label="Which lines to show">
             {(['proposed', 'confirmed', 'rejected'] as const).map(k => (
-              <label className="ex-check" key={k} htmlFor={'g-show-' + k}>
-                <input type="checkbox" id={'g-show-' + k} checked={draft.show.includes(k)}
-                  onChange={ev => { const on = ev.target.checked ? [...draft.show, k] : draft.show.filter(x => x !== k); if (on.length) setDraft({...draft, show: ['proposed', 'confirmed', 'rejected'].filter(x => on.includes(x))}); }} />
-                {M.kinds[k]}
-              </label>
+              <Check key={k} id={'g-show-' + k} label={M.kinds[k]} checked={draft.show.includes(k)}
+                onChange={on => { const next = on ? [...draft.show, k] : draft.show.filter(x => x !== k); if (next.length) setDraft({...draft, show: ['proposed', 'confirmed', 'rejected'].filter(x => next.includes(x))}); }} />
             ))}
           </div>
           <div className="kiosk-actions">
             <Button label={E.apply} id="g-apply" variant="primary" size="lg" onClick={() => { setOpts(false); lay.current = null; patch({album: draft.album, min: draft.min, depth: draft.depth, show: draft.show}); }} />
-            <Button label={E.clear} id="g-defaults" variant="ghost" size="lg" onClick={() => setDraft({...draft, album: '', min: X.GRAPH_DEFAULTS.min, depth: 1, show: X.GRAPH_DEFAULTS.show.slice()})} />
+            <Button label={E.clear} id="g-defaults" variant="secondary" size="lg" onClick={() => setDraft({...draft, album: '', min: X.GRAPH_DEFAULTS.min, depth: 1, show: X.GRAPH_DEFAULTS.show.slice()})} />
           </div>
         </div>
       </Dialog>

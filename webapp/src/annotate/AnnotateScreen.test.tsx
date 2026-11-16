@@ -35,7 +35,7 @@ describe('Face labelling screen', () => {
     expect(screen.queryByText(/Looks like/)).not.toBeInTheDocument();
     expect(seen.filter(s => s.includes('/b1?mode=assisted'))).toEqual([]);   // the next, ordinary image may be warmed in its own (assisted) pass; the blind one never
     expect(seen.some(s => s.includes('/api/annotate/images/b1?mode=blind'))).toBe(true);
-    expect(screen.getByRole('link', {name: /full labelling rules/})).toHaveAttribute('href', '/api/annotate/policy');
+    expect(screen.getByRole('link', {name: /full labelling rules/})).toHaveAttribute('href', '/policy');
   });
   it('an ordinary image shows the computer boxes; selecting one offers Accept / Reject / Cannot tell and the named suggestion in its own group', async () => {
     const {api: a} = api();

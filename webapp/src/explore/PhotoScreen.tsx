@@ -4,7 +4,7 @@ import {Button} from '@astryxdesign/core/Button';
 import {IconButton} from '@astryxdesign/core/IconButton';
 import {useAuth} from '../auth/AuthContext';
 import {IconChevronLeft, IconChevronRight} from '../layout/icons';
-import {ImageTile} from '../media/ImageTile';
+import {FaceCard} from './FaceCard';
 import {useOverlays} from '../layout/Overlays';
 import {PhotoView} from '../review/parts';
 import {zoomKey} from '../media/ZoomBox';
@@ -16,7 +16,7 @@ import {altFor, FlagPopup, Preview, SimilarPopup, type Mine, type Spec} from './
 const E = S.explore;
 interface Sug { image: {id: string; name?: string; file?: string; album?: string; focus?: {x: number; y: number} | null}; person?: string; score: number }
 interface Photo {
-  id: string; name?: string; file: string; album?: string; w?: number; h?: number; has_similar: boolean; n_similar: number; mine: Mine | null;
+  id: string; name?: string; file: string; album?: string; album_label?: string; w?: number; h?: number; has_similar: boolean; n_similar: number; mine: Mine | null;
   faces: {id: string; x: number; y: number; w: number; h: number; suggestions: Sug[]}[];
 }
 
@@ -88,7 +88,7 @@ export function PhotoScreen() {
         <aside className="ex-photo-side" aria-label="About this photograph">
           <h2 id="ptitle">{ph.name || ph.file}</h2>
           <p className="ex-note" id="pnote">{ph.name ? E.nameNote + ': ' + ph.name : E.noNameNote}</p>
-          <p className="ex-note ex-meta">{[ph.file, ph.album ? E.albumFolder + ': ' + ph.album : 'No album folder'].join(' · ')}</p>
+          <p className="ex-note ex-meta">{[ph.file, ph.album ? E.albumFolder + ': ' + (ph.album_label || ph.album) : 'No album folder'].join(' · ')}</p>
           {!n && <p id="pnone">{E.noFacesFound}</p>}
           {n > 0 && (
             <>
@@ -98,16 +98,16 @@ export function PhotoScreen() {
                 <IconButton label={E.nextFace} id="face-next" icon={<IconChevronRight />} variant="secondary" size="lg" isDisabled={n < 2} onClick={() => stepFace(1)} />
               </div>
               <h3 className="kiosk-label" style={{margin: 0}}>{sugs.length ? E.looksLike : E.noSug}</h3>
+              {sugs.length > 0 && <p className="ex-note">{E.sugOnly} {E.howAlike}</p>}
               {sugs.length > 0
                 ? <div className="ex-sugs" id="sugcards">
                     {sugs.slice(0, 6).map(s => (
-                      <ImageTile key={s.image.id + s.score} id={s.image.id} alt={altFor(s.image)} title={s.person || s.image.name || E.noName} desc={X.scoreText(s.score)} focus={s.image.focus}
+                      <FaceCard key={s.image.id + s.score} id={s.image.id} alt={altFor(s.image)} title={s.person || s.image.name || E.noName} desc={X.scoreText(s.score)} focus={s.image.focus}
                         label={(s.person || s.image.name || E.noName) + ', ' + X.scoreText(s.score) + '. Look at the matching photograph.'}
                         onClick={() => setSpec({kind: 'photo', ...s.image, score: s.score})} />
                     ))}
                   </div>
                 : <p className="ex-note">{E.noSugHelp}</p>}
-              {sugs.length > 0 && <p className="ex-note">{E.sugOnly} {E.howAlike}</p>}
             </>
           )}
         </aside>
@@ -116,7 +116,7 @@ export function PhotoScreen() {
         <Button label={E.moreLikeThis} id="btn-similar" variant="primary" size="lg" isDisabled={!ph.has_similar || !ph.n_similar} onClick={() => setSimilar(true)} />
         <Button label={flagLabel} id="btn-flag-open" variant="secondary" size="lg" onClick={() => setFlag(true)} />
         <Button label={E.showOnMap} id="btn-graph" variant="secondary" size="lg" onClick={() => nav(X.graphHref(ph.id))} />
-        <Button label={S.common.back} id="btn-back" variant="ghost" size="lg" onClick={() => nav(back)} />
+        <Button label={S.common.back} id="btn-back" variant="secondary" size="lg" onClick={() => nav(back)} />
       </div>
       <p className="sr-only" role="status">{msg || (mine && (mine.comment || mine.flag) ? E.noteOn : E.noNoteOn)}</p>
       {msg && <p className="rv-toast" role="status" style={{bottom: '5.5rem'}}>{msg}</p>}

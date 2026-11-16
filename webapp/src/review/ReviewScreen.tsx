@@ -16,13 +16,15 @@ import {NameCombobox} from '../names/NameCombobox';
 import type {KnownName} from '../names/nameMatch';
 import {S} from '../strings';
 import type {ImageMeta, TaskId} from '../api/types';
-import {aspectOf, AliasGrid, Cell, PhotoView, Tag} from './parts';
+import {aspectOf, AliasGrid, AlbumTag, Cell, PhotoView, Tag} from './parts';
 import {Fit} from '../media/Fit';
+import {slideIn} from '../media/motion';
+import {IconCheckDraw} from '../layout/icons';
 import {ZoomBox} from '../media/ZoomBox';
 import {mediaUrl} from '../media/Thumb';
 
 interface PairItem { id: string; fa: string; fb: string; ia: string; ib: string; aa?: string; ab?: string }
-interface LabelItem { id: string; name: string; unc?: boolean; kind?: string; album?: string; nf?: number }
+interface LabelItem { id: string; name: string; unc?: boolean; kind?: string; album?: string; nf?: number; face?: string; cap?: string; source?: string }
 interface DupItem { id: string; a: string; b: string; aa?: string; ab?: string }
 interface AliasItem { id: string; na: string; nb: string; ia?: string[]; ib?: string[]; aa?: string[]; ab?: string[] }
 type Item = PairItem & LabelItem & DupItem & AliasItem;
@@ -215,8 +217,10 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
     setCorrected(r?.corrected_name ?? '');
   }, [task, itemId]);
   const meta = (id: string) => metas.current[id];
-  const faces = task === 'label' && itemId ? meta(itemId)?.faces ?? [] : [];
-  useEffect(() => { if (task === 'label' && !selFace && faces.length === 1) setSelFace(faces[0].id); }, [task, selFace, faces.length, tick]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const faces = task === 'label' && item ? meta(item.id)?.faces ?? [] : [];   // the photograph is item.id; the item id itself names the caption (cap_<face>)
+  useEffect(() => { if (task === 'label' && !selFace && faces.length === 1) setSelFace(faces[0].id); }, [task, selFace, faces.length, tick]);
+  // the face the caption sits under is known from the picture: pre-select it so the reviewer only has to read the caption
+  useEffect(() => { if (task === 'label' && itemId && item?.face && !rsRef.current.decisions[key(task, itemId)]?.face_id && faces.some(f => f.id === item.face)) setSelFace(item.face); }, [task, itemId, item?.face, faces.length, tick]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- saving, answering, undo ----
   const showToast = (text: string, saved: boolean) => setToast({text, saved});
@@ -227,6 +231,14 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
       else if (status.state === 'failed' || status.state === 'paused' || status.state === 'retrying') { awaiting.current = false; setToast(null); }
     }
   }, [status]);
+  // the next photograph slides in (paint only: the content and the buttons are usable at once)
+  const stageEl = useRef<HTMLDivElement>(null);
+  const lastItem = useRef<string | null>(null);
+  const lastIdx = useRef(0);
+  useEffect(() => {
+    if (lastItem.current !== null && itemId && itemId !== lastItem.current) slideIn(stageEl.current, idx >= lastIdx.current ? 1 : -1);
+    lastItem.current = itemId; lastIdx.current = idx;
+  }, [itemId, idx]);
   useEffect(() => { if (toast?.saved) { const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); } }, [toast]);
   useEffect(() => { if (milestone) { const t = setTimeout(() => setMilestone(''), 3200); return () => clearTimeout(t); } }, [milestone]);
   useEffect(() => { const t = status?.state === 'retrying' ? setInterval(() => setStatus(sq.current!.status()), 1000) : null; return () => { if (t) clearInterval(t); }; }, [status?.state]);
@@ -332,7 +344,6 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
 
   // ---- view ----
   const pr = R.progress(rs, task, ids), pct = R.percent(pr.done, pr.total);
-  const why = info(task)?.why, whyOpen = !!why && hiddenWhy !== null && !R.whyHidden(hiddenWhy, task);
   const sv = status ? saveView(status, online, Date.now()) : null;
   const noteText = itemId ? drafts.current[key(task, itemId)] ?? rec?.note ?? '' : '';
   const other = useMemo(() => R.TASK_IDS.find(x => x !== task && R.nextUndecided(rs, x, queues[x] ?? [], 0) >= 0), [rs, queues, task]);
@@ -353,12 +364,12 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
         <div className="kiosk-actions">
           <Button label={S.review.backHome} id="btn-home" variant="primary" size="lg" onClick={() => nav('/')} />
           {other && <Button label={S.review.nextTask(taskTitle(other))} id="btn-next-task" variant="secondary" size="lg" onClick={() => nav('/review/' + other)} />}
-          <Button label={S.review.lookBack} id="btn-lookback" variant="ghost" size="lg" onClick={() => { setDoneShown(d => ({...d, [task]: false})); setCur(c => ({...c, [task]: 0})); }} />
-          <Button label={S.common.undo} id="btn-undo" variant="ghost" size="lg" onClick={undo} />
+          <Button label={S.review.lookBack} id="btn-lookback" variant="secondary" size="lg" onClick={() => { setDoneShown(d => ({...d, [task]: false})); setCur(c => ({...c, [task]: 0})); }} />
+          <Button label={S.common.undo} id="btn-undo" variant="secondary" size="lg" onClick={undo} />
         </div>
       </div>
     );
-  } else if (!itemId) body = <p className="kiosk-soft">{S.review.noItems}</p>;
+  } else if (!itemId) body = <p className="kiosk-soft" id="no-items">{task === 'label' ? S.review.label.none : S.review.noItems}</p>;
   else if (!item) {
     body = itemError
       ? <div className="kiosk-center"><p className="kiosk-error" role="alert">{S.review.itemFail(itemError)}</p><Button label={S.common.tryAgain} id="btn-retry-item" variant="primary" size="lg" onClick={() => setItemError('')} /></div>
@@ -373,21 +384,14 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
     <div className="rv" data-task={task}>
       {!online && <p className="rv-alert" role="alert" id="offline">{S.review.offline}</p>}
       {status?.state === 'paused' && <p className="rv-alert" role="alert" id="authwarn">{S.review.authWarn}</p>}
-      {whyOpen && answering && (
-        <div className="rv-why" role="note" id="why">
-          <span>{why}</span>
-          <Button label="×" id="why-close" variant="ghost" size="lg" aria-label={S.review.hideWhy(taskTitle(task))}
-            onClick={() => { const n = R.whyHide(hiddenWhy, task); setHiddenWhy(n); api.setPrefs({why_hidden: n}).catch(() => { /* the note comes back next time */ }); }} />
-        </div>
-      )}
       {answering && !(task === 'label' && wide) && <p className="rv-q" id="qline">{q}</p>}
-      <div className="rv-stage">{body}</div>
+      <div className="rv-stage" ref={stageEl}>{body}</div>
       {answering && (
         <>
           <div className="rv-answers" role="group" aria-label="Your answer" data-n={ANSWERS[task].length}>
             {ANSWERS[task].map(a => {
               const sel = rec?.decision === a.decision;
-              return <Button key={a.decision} id={'btn-' + a.decision} label={a.label} size="lg" variant={sel ? 'primary' : a.cls === 'ghost' ? 'ghost' : 'secondary'} aria-pressed={sel} className={'rv-ans ' + a.cls + (sel ? ' sel' : '')} onClick={() => decide(a.decision)} />;
+              return <Button key={a.decision} id={'btn-' + a.decision} label={a.label} size="lg" variant={sel ? 'primary' : 'secondary'} aria-pressed={sel} className={'rv-ans ' + a.cls + (sel ? ' sel' : '')} onClick={() => decide(a.decision)} />;
             })}
           </div>
           {detailsOn && itemId && (
@@ -412,8 +416,8 @@ function ReviewTask({task, wantItem}: {task: TaskId; wantItem: string | null}) {
       )}
       {toast && (
         <div className="rv-toast" id="rtoast" role="status" aria-live="polite">
-          {toast.saved && <span aria-hidden="true">✓</span>}<span>{toast.text}</span>
-          <Button label={S.common.undo} id="toast-undo" variant="ghost" size="lg" onClick={undo} />
+          {toast.saved && <IconCheckDraw />}<span>{toast.text}</span>
+          <Button label={S.common.undo} id="toast-undo" variant="secondary" size="lg" onClick={undo} />
         </div>
       )}
       {milestone && <div className="rv-milestone" id="milestone" role="status">✓ {milestone}</div>}
@@ -450,7 +454,7 @@ function TaskBody({task, item, question, meta, showPhotos, selFace, setSelFace, 
     return (
       <div className="rv-two" data-photos={showPhotos ? '1' : '0'}>
         {both.map(([face, img, album], k) => (
-          <Cell key={k} caption={<><b>{showPhotos ? S.review.photo(k + 1) : S.review.face(k + 1)}</b>{album && <Tag album>{S.review.album(album)}</Tag>}</>}>
+          <Cell key={k} caption={<><b>{showPhotos ? S.review.photo(k + 1) : S.review.face(k + 1)}</b>{album && <AlbumTag album={album} />}</>}>
             {showPhotos
               ? <PhotoView id={img} meta={meta(img)} hl={[k === 0 ? item.fa : item.fb]} alt={S.review.photo(k + 1)} label={'photograph ' + (k + 1)} />
               : <Fit aspect={1}><ZoomBox label={'face ' + (k + 1)}><img className="rv-img" src={mediaUrl('crop', face)} alt={S.review.face(k + 1)} draggable={false} /></ZoomBox></Fit>}
@@ -465,7 +469,7 @@ function TaskBody({task, item, question, meta, showPhotos, selFace, setSelFace, 
         {([[item.a, item.aa], [item.b, item.ab]] as const).map(([id, album], k) => {
           const m = meta(id);
           return (
-            <Cell key={k} caption={<>{album && <Tag album>{S.review.album(album)}</Tag>}{m?.w && <Tag>{m.w + ' x ' + m.h + ' px'}</Tag>}</>}>
+            <Cell key={k} caption={<>{album && <AlbumTag album={album} />}{m?.w && <Tag>{m.w + ' x ' + m.h + ' px'}</Tag>}</>}>
               <PhotoView id={id} meta={m} all alt={S.review.photo(k + 1)} label={'photograph ' + (k + 1)} />
             </Cell>
           );
@@ -480,9 +484,9 @@ function TaskBody({task, item, question, meta, showPhotos, selFace, setSelFace, 
           const albums = albs.filter((x, n, a) => x && a.indexOf(x) === n);
           return (
             <div className="rv-col" key={k}>
-              <h3 className="rv-colname">{name}</h3>
+              <h2 className="rv-colname">{name}</h2>
               {pics.length ? <AliasGrid ids={[...pics]} metas={Object.fromEntries(pics.map(i => [i, meta(i)]))} albums={[...albs]} name={name} /> : <Tag>{S.review.alias.noPhotos}</Tag>}
-              {albums.length > 0 && <Tag album>{S.review.album(albums.join('; '))}</Tag>}
+              {albums.map(al => <AlbumTag key={al} album={al} />)}
             </div>
           );
         })}
@@ -496,11 +500,13 @@ function TaskBody({task, item, question, meta, showPhotos, selFace, setSelFace, 
       <div className="rv-labelpic"><PhotoView id={item.id} meta={m} all sel={selFace} onBox={setSelFace} alt={S.review.photo(1)} label="photograph" /></div>
       <aside className="rv-side" aria-label="The name to check">
         {question && <p className="rv-q" id="qline-side">{question}</p>}
-        <p className="rv-bigname">{S.review.label.fileSays} <b>{item.name}</b>
+        {item.cap && <div className="rv-caption"><a id="cap-open" href={'/media/caption/' + item.cap} target="_blank" rel="noopener" aria-label={S.review.label.captionOpen}>
+          <img id="cap-img" src={'/media/caption/' + item.cap} alt={S.review.label.captionAlt} decoding="async" style={{maxWidth: '100%', maxHeight: '30vh'}} /></a></div>}
+        <p className="rv-bigname">{S.review.label.fileSays} <b>{item.name}</b> <Tag>{S.review.label.machine}</Tag>
           {!!item.unc && <Tag>{S.review.label.uncertain}</Tag>}
           {item.kind && item.kind !== 'single' && <Tag>{S.review.label.several}</Tag>}
         </p>
-        {item.album && <Tag album>{S.review.album(item.album)}</Tag>}
+        {item.album && <AlbumTag album={item.album} />}
         {nf > 1 && (
           <div className="rv-faces" role="group" aria-label="Choose the face">
             {faces.map((f, k) => <Button key={f.id} label={String(k + 1)} aria-label={S.review.face(k + 1)} aria-pressed={selFace === f.id} variant={selFace === f.id ? 'primary' : 'secondary'} size="lg" onClick={() => setSelFace(f.id)} />)}

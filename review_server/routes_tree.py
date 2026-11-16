@@ -32,6 +32,7 @@ from pydantic import Field
 
 from cv_experiments import csvsafe
 from review_server import repo
+from review_server.album_names import album_label
 from review_server.db import tx
 from review_server.deps import Auth, Model, admin, body, get_conn, reviewer
 from review_server.errors import ApiError
@@ -97,7 +98,7 @@ def _sample(h, photos, n=12):
 def _folder_node(h, name):
     a = h.albums[name]
     named = [k for k in a["people"] if k]
-    return {"kind": "folder" if name else "nofolder", "key": "f:" + name, "label": name or "(no album folder)", "album": name,
+    return {"kind": "folder" if name else "nofolder", "key": "f:" + name, "label": album_label(name) or "(no album folder)", "album": name, "album_label": album_label(name),
             "count_people": len(named), "count_photos": len(a["photos"]), "count_faces": h.faces(a["photos"]),
             "count_unnamed": len(a["people"].get("", [])), "thumb": _thumb(a["photos"][0]), "focus": _focus(h.idx.images[a["photos"][0]]), "sample": _sample(h, a["photos"]),
             "query": {"level": "album", **({"album": name} if name else {"nofolder": 1})}}
@@ -107,7 +108,7 @@ def _person_node(h, album, key):
     photos = h.albums[album]["people"][key]
     label = h.person_label(key) if key else ""
     q = {"level": "person", **({"album": album} if album else {"nofolder": 1}), **({"person": key} if key else {"unnamed": 1})}
-    return {"kind": "person" if key else "unnamed", "key": "p:%s␟%s" % (album, key), "label": label or "(no name in the file name)", "person": key, "album": album,
+    return {"kind": "person" if key else "unnamed", "key": "p:%s␟%s" % (album, key), "label": label or "(no name in the file name)", "person": key, "album": album, "album_label": album_label(album),
             "named": bool(key), "name_note": NAME_NOTE if key else "", "count_photos": len(photos), "count_faces": h.faces(photos), "thumb": _thumb(photos[0]), "focus": _focus(h.idx.images[photos[0]]),
             "sample": _sample(h, photos), "query": q, "graph_id": "p:" + key if key else ""}
 
@@ -115,7 +116,7 @@ def _person_node(h, album, key):
 def _photo_child(h, iid):
     im = h.idx.images[iid]
     return {"kind": "photo", "key": iid, "id": iid, "label": im["file"] or iid, "name": im["lead"], "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"],
-            "album": im["album"], "count_faces": len(im["faces"]), "thumb": _thumb(iid), "focus": _focus(im), "query": {"level": "photo", "image": iid}}
+            "album": im["album"], "album_label": im["album_label"], "count_faces": len(im["faces"]), "thumb": _thumb(iid), "focus": _focus(im), "query": {"level": "photo", "image": iid}}
 
 
 def _face_child(h, im, n, f):
@@ -139,7 +140,8 @@ def hierarchy(request: Request, level: Literal["root", "album", "person", "photo
     if level == "root":
         names = h.album_names()
         node = {"kind": "root", "key": "root", "label": "Collection", "count_folders": len([n for n in names if n]), "count_people": h.n_people,
-                "count_photos": len(idx.images), "count_faces": h.n_faces, "has_nofolder": "" in h.albums}
+                "count_photos": len(idx.images), "count_faces": h.n_faces, "has_nofolder": "" in h.albums,
+                "count_nofolder_photos": len(h.albums[""]["photos"]) if "" in h.albums else 0}
         kids = [_folder_node(h, n) for n in names[offset:offset + limit]]
         total = len(names)
     elif level == "album":

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import Field, StrictBool
 
 from review_server import annotate_store, photosearch, repo, tasks
+from review_server.album_names import album_label
 from review_server.db import tx
 from review_server.deps import Auth, Model, body, get_conn, reviewer
 from review_server.errors import ApiError
@@ -113,7 +114,7 @@ def put_decision(task: str, item_id: str, conn=Depends(get_conn), auth: Auth = D
     if data.face_id:
         faces = set()
         if task == "label":
-            img = repo.get_item(conn, pid, "image", row["item_id"])
+            img = repo.get_item(conn, pid, "image", json.loads(row["payload_json"]).get("id", row["item_id"]))
             if img is not None:
                 faces = {f["id"] for f in json.loads(img["payload_json"]).get("faces", [])}
         if data.decision not in ("correct", "wrong") or data.face_id not in faces:
@@ -144,6 +145,8 @@ def delete_decision(task: str, item_id: str, conn=Depends(get_conn), auth: Auth 
     pkg = _package(conn)
     pid = pkg["package_id"]
     now = repo.iso(auth.clock())
+    if repo.get_item(conn, pid, task, item_id[:100]) is None:
+        raise ApiError(404)      # a retired item (old file-name name check): its stored decisions are kept, but nothing about it can change any more
     with tx(conn):
         cur = conn.execute("SELECT * FROM decisions WHERE user_id=? AND package_id=? AND task=? AND item_id=?", (auth.uid, pid, task, item_id[:100])).fetchone()
         if cur is None:
@@ -166,7 +169,7 @@ def progress(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
     for t, n in repo.package_counts(conn, pid).items():
         if t in out:
             out[t]["total"] = n
-    for r in conn.execute("SELECT task, decision, COUNT(*) AS n FROM decisions WHERE user_id=? AND package_id=? GROUP BY task, decision", (auth.uid, pid)):
+    for r in conn.execute("SELECT task, decision, COUNT(*) AS n FROM decisions WHERE user_id=? AND package_id=? AND " + repo.LIVE_DECISION + " GROUP BY task, decision", (auth.uid, pid)):
         if r["task"] in out:
             out[r["task"]]["skipped" if r["decision"] == "skip" else "done"] += r["n"]
     c = conn.execute("SELECT SUM(comment<>'') AS c, SUM(flag) AS f FROM comments WHERE user_id=? AND package_id=?", (auth.uid, pid)).fetchone()
@@ -244,7 +247,7 @@ def browse_images(q: str = Query("", max_length=100), cat: str = Query("", max_l
     for r in rows:
         p = json.loads(r["payload_json"])
         locked = r["item_id"] in hidden  # blind subset: no model output (not even the number of boxes) before the user's blind pass
-        items.append({"id": r["item_id"], "file": p.get("file", ""), "cat": p.get("cat", ""), "lead": p.get("lead", ""), "album": p.get("album", ""),
+        items.append({"id": r["item_id"], "file": p.get("file", ""), "cat": p.get("cat", ""), "lead": p.get("lead", ""), "album": p.get("album", ""), "album_label": album_label(p.get("album", "")),
                       "w": p.get("w"), "h": p.get("h"), "n_faces": None if locked else len(p.get("faces", [])), "blind_locked": locked})
     return {"total": total, "offset": offset, "items": items}
 

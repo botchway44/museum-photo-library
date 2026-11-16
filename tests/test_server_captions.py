@@ -233,7 +233,7 @@ class TestBlindRule(CaptionCase):
     def test_no_reviewer_facing_response_mentions_locked_blind_caption_data(self):
         needles = ["Blind Typed", "ann00_cap", "ann01_cap", "ann02_cap"]
         bodies = [self.alice.get(u).text for u in ("/api/annotate/images", "/api/annotate/images?set=groups", "/api/package", "/api/progress", "/api/comments",
-                                                   "/api/annotate/policy", "/api/me")]
+                                                   "/api/annotate/policy.json", "/api/me")]
         lst = self.alice.get("/api/browse/images?limit=200").json()
         bodies.append(json.dumps(lst))
         bodies += [self.alice.get("/api/browse/images/" + it["id"]).text for it in lst["items"]]

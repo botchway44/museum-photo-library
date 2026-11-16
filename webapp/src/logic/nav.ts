@@ -5,7 +5,6 @@
  */
 import type {Role} from '../api/types';
 import {S} from '../strings';
-import {TASK_INFO} from './home';
 
 export type SectionId = 'review' | 'explore' | 'family' | 'admin';
 
@@ -18,10 +17,9 @@ export interface NavEntry {
 
 export const SECTION_TITLES: Record<SectionId, string> = {review: S.nav.review, explore: S.nav.explore, family: S.nav.family, admin: S.nav.admin};
 
-export function navEntries(role: Role, hasAnnotate: boolean, features?: {photo_search?: boolean} | null): NavEntry[] {
+export function navEntries(role: Role, _hasAnnotate: boolean, features?: {photo_search?: boolean} | null): NavEntry[] {
   const e: NavEntry[] = [];
-  TASK_INFO.forEach(t => e.push({key: 'task:' + t.id, label: t.title, section: 'review', to: '/review/' + t.id}));
-  if (hasAnnotate) e.push({key: 'annotate', label: 'Face labelling', section: 'review', to: '/annotate'});
+  e.push({key: 'tasks', label: S.tasks.title, section: 'review', to: '/tasks'});   // the one entry of Review: the Tasks page lists every task (the flat list of five links is gone)
   e.push({key: 'browse', label: 'Browse', section: 'explore', to: '/browse'});
   e.push({key: 'graph', label: 'Look-alike map', section: 'explore', to: '/graph'});
   if (features?.photo_search) e.push({key: 'photosearch', label: 'Find faces', section: 'explore', to: '/findfaces'});   // only while an admin has switched it on (then everyone may use it)
@@ -40,16 +38,13 @@ export function grouped(entries: NavEntry[]): {section: SectionId; title: string
 
 /** Which menu entry a router path belongs to (for the highlighted item and the screen title). */
 export function keyForPath(path: string): string {
-  let m = /^\/review\/([a-z]+)/.exec(path);
-  if (m) return 'task:' + m[1];
+  if (path.startsWith('/tasks') || path.startsWith('/review') || path.startsWith('/annotate') || path.startsWith('/policy')) return 'tasks';
   if (path.startsWith('/browse') || path.startsWith('/photo')) return 'browse';
   if (path.startsWith('/graph')) return 'graph';
-  if (path.startsWith('/annotate')) return 'annotate';
   if (path.startsWith('/team')) return 'team';
   if (path.startsWith('/admin')) return 'admin';
   if (path.startsWith('/findfaces')) return 'photosearch';
   if (path.startsWith('/family') || path === '/hierarchy' || path === '/picturetree') return 'family';
-  m = null;
   return '';
 }
 

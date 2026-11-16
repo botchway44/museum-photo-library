@@ -8,6 +8,7 @@ import {AppRoutes} from './App';
 import {AppLink, BASENAME} from './layout/AppLink';
 import './styles/layer-slide-rules.css';
 import './styles/app.css';
+import './styles/motion.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

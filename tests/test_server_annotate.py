@@ -245,15 +245,28 @@ class TestRoutes(AnnotateCase):
         self.assertEqual(self.new_client().get("/media/display/" + pl).status_code, 401)  # signed-in users only
         self.assertEqual(self.new_client().get("/api/annotate/policy").status_code, 401)
 
-    def test_policy_page_is_escaped_html_without_script(self):
-        r = self.client_for("alice").get("/api/annotate/policy")
-        self.assertEqual(r.status_code, 200)
-        self.assertIn("text/html", r.headers["content-type"])
-        self.assertIn("Tight box; &lt;b&gt;profiles&lt;/b&gt; count.", r.text)
-        self.assertNotIn("<script", r.text.lower())
-        self.assertNotIn("style=", r.text.lower())
-        self.assertIn("default-src 'none'", r.headers["content-security-policy"])
+    def test_policy_old_address_redirects_to_the_react_page(self):
+        r = self.client_for("alice").get("/api/annotate/policy", follow_redirects=False)
+        self.assertEqual(r.status_code, 307)
+        self.assertEqual(r.headers["location"], "/app/policy")
         self.assertEqual(r.headers["cache-control"], "no-store")
+        self.assertEqual(self.new_client().get("/api/annotate/policy", follow_redirects=False).status_code, 401)
+
+    def test_policy_json_is_structured_plain_data(self):
+        a = self.client_for("alice")
+        r = a.get("/api/annotate/policy.json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], "application/json")
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        j = r.json()
+        self.assertEqual(set(j), {"sha256", "line", "blocks"})
+        kinds = [b["type"] for b in j["blocks"]]
+        self.assertEqual(kinds, ["h", "h", "p", "table"])
+        self.assertEqual(j["blocks"][0]["level"], 2)
+        self.assertEqual(j["blocks"][2]["runs"], [{"t": "Tight box; <b>profiles</b> count."}])  # markup stays text
+        self.assertEqual(j["blocks"][3]["rows"][0][1], [{"t": "Box extent "}, {"t": "tight", "b": True}])
+        self.assertEqual(len({b["id"] for b in j["blocks"] if b["type"] == "h"}), 2)
+        self.assertEqual(self.new_client().get("/api/annotate/policy.json").status_code, 401)
 
     def test_save_validation(self):
         a = self.client_for("alice")
@@ -392,7 +405,7 @@ class TestRoutes(AnnotateCase):
 class TestBlindRule(AnnotateCase):
     def all_text(self, client, ids):
         """Everything a user can fetch about the given images through any route, concatenated."""
-        paths = ["/api/annotate/images", "/api/package", "/api/browse/images?limit=200", "/api/browse/images?q=ann&limit=200", "/api/progress", "/api/annotate/policy"]
+        paths = ["/api/annotate/images", "/api/package", "/api/browse/images?limit=200", "/api/browse/images?q=ann&limit=200", "/api/progress", "/api/annotate/policy.json"]
         for i in ids:
             paths += ["/api/annotate/images/" + i, "/api/annotate/images/%s?mode=blind" % i, "/api/browse/images/" + i]
         return "\n".join(client.get(p).text for p in paths)

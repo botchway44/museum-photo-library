@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
-import {useLocation, useNavigate, useSearchParams} from 'react-router';
+import {Link, useLocation, useNavigate, useSearchParams} from 'react-router';
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
@@ -44,16 +44,19 @@ export function AnnotateScreen() {
   return <AnnotateBody key={user!.id + '|' + start.set} set={start.set} wantImage={start.img} />;
 }
 
-function useWide(): boolean {
-  const q = () => (typeof window.matchMedia === 'function' ? window.matchMedia('(min-aspect-ratio: 1/1)').matches : true);
-  const [w, setW] = useState(q);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const m = window.matchMedia('(min-aspect-ratio: 1/1)'), f = () => setW(m.matches);
-    m.addEventListener?.('change', f);
-    return () => m.removeEventListener?.('change', f);
-  }, []);
-  return w;
+/**
+ * Going to the rules page unmounts this screen. Nothing is lost: leaving flushes every edit to the save queue (kept in sessionStorage and sent on return),
+ * and here the address of THIS history entry is rewritten to name the photograph being worked on, so Back lands on the same photograph.
+ */
+function rememberPlace(ctrl: AnnotateController) {
+  ctrl.flushDirty();
+  const id = ctrl.entry?.id;
+  if (!id) return;
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('img', id);
+    window.history.replaceState(window.history.state, '', u.toString());
+  } catch { /* the address stays as it was */ }
 }
 
 function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null}) {
@@ -72,7 +75,6 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
   const [confirmUnlock, setConfirmUnlock] = useState(false);
   const [typedOpen, setTypedOpen] = useState(false);
   const [typedName, setTypedName] = useState('');
-  const wide = useWide();
 
   useEffect(() => { void ctrl.init(set, wantImage); }, [ctrl, set, wantImage]);
   useEffect(() => { api.names().then(j => setNames(j?.names ?? []), () => setNames([])); }, [api]);
@@ -101,7 +103,7 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
     const onKey = (ev: KeyboardEvent) => {
       const c = kbd.current.ctrl;
       if (document.querySelector('dialog[open]')) return;
-      if (ev.key === 'Escape') { if (document.querySelector('.nc-pop')) return; (document.activeElement as HTMLElement | null)?.blur?.(); c.select(null); return; }   // an open name list closes first
+      if (ev.key === 'Escape') { if (ev.defaultPrevented || document.querySelector('.nc-pop')) return;   /* a dialog that just closed on this Escape has already put focus back on its button: leave it there */ (document.activeElement as HTMLElement | null)?.blur?.(); c.select(null); return; }   // an open name list closes first
       const t = ev.target as HTMLElement | null, a = document.activeElement as HTMLElement | null;
       if (M.shouldIgnoreKey(t?.tagName, t?.isContentEditable) || M.shouldIgnoreKey(a?.tagName, a?.isContentEditable) || !c.ready) return;
       if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'z' && !ev.shiftKey) { c.undoLast(); ev.preventDefault(); return; }
@@ -139,7 +141,7 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
   if (ctrl.loadError) return <div className="kiosk-center"><p className="kiosk-error" role="alert" id="an-error">{ctrl.loadError}</p><Button label="Back to Home" variant="primary" size="lg" onClick={() => nav('/')} /></div>;
   if (!ctrl.ready) return <p className="kiosk-loading" role="status">Loading…</p>;
 
-  const info = ctrl.saveInfo, prog = AC.progressText(ctrl.progress, ctrl.set);
+  const info = ctrl.saveInfo, prog = AC.plainProgress(ctrl.progress, ctrl.set, mode), progAll = AC.plainProgressAll(ctrl.progress, ctrl.set);
   const img = loaded ? ctrl.curImg : null;
   const startedList = ctrl.startedEntries;
   const decided = img?.decision ?? '';
@@ -156,7 +158,7 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
       )}
       <div className="an-modebar" id="modebar" role="status" data-mode={mode}>
         <span className="an-modetext">{modeText}</span>
-        <a className="an-rules" href="/api/annotate/policy" target="_blank" rel="noopener" aria-label={A.rulesLabel} title={ctrl.policy.line || ''}>{A.rules}</a>
+        <Link className="an-rules" to="/policy" aria-label={A.rulesLabel} title={ctrl.policy.line || ''} onClick={() => rememberPlace(ctrl)}>{A.rules}</Link>
       </div>
       <div className="an-body">
         <div className="an-main">
@@ -195,14 +197,12 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
 
       {e && loaded && img && (
         <div className="an-actions" role="group" aria-label="Finish this image">
-          <span className={'an-decision ' + decided + (started ? ' started' : '')} id="decision">
-            {decided === 'done' ? A.decisionDone : decided === 'skip' ? A.decisionSkip + (img.skip_reason ? ': ' + (A.skipReasons.find(r => r[0] === img.skip_reason)?.[1] ?? img.skip_reason) : '') : A.decisionNone}{started ? A.decisionStarted : ''}
-          </span>
           <Button label={A.done} id="b-done" variant={decided === 'skip' ? 'secondary' : 'primary'} aria-pressed={decided === 'done'} size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.decide('done')} />
           <Button label={A.noFaces} id="b-nofaces" variant={decided === 'skip' && img.skip_reason === 'no-faces-visible' ? 'primary' : 'secondary'} size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.decide('skip', 'no-faces-visible')} />
-          <Button label={decided === 'skip' ? A.changeReason : A.skip} id="b-skip" variant="secondary" size="lg" isDisabled={ctrl.blocked} onClick={() => setPopup('skip')} />
-          <Button label={A.undo} id="b-undo" variant="ghost" size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.undoLast()} />
-          {decided && <Button label={A.reopen} id="b-reopen" variant="ghost" size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.decide('')} />}
+          {decided === 'skip'
+            ? <Button label={A.changeReason} id="b-skip" variant="secondary" size="lg" isDisabled={ctrl.blocked} onClick={() => setPopup('skip')} />
+            : <Button label={A.skip} aria-label={A.skipAria} id="b-skip" variant="secondary" size="lg" isDisabled={ctrl.blocked} onClick={() => setPopup('skip')} />}
+          {decided && <Button label={A.reopen} id="b-reopen" variant="secondary" size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.decide('')} />}
         </div>
       )}
 
@@ -211,14 +211,19 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
           <Button label={A.prevImage} id="prev" variant="secondary" size="lg" isDisabled={!ctrl.order.length} onClick={() => ctrl.go(-1)} />
           <Button label={A.nextImage} id="next" variant="secondary" size="lg" isDisabled={!ctrl.order.length} onClick={() => ctrl.go(1)} />
           <Button label={A.more} id="btn-more" variant="secondary" size="lg" aria-haspopup="dialog" onClick={() => setPopup('more')} />
+          {e && loaded && <Button label={A.undo} id="b-undo" variant="secondary" size="lg" isDisabled={ctrl.blocked} onClick={() => ctrl.undoLast()} />}
         </div>
         <div className="rv-bar-m an-barinfo">
-          <span id="pos">{e ? A.imageOf(ctrl.cur + 1, ctrl.order.length) + (e.blind && !e.unlocked ? A.blindTag : '') : ''}</span>
-          {wide && <span id="progress" className="an-progress">{prog}</span>}
+          {e && loaded && img && (
+            <span className={'an-decision ' + decided + (started ? ' started' : '')} id="decision" role="status">
+              {decided === 'done' ? A.decisionDone : decided === 'skip' ? A.decisionSkip + (img.skip_reason ? ': ' + (A.skipReasons.find(r => r[0] === img.skip_reason)?.[1] ?? img.skip_reason) : '') : A.decisionNone}{started ? A.decisionStarted : ''}
+            </span>
+          )}
+          <span id="pos">{e ? A.imageOf(ctrl.cur + 1, ctrl.order.length) : ''}</span>
+          <span id="progress" className="an-progress">{prog}</span>
           <span className={'rv-save ' + info.cls} id="savebox" role="status" aria-live="polite">{info.text}</span>
         </div>
       </div>
-      {!wide && <p className="an-progress an-progress-line" id="progress">{prog}</p>}
 
       {ctrl.toast && <ToastLine key={ctrl.toast.n} text={ctrl.toast.text} ms={ctrl.toast.ms} />}
 
@@ -249,7 +254,7 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
               </div>
             </>
           )}
-          <p className="kiosk-soft">{prog}</p>
+          <p className="kiosk-soft">{progAll}</p>
           {ctrl.policy.line && <p className="kiosk-soft" id="policy-line">{A.rulesLine(ctrl.policy.line, ctrl.policy.sha256)}</p>}
         </div>
       </Dialog>
@@ -261,7 +266,7 @@ function AnnotateBody({set, wantImage}: {set: string; wantImage: string | null})
             <Button key={v} label={l} data-reason={v} variant={decided === 'skip' && img?.skip_reason === v ? 'primary' : 'secondary'} size="lg"
               onClick={() => { setPopup(null); if (decided === 'skip') ctrl.setSkipReason(v); else ctrl.decide('skip', v); }} />
           ))}
-          <Button label={A.cancel} variant="ghost" size="lg" onClick={() => setPopup(null)} />
+          <Button label={A.cancel} variant="secondary" size="lg" onClick={() => setPopup(null)} />
         </div>
       </Dialog>
 
@@ -435,7 +440,7 @@ function FacePanel({ctrl, face: f, index, names, onTyped, typedOpen, setTypedOpe
         </div>
       )}
       {f.source === 'manual' && !ro && <Button label={ctrl.deleteArmed ? A.deleteAgain : A.deleteBox} id="f-del" variant="secondary" size="lg" onClick={() => ctrl.deleteSel()} />}
-      {edited && !ro && <Button label={A.resetBox} id="f-reset" variant="ghost" size="lg" onClick={() => ctrl.resetSel()} />}
+      {edited && !ro && <Button label={A.resetBox} id="f-reset" variant="secondary" size="lg" onClick={() => ctrl.resetSel()} />}
 
       {cap && note && (
         <div className="an-cap" id="cap" data-kind={note.kind}>

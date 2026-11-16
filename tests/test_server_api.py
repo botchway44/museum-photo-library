@@ -56,6 +56,7 @@ MATRIX = [
     ("PUT", "/api/annotate/images/{image_id}", {"mode": "assisted", "faces": []}, False),
     ("POST", "/api/annotate/images/{image_id}/unlock", {}, False),
     ("GET", "/api/annotate/policy", None, False),
+    ("GET", "/api/annotate/policy.json", None, False),
     ("GET", "/api/admin/annotate/progress", None, True),
     ("GET", "/api/admin/annotate/export.csv", None, True),
     ("GET", "/api/admin/annotate/export-combined.csv", None, True),
@@ -129,6 +130,30 @@ class TestAuthzMatrix(ServerCase):
                 r = self.req(c, m, p, body)
                 self.assertEqual(r.status_code, 403, (m, p))
                 self.assertEqual(r.json()["error"]["code"], "csrf_failed", (m, p))
+
+    def test_name_task_authz(self):
+        """'Is the name right?' (names read off the picture): sign-in needed everywhere, a retired file-name item answers 404 to everyone (reviewer and
+        admin), a live item is private to the person who answered it."""
+        import json
+        anon = self.new_client()
+        for m, p, body in (("GET", "/api/tasks/label/queue", None), ("GET", "/api/tasks/label/items/img00", None),
+                           ("PUT", "/api/decisions/label/img00", {"decision": "correct"}), ("DELETE", "/api/decisions/label/img00", None)):
+            self.assertEqual(self.req(anon, m, p, body).status_code, 401, (m, p))
+        c = self.conn()
+        try:
+            pid = c.execute("SELECT package_id FROM packages WHERE active=1").fetchone()[0]
+            c.execute("INSERT INTO items(package_id, task, item_id, payload_json, dbl, search) VALUES (?,?,?,?,0,NULL)",
+                      (pid, "label", "old_filename_item", json.dumps(dict(id="img00", name="Old Name", key="old name", kind="single", unc=0, nf=1))))
+            c.commit()
+        finally:
+            c.close()
+        a, adm = self.client_for("alice"), self.client_for("admin1")
+        for cl in (a, adm):
+            self.assertEqual(cl.get("/api/tasks/label/items/old_filename_item").status_code, 404)
+            self.assertEqual(self.decide(cl, "label", "old_filename_item", "correct").status_code, 404)
+            self.assertNotIn("old_filename_item", cl.get("/api/tasks/label/queue").json()["item_ids"])
+        self.assertEqual(self.decide(a, "label", "img00", "correct").status_code, 200)           # a live (caption-read) item
+        self.assertNotIn("img00", self.client_for("bob").get("/api/tasks/label/queue").json()["decisions"])
 
     def test_cross_user_isolation(self):
         a, b = self.client_for("alice"), self.client_for("bob")

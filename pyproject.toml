@@ -38,7 +38,7 @@ museum-library = "museum_backend.cli:main"
 include = ["museum_backend*", "cv_experiments*", "review_server*"]
 
 [tool.setuptools.package-data]
-# files the server and the package builder read at run time; without them a wheel install has no web pages, no common-password
-# list and no annotation schema / JS templates (tests/test_server_packaging.py checks a built wheel)
-review_server = ["data/*.txt", "static/*.html", "static/css/*", "static/js/*"]
+# files the server and the package builder read at run time; without them a wheel install has no common-password list and no
+# annotation schema / JS templates (tests/test_server_packaging.py checks a built wheel). The web front end is webapp/dist (built by npm, served at /app/).
+review_server = ["data/*.txt"]
 cv_experiments = ["annotation_schema.json", "js/*"]

@@ -30,13 +30,14 @@ export const S = {
       same: 'Same person', different: 'Different people',
     },
     label: {
-      q: 'The file name says who is in this photograph. Is that name right? If there are several faces, tap the one that belongs to the name.',
+      q: 'Is the name on the photo read right? The computer read the name below off the caption on the photograph. Look at the caption itself. If there are several faces, tap the one the caption belongs to.',
       correct: 'Name is right', wrong: 'Name is wrong',
-      fileSays: 'File name says:',
+      fileSays: 'Machine reading of the caption:', machine: 'Machine reading, may be wrong', captionAlt: 'The caption printed on the photograph', captionOpen: 'Open the caption picture in a new tab',
+      none: 'No names were read off any photograph in this package, so there is nothing to check here. (A name from a file name was written by the museum and is accepted as it is.)',
       pickFace: 'Tap the face that matches the name.',
       selected: (n: number) => 'Selected face: ' + n,
       noFace: 'The computer found no face in this photograph.',
-      uncertain: '(the file name itself was marked uncertain)',
+      uncertain: '(marked uncertain)',
       several: '(looks like a caption for several people, or a surname only)',
       corrected: 'Right name (only if the name is wrong)',
       needFace: 'Please tap the face that belongs to this name first, or press Not sure or Skip.',
@@ -50,6 +51,10 @@ export const S = {
       same: 'Same person', different: 'Different people', noPhotos: 'No photographs found.',
     },
     album: (a: string) => 'Album folder: ' + a,
+    openAlbum: (a: string) => 'Open album folder ' + a,
+    albumDialogNote: (n: number) => n + ' photograph' + (n === 1 ? '' : 's') + ' in this album folder. Your place in the task is kept. Nothing here changes your answers.',
+    albumEmpty: 'No photographs of this album folder can be shown here. Your place in the task is kept.',
+    albumLoadFail: 'The album folder could not be loaded.',
     face: (n: number) => 'Face ' + n,
     photo: (n: number) => 'Photograph ' + n,
     item: (i: number, n: number) => 'Item ' + i + ' of ' + n,
@@ -84,7 +89,7 @@ export const S = {
     steps: [
       {h: 'Welcome', p: ['This site helps the museum team check what a computer program guessed about the photograph collection. You look at photographs and answer short, simple questions.',
         'Your answers are what make those guesses trustworthy. A few minutes helps.']},
-      {h: 'Start from Home', p: ['Home shows every task as a big tile, with how far you are. The big button at the top takes you to the next question you have not answered.',
+      {h: 'Start from Home', p: ['Home shows the parts of the site as picture tiles. Tasks holds your questions, with how far you are on each. The button at the top takes you to the next question you have not answered. Use the round arrows, or swipe, to see more tiles, and the two small squares at the top right to make the tiles larger or smaller.',
         'Stop whenever you like. Next time, “Continue where you left off” brings you back to the same place.']},
       {h: 'There are no wrong answers', p: ['If you are not sure, press “Not sure” or “Skip”. We would always rather have an honest “not sure” than a guess.',
         'Look at the photographs and decide for yourself.']},
@@ -109,7 +114,7 @@ export const S = {
     cats: {identified: 'A name in the file name', unidentified: 'No name in the file name', album: 'From an album page'} as Record<string, string>,
     searchPh: {photos: 'Search by name, file or album', people: 'Search the names', folders: 'Search the albums'},
     filter: 'Filter', filterTitle: 'Filter the photographs', clear: 'Clear', apply: 'Show',
-    albumFolder: 'Album folder', allAlbums: 'All albums', kind: 'Kind of photograph', allKinds: 'All kinds', onlySug: 'Only photographs with suggestions',
+    whatToList: 'What to list', albumFolder: 'Album folder', allAlbums: 'All albums', kind: 'Kind of photograph', allKinds: 'All kinds', onlySug: 'Only photographs with suggestions',
     person: (n: string) => 'Name: ' + n,
     nPhotos: (n: number) => n + (n === 1 ? ' photograph' : ' photographs'),
     nFaces: (n: number) => n + (n === 1 ? ' face' : ' faces'),
@@ -178,8 +183,20 @@ export const S = {
     coverAlt: 'A photograph from the museum collection',
     optional: 'Optional',
   },
+  mosaic: {
+    density: 'Tile size', larger: 'Larger tiles, fewer on the screen', smaller: 'Smaller tiles, more on the screen',
+    prev: 'Show the previous tiles', next: 'Show the next tiles', first: 'First page', last: 'Last page',
+    pageOf: (p: number, n: number) => 'Page ' + p + ' of ' + n,
+  },
+  tasks: {
+    title: 'Tasks', sub: 'Questions for you to answer', purpose: 'Every question set in one place: same person, same photograph, same name, names read off photographs and face labelling. Pick any, in any order.',
+    toDo: (n: number) => n + (n === 1 ? ' task' : ' tasks') + ' with questions left', allDone: 'All answered', label: 'Tasks', here: 'Tasks you can answer',
+  },
   nav: {
     review: 'Review', explore: 'Explore', family: 'Family', admin: 'Admin',
+  },
+  shell: {
+    privacy: 'Private museum collection - do not share outside the team.', privacyLabel: 'Privacy notice', skip: 'Skip to the content', tools: 'Tools', sections: 'Sections',
   },
   notices: {
     title: 'Notifications', nothing: 'Nothing waiting', waiting: 'Waiting for you', open: 'Continue',
@@ -190,6 +207,7 @@ export const S = {
 /** Family screen (collection, looks closer to, family tree). */
 export const F = {
   tabs: {hierarchy: 'Collection', picture: 'Looks closer to', tree: 'Family tree'},
+  tabsLabel: 'Family views',
   person: 'Person', choosePerson: 'Choose a person', anyone: 'Choose a person…', pickTitle: 'Choose a person', pickShow: 'Show', pickHelp: 'Pick a name from the list. Names come from file names and are not checked.',
   pickUnknown: 'That is not one of the known names. Pick a name from the list.',
   options: 'Options', apply: 'Show', reset: 'Reset',
@@ -241,11 +259,10 @@ export const A = {
   modeAssisted: 'Second pass: the computer’s boxes are shown. Accept, fix or reject each one, then add any face it missed.',
   modeAssistedBlind: ' (this photograph was first done without suggestions)',
   rulesLine: (line: string, sha?: string) => 'Rules in one line: ' + line + (sha ? ' (version ' + sha.slice(0, 8) + ')' : ''),
-  rules: 'Full rules', rulesLabel: 'Open the full labelling rules in a new tab',
+  rules: 'Full rules', rulesLabel: 'Open the full labelling rules (your work here is kept)',
   noMatch: 'No images match this filter.', loadingImage: 'Loading the image…',
   frozen: 'Your locked first pass (read only). Use the button on the right to go back to the second pass.',
   imageOf: (i: number, n: number) => 'Image ' + i + ' of ' + n,
-  blindTag: ' (first pass)',
   prevImage: 'Previous image', nextImage: 'Next image',
   draw: 'Draw a box: press on the picture and drag. Pinch with two fingers to zoom.',
   boxes: 'Boxes', noBoxes: 'No boxes yet.',
@@ -264,7 +281,7 @@ export const A = {
   captionWarn: 'The computer read the typed caption. It can be wrong: check it against the caption picture above.',
   notThem: 'Not them', someoneElse: 'Someone else', skipFace: 'Skip', someoneName: 'Name of someone else (choose a known name or type it)', useName: 'Use this name',
   refAlt: (n: string) => 'Reference face for ' + n,
-  undo: 'Undo', done: 'Image done', noFaces: 'No faces visible', skip: 'Skip this image…', reopen: 'Open again', changeReason: 'Change the reason',
+  undo: 'Undo', done: 'Image done', noFaces: 'No faces visible', skip: 'Skip', skipAria: 'Skip this image…', reopen: 'Open again', changeReason: 'Change the reason',
   decisionNone: 'Not finished', decisionDone: 'Finished', decisionSkip: 'Skipped',
   decisionStarted: ' Has boxes: press “Image done” or skip it.',
   skipTitle: 'Why are you skipping this image?', skipReasons: [['hard', 'Too hard to tell'], ['ambiguous', 'Unclear or ambiguous'], ['no-faces-visible', 'No faces visible'], ['other', 'Something else']] as [string, string][],
@@ -352,3 +369,17 @@ export const Fd = {
   tryClearer: 'Try a photograph where a face is larger or clearer.', whichFace: 'Which face of your photograph',
   closerTo: (f: string) => 'Faces that look closer to ' + f, noCompare: 'The collection has no faces to compare with.', proposed: 'Proposed',
 } as const;
+
+/** The labelling rules page (/policy). */
+export const P = {
+  title: 'Face labelling rules',
+  back: 'Back to face labelling', backLabel: 'Back to face labelling. Your work is kept.',
+  contents: 'On this page',
+  version: (sha: string) => 'Version of the rules: ' + sha.slice(0, 8) + ' (saved with every export).',
+  loading: 'Loading the rules…',
+  failed: 'The rules could not be loaded. Check your connection and try again.',
+  retry: 'Try again',
+  none: 'No written rules came with this set of photographs.',
+  noneHint: 'Ask the person who gave you your login. You can still label faces; mark each face as tightly as you can.',
+  tableLabel: (n: number, of: number, cols: string) => 'Table ' + n + ' of ' + of + ' (columns: ' + cols + '). Scroll sideways if it is wider than the screen.',
+};

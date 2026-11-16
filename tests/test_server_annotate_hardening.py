@@ -181,14 +181,25 @@ class TestPolicyPage(AnnotateCase):
                                                                                                          "line": "<script>alert(9)</script>"}))
         packages.import_package(self.settings, d, "t", force=True)
         a = self.client_for("alice")
-        r = a.get("/api/annotate/policy")
+        r = a.get("/api/annotate/policy.json")
         self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.headers["content-type"].startswith("text/html"))
-        self.assertIn("default-src 'none'", r.headers["content-security-policy"])
-        self.assertIn("script-src 'self'", r.headers["content-security-policy"])
+        self.assertEqual(r.headers["content-type"], "application/json")
         self.assertEqual(r.headers["x-content-type-options"], "nosniff")
-        p = self.parse(r.text)
-        self.assertEqual([t for t, _ in p.tags if t in ("script", "img", "iframe", "svg")], [])
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        j = r.json()
+        # structured data only: the hostile text is in string fields, never as a tag, an attribute or an HTML entity
+        texts = []
+        for b in j["blocks"]:
+            self.assertIn(b["type"], ("h", "p", "ul", "ol", "table"))
+            rs = b.get("runs") or [x for it in b.get("items", []) for x in it] + [x for c in b.get("head", []) for x in c] + [x for row in b.get("rows", []) for c in row for x in c]
+            for x in rs:
+                self.assertLessEqual(set(x), {"t", "b", "c"})
+                texts.append(x["t"])
+        text = " ".join(texts)
+        for needle in ("<script>alert(1)</script>", "<img src=x onerror=alert(2)>", "[a link](javascript:alert(3))", "<iframe src=//evil.example>", "<svg onload=alert(6)>"):
+            self.assertIn(needle, text)
+        self.assertIn("&amp; &lt;", text)  # the source's own entities are text too: nothing is escaped or decoded on the way
+        self.assertEqual(a.get("/api/annotate/policy", follow_redirects=False).headers["location"], "/app/policy")
         lst = a.get("/api/annotate/images").json()
         self.assertEqual(lst["policy"]["line"], "<script>alert(9)</script>")  # JSON field: the page puts it in with textContent (see annotate.js, test_web_annotate_static)
 
@@ -407,7 +418,7 @@ class TestAuthzOfAnnotateRoutes(AnnotateCase):
 
     def test_annotate_and_admin_annotate_routes_by_role(self):
         a, adm, anon = self.client_for("alice"), self.client_for("admin1"), self.new_client()
-        reviewer_ok = [("GET", "/api/annotate/images"), ("GET", "/api/annotate/images/" + self.plain[0]), ("GET", "/api/annotate/policy"), ("GET", "/media/display/" + self.plain[0])]
+        reviewer_ok = [("GET", "/api/annotate/images"), ("GET", "/api/annotate/images/" + self.plain[0]), ("GET", "/api/annotate/policy.json"), ("GET", "/media/display/" + self.plain[0])]
         admin_only = [("GET", "/api/admin/annotate/progress"), ("GET", "/api/admin/annotate/export.csv?user=alice&mode=blind"), ("GET", "/api/admin/annotate/export-combined.csv")]
         for m, p in reviewer_ok:
             self.assertEqual(anon.request(m, p).status_code, 401, p)

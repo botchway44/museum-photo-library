@@ -12,6 +12,16 @@ export interface AnnotateList {
 export interface AnnotateImage extends ImageDetail { mode?: string; unlocked?: boolean; record?: (ServerRecord & {updated_at: string}) | null; policy_sha256?: string }
 export interface SaveAnswer { record: {image_decision?: string; skip_reason?: string; updated_at: string; faces: unknown[]}; changed?: boolean }
 
+export interface PolicyRun { t: string; b?: boolean; c?: boolean }
+export type PolicyBlock =
+  | {type: 'h'; level: number; id: string; runs: PolicyRun[]}
+  | {type: 'p'; runs: PolicyRun[]}
+  | {type: 'ul' | 'ol'; items: PolicyRun[][]}
+  | {type: 'table'; head: PolicyRun[][]; rows: PolicyRun[][][]};
+export interface PolicyDoc { sha256?: string; line?: string; blocks: PolicyBlock[] }
+
+export const policyDoc = (api: Api) => api.request<PolicyDoc>('GET', '/api/annotate/policy.json');
+
 export const annotateApi = (api: Api) => ({
   images: (set?: string) => api.request<AnnotateList>('GET', '/api/annotate/images' + (set ? '?set=' + enc(set) : '')),
   image: (id: string, mode?: string) => api.request<AnnotateImage>('GET', '/api/annotate/images/' + enc(id) + (mode ? '?mode=' + enc(mode) : '')),

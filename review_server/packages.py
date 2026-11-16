@@ -311,6 +311,50 @@ def _check_blind_not_in_tasks(items, blind):
         raise PackageError("bad_package", "Review tasks show %d blind-subset photo(s) (e.g. %s); rebuild the package so they are excluded." % (len(bad), sorted(bad)[0]))
 
 
+# ---------------------------------------------------------------- "Is the name right?": names read from the picture only
+
+def sync_caption_label_items(conn, pid):
+    """Make the review items of the 'Is the name right?' task from the names the computer READ OFF THE PICTURE (a typed caption on the
+    photograph, already in the package's face-labelling section: caption_name + caption crop). A name from a file name is written by the
+    museum and is never asked again. One item per captioned face (item id `cap_<face id>`, payload source='caption'); blind-subset images
+    never get one (no caption name is shown for them). Idempotent and additive: nothing is deleted or changed, so it also runs at start-up
+    for a package imported before this rule. Returns the number of items added."""
+    from cv_experiments import people as P
+    blind = {r["image_id"] for r in conn.execute("SELECT image_id FROM annotate_images WHERE package_id=? AND blind=1", (pid,))}
+    nf = {r["image_id"]: len(json.loads(r["model_json"])) for r in conn.execute("SELECT image_id, model_json FROM annotate_images WHERE package_id=?", (pid,))}
+    have = {r["image_id"] for r in conn.execute("SELECT item_id AS image_id FROM items WHERE package_id=? AND task='image'", (pid,))}
+    rows = []
+    for r in conn.execute("SELECT image_id, face_id, payload_json FROM annotate_suggest WHERE package_id=? ORDER BY face_id", (pid,)):
+        e = json.loads(r["payload_json"])
+        name = " ".join(str(e.get("caption_name") or "").split())
+        if not name or not e.get("cap") or e.get("cap_link") not in ("linked", "group") or r["image_id"] in blind or r["image_id"] not in have:
+            continue
+        lead = P.normalize_lead(name, 0)
+        if lead.kind != "single":
+            continue
+        it = {"id": r["image_id"], "face": r["face_id"], "name": name, "key": lead.person_key, "kind": "single", "source": "caption",
+              "cap": e["cap"], "nf": nf.get(r["image_id"], 0)}
+        rows.append((pid, "label", "cap_" + r["face_id"], json.dumps(it, sort_keys=True), 0, None))
+    before = conn.execute("SELECT COUNT(*) AS n FROM items WHERE package_id=? AND task='label'", (pid,)).fetchone()["n"]
+    conn.executemany("INSERT OR IGNORE INTO items(package_id, task, item_id, payload_json, dbl, search) VALUES (?,?,?,?,?,?)", rows)
+    return conn.execute("SELECT COUNT(*) AS n FROM items WHERE package_id=? AND task='label'", (pid,)).fetchone()["n"] - before
+
+
+def sync_active_caption_items(data_dir):
+    path = Path(data_dir) / "review.sqlite3"
+    if not path.is_file():
+        return 0
+    conn = db.connect(path)
+    try:
+        pkg = repo.active_package(conn)
+        if pkg is None or conn.execute("SELECT 1 FROM annotate_meta WHERE package_id=?", (pkg["package_id"],)).fetchone() is None:
+            return 0
+        with db.tx(conn):
+            return sync_caption_label_items(conn, pkg["package_id"])
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------- annotate section (face labelling)
 
 def _text(v, field, maxlen, multiline=False):
@@ -726,6 +770,7 @@ def _commit(settings, data_dir, arc, budget, imported_by, force, pid, data, item
                                          [(pid, e["image_id"], fid, json.dumps({"c": e["c"], "file": e["file"], "caption_name": e["caption_name"], "cap": e["cap"], "cap_link": e["cap_link"], "cap_cls": e["cap_cls"]}, sort_keys=True),
                                            int(fid in sug["controls"]), e["scores"][0] if e["scores"] else None) for fid, e in sorted(sug["faces"].items())])
                         counts["suggestions"] = len(sug["faces"])
+                        counts["name_read_items"] = sync_caption_label_items(conn, pid)
                         if sug["captions"]:
                             counts["caption_crops"] = len(sug["captions"])
                             counts["caption_faces"] = sum(1 for e in sug["faces"].values() if e["cap"])

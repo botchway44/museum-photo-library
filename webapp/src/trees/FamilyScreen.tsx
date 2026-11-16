@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {Navigate, useNavigate, useParams, useSearchParams} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
+import {TabList, Tab as AstryxTab} from '@astryxdesign/core/TabList';
 import {useOverlays} from '../layout/Overlays';
 import {F} from '../strings';
 import {FamilyTab} from './FamilyTab';
@@ -33,12 +34,12 @@ export function FamilyScreen() {
   return (
     <div className="fy" id="family-screen">
       <div className="ex-bar">
-        <div className="ex-seg" role="tablist" aria-label="Family views">
-          {TABS.map(x => <Button key={x} label={F.tabs[x]} id={'tab-' + x} size="lg" variant={t === x ? 'primary' : 'ghost'} role="tab" aria-selected={t === x} onClick={() => nav(to(x))} />)}
-        </div>
+        <TabList overflow="visible" role="tablist" aria-label={F.tabsLabel} size="lg" value={t} onChange={x => nav(to(x as Tab))}>
+          {TABS.map(x => <AstryxTab key={x} value={x} label={F.tabs[x]} id={'tab-' + x} panelId="fam-panel" />)}
+        </TabList>
         {t !== 'hierarchy' && <Button label={person ? F.person + ': ' + person : F.choosePerson} id="btn-person" variant="secondary" size="lg" aria-haspopup="dialog" onClick={() => setPick(true)} />}
       </div>
-      <div className="fy-body" role="tabpanel">
+      <div className="fy-body" role="tabpanel" id="fam-panel" aria-labelledby={'tab-' + t}>
         {t === 'hierarchy' && <HierarchyTab onPerson={(n, x) => nav(to(x, n))} />}
         {t === 'picture' && <PictureTab person={person} />}
         {t === 'tree' && <FamilyTab person={person} names={names} setPerson={setPerson} goPicture={n => nav(to('picture', n))} />}

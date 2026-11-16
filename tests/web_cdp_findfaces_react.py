@@ -17,7 +17,7 @@ BLIND_FACES = ["ann00_0", "ann00_1", "ann01_0", "ann01_1", "ann02_0", "ann02_1"]
 
 def choose(c, path):
     doc = c.send("DOM.getDocument")
-    node = c.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="#ps-file")
+    node = c.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="#ps-choose input[type=file]")
     c.send("DOM.setFileInputFiles", files=[str(path)], nodeId=node["nodeId"])
 
 

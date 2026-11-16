@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {useNavigate, useSearchParams} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Check, Pick, Range} from '../layout/fields';
 import {useAuth} from '../auth/AuthContext';
 import {ImageTile} from '../media/ImageTile';
 import {altFor} from '../explore/Popups';
@@ -96,11 +97,9 @@ export function PictureTab({person}: {person: string}) {
       <Dialog isOpen={opts} onOpenChange={setOpts} width={440}>
         <DialogHeader title={F.options} onOpenChange={setOpts} />
         <div className="ex-pop" id="pic-opts">
-          <label className="kiosk-label" htmlFor="pic-b">{F.pic.branches}: {draft.branches}</label>
-          <input id="pic-b" type="range" min={1} max={8} step={1} value={draft.branches} onChange={ev => setDraft({...draft, branches: Number(ev.target.value)})} />
-          <label className="kiosk-label" htmlFor="pic-d">{F.pic.steps}</label>
-          <select id="pic-d" className="ex-select" value={draft.depth} onChange={ev => setDraft({...draft, depth: Number(ev.target.value) === 1 ? 1 : 2})}><option value={1}>{F.pic.step1}</option><option value={2}>{F.pic.step2}</option></select>
-          <label className="ex-check" htmlFor="pic-r"><input id="pic-r" type="checkbox" checked={draft.rejected} onChange={ev => setDraft({...draft, rejected: ev.target.checked})} />{F.pic.showDiff}</label>
+          <Range id="pic-b" label={F.pic.branches} value={draft.branches} min={1} max={8} step={1} onChange={v => setDraft({...draft, branches: v})} />
+          <Pick id="pic-d" label={F.pic.steps} value={String(draft.depth)} onChange={v => setDraft({...draft, depth: Number(v) === 1 ? 1 : 2})} options={[{value: '1', label: F.pic.step1}, {value: '2', label: F.pic.step2}]} />
+          <Check id="pic-r" label={F.pic.showDiff} checked={draft.rejected} onChange={v => setDraft({...draft, rejected: v})} />
           <div className="kiosk-actions"><Button label={F.apply} id="pic-apply" variant="primary" size="lg" onClick={() => { setOpts(false); set({branches: draft.branches, depth: draft.depth, rejected: draft.rejected}); }} /></div>
         </div>
       </Dialog>

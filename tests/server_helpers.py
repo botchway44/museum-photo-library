@@ -47,7 +47,7 @@ def make_package(folder, package_id="abc123def456", n=12):
                    faces=[dict(id=i + "_0", x=1, y=1, w=5, h=5, score=0.9, sug=[])]) for k, i in enumerate(ids)]
     pairs = [dict(id="P%03d" % k, fa=ids[k] + "_0", fb=ids[(k + 1) % n] + "_0", ia=ids[k], ib=ids[(k + 1) % n], prov="sug_unid", rank=1,
                   score=0.3 + k / 100, bin="0.30-0.40", sn=0, dbl=int(k % 4 == 0)) for k in range(n)]
-    labels = [dict(id=ids[k], name="Name Surname%d" % k, key="name surname%d" % k, kind="single", unc=0, nf=1, dbl=int(k % 4 == 1)) for k in range(n // 2)]
+    labels = [dict(id=ids[k], name="Name Surname%d" % k, key="name surname%d" % k, kind="single", unc=0, nf=1, source="caption", dbl=int(k % 4 == 1)) for k in range(n // 2)]   # live items of "Is the name right?" are names READ OFF the picture (source caption)
     dups = [dict(id="D%03d" % k, a=ids[k], b=ids[k + 1], src="dup_candidate:hash", score=0.9, dbl=int(k % 4 == 2)) for k in range(n // 2)]
     aliases = [dict(id="A%03d" % k, a="alias a%d" % k, b="alias b%d" % k, na="Alias A", nb="Alias B", ia=[ids[k]], ib=[ids[k + 1]], dbl=int(k == 0)) for k in range(3)]
     data = dict(format="museum-review-data-v1", package_id=package_id, built="20260101", seed=0, images=images, pairs=pairs, labels=labels,

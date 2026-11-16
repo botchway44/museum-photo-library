@@ -11,6 +11,12 @@ Inputs (all optional): review exports (pairs, 'Is the name right?', aliases, sam
   or typed-caption name, none contradicting, and the agreement does not depend on an auto (provisional) alias.
   conflict: reviewers name different people (never used). single_reviewer: one vote, nothing agrees. unverified: only a lead, no vote.
   flagged_reviewer: the only support is accepted-suggestion answers of a reviewer who accepted a CONTROL suggestion (weight 0).
+* museum_filename (decision of the project owner): a person name read from a photograph's FILE NAME was written on purpose by the museum, so it is an
+  ACCEPTED label with its own provenance ("filename, by the museum"), never presented as reviewer-verified and never as model output. It applies to a
+  clean single-person lead only (an ambiguous 'Possibly' / '?' / 'or' lead is never accepted), to the only face of a photograph or to the face a reviewer
+  chose in Face labelling by accepting the file-name suggestion on it (that tap picks the face; it is NOT an identity vote), and never to a blind-subset
+  image. A reviewer's own different name or a 'wrong' answer on it keeps the face out. No claim is made that the name is correct: it is museum-written and
+  unchecked by us. ACCEPTED = GOOD + museum_filename; the `label_source` column says which.
 * Faces any reviewer marked unassessable are left out of the table. Blind-mode annotations never carry suggestion answers.
 * Aliases: rejected pair > confirmed > manual > auto (provisional). An auto alias alone never makes verified_by_source.
 * independent_status: the same decision using only evidence that does not come from the model (accepted 'looks_like' suggestions and
@@ -35,8 +41,10 @@ from cv_experiments.review_build import reviewer_key
 
 VERSION = "verified-labels-v1"
 EVIDENCE = ("filename", "caption_typed", "reviewer_label", "reviewer_pair", "annotation_typed", "annotation_accepted")
-STATUSES = ("verified", "verified_by_source", "conflict", "single_reviewer", "flagged_reviewer", "unverified")
-GOOD = ("verified", "verified_by_source")
+STATUSES = ("verified", "verified_by_source", "museum_filename", "conflict", "single_reviewer", "flagged_reviewer", "unverified")
+GOOD = ("verified", "verified_by_source")                 # reviewer-involved
+ACCEPTED = GOOD + ("museum_filename",)                      # every face that counts as labelled; museum_filename = museum-written from the file name, unchecked by us
+LABEL_SOURCES = ("museum_filename", "reviewer+museum_filename", "reviewer")
 CERT_RANK = {"uncertain": 0, "probable": 1, "certain": 2}
 ALIAS_RANK = {"none": 0, "manual": 1, "confirmed": 2, "auto": 3}  # 'worst case' reliance, reported per face
 CONTROL_PROVS = ("ctrl_low", "ctrl_name")
@@ -46,7 +54,7 @@ PROTECTED_NAMES = {"person_aliases.csv", "person_aliases_confirmed.csv", "person
                    "dup_candidates.csv", "embeddings.npy", "embeddings_index.csv"}
 
 FACE_COLUMNS = ["face_id", "image_id", "person_key", "display_name", "evidence_sources", "n_reviewers", "n_agree", "n_disagree", "status", "certainty",
-                "set", "first_ts", "last_ts", "independent_status", "alias_status", "pair_anchor", "n_flagged", "filename_key", "caption_key", "candidate_keys"]
+                "set", "first_ts", "last_ts", "independent_status", "alias_status", "pair_anchor", "n_flagged", "filename_key", "caption_key", "candidate_keys", "label_source"]
 PAIR_COLUMNS = ["pair_id", "face_a", "face_b", "image_a", "image_b", "group_a", "group_b", "verdict", "status", "basis", "n_reviewers", "n_same",
                 "n_different", "person_key", "prov", "rank", "score", "score_bin", "n_collapsed"]
 RELIABILITY_COLUMNS = ["reviewer_id", "flagged", "n_face_votes", "n_label_judgments", "n_pair_judgments", "n_pair_control_judged", "n_pair_control_same",
@@ -349,6 +357,8 @@ def decide(votes, fn, cap, refuted, against, min_reviewers=2):
                    alias_status=max((v.key.status for v in flagged), key=ALIAS_RANK.get))
         return out
     out["sources"] = sorted(n for s, n in ((fn, "filename"), (cap, "caption_typed")) if s is not None)
+    if fn is not None and fn.key not in refuted and fn.key_na == fn.key:     # the museum's own file-name name, nobody disagrees: accepted with provenance
+        out.update(status="museum_filename", key=fn.key, candidate_keys=fn.key, alias_status=fn.status)
     return out
 
 
@@ -388,7 +398,7 @@ def _ts_min(a, b):
 
 
 def build(inp, aliases, people_leads=(), caption_names=(), face_image=None, faces_of_image=None, pair_meta=None, groups=None,
-          min_reviewers=2, flag_min_control_accepts=1, emit_all_different=False):
+          min_reviewers=2, flag_min_control_accepts=1, emit_all_different=False, blind_images=()):
     """Returns dict(faces, pairs, reliability, agreement, answers, reviewer_map, gallery, report)."""
     km = KeyMaker(aliases)
     pair_meta = pair_meta or {}
@@ -417,11 +427,16 @@ def build(inp, aliases, people_leads=(), caption_names=(), face_image=None, face
         fs = faces_of_image.get(im)
         return next(iter(fs)) if fs and len(fs) == 1 else None
 
+    blind_images = set(blind_images or ())
+    rep["ambiguous_leads_not_accepted"] = sum(1 for r in people_leads if r.get("kind") == "uncertain")
     fn_key, cap_key = {}, {}
     if faces_of_image:
         for im, k in img_lead.items():
             f = sole_face(im)
             kk = km.of_key(k)
+            if im in blind_images:
+                rep["blind_image_filename_lead_withheld"] += 1
+                continue
             if f and kk:
                 fn_key[f] = kk
                 face_image.setdefault(f, im)
@@ -479,6 +494,14 @@ def build(inp, aliases, people_leads=(), caption_names=(), face_image=None, face
             k = km.of_name(sg.get("caption_name", "")) if src == "caption" else km.of_key(sg.get("accepted_key", ""))
             if k is None:
                 rep["accepted_answer_unusable"] += 1
+                continue
+            if src == "filename":     # the tap only picked the face the museum's name belongs to; it is not a vote for who it is
+                if a["image_id"] in blind_images:
+                    rep["blind_image_filename_lead_withheld"] += 1
+                else:
+                    fn_key.setdefault(f, k)
+                    face_image.setdefault(f, a["image_id"])
+                    rep["filename_face_chosen_by_reviewer"] += 1
                 continue
             dn = leads_display.get(k.key, "")
             typed_over = bool(pn) and not ((dn and pn.lower() == dn.lower()) or (km.of_name(pn) and km.of_name(pn).key == k.key) or not dn)
@@ -626,7 +649,11 @@ def build(inp, aliases, people_leads=(), caption_names=(), face_image=None, face
             first_ts=min(tss) if tss else "", last_ts=max(tss) if tss else "",
             independent_status=_indep_status(indep.get(f), d),
             alias_status=d["alias_status"], pair_anchor=d["anchor"], n_flagged=d["n_flagged"],
-            filename_key=fn_key[f].key if f in fn_key else "", caption_key=cap_key[f].key if f in cap_key else "", candidate_keys=d["candidate_keys"]))
+            filename_key=fn_key[f].key if f in fn_key else "", caption_key=cap_key[f].key if f in cap_key else "", candidate_keys=d["candidate_keys"],
+            label_source=("museum_filename" if d["status"] == "museum_filename" else
+                          "reviewer+museum_filename" if d["status"] in GOOD and "filename" in d["sources"] else "reviewer" if d["status"] in GOOD else "")))
+        if d["status"] == "museum_filename" and f in cap_key and cap_key[f].key != d["key"]:
+            rep["filename_caption_conflict_kept_filename"] += 1
     rep["n_unassessable_faces_excluded"] = len(unassess)
 
     # reviewer reliability

@@ -1,4 +1,5 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
+import {watchVisible} from './motion';
 import {S} from '../strings';
 
 export type MediaKind = 'thumb' | 'crop' | 'display';
@@ -11,8 +12,10 @@ export const mediaUrl = (kind: MediaKind, key: string): string => '/media/' + en
  */
 export function Thumb({kind = 'thumb', id, alt, width, height, className = '', fit = 'cover', eager, pos}: {kind?: MediaKind; id: string; alt: string; width: number; height: number; className?: string; fit?: 'cover' | 'contain'; eager?: boolean; pos?: string}) {
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => watchVisible(box.current), []);
   return (
-    <span className={'thumb thumb-' + state + ' ' + className} data-media={kind} style={{aspectRatio: width + ' / ' + height}}>
+    <span ref={box} className={'thumb thumb-' + state + ' ' + className} data-media={kind} style={{aspectRatio: width + ' / ' + height}}>
       {state !== 'error' && (
         <img src={mediaUrl(kind, id)} alt={alt} width={width} height={height} loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false}
           className={'thumb-img thumb-' + fit} style={pos ? {objectPosition: pos} : undefined} onLoad={() => setState('ok')} onError={() => setState('error')} />

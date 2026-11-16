@@ -19,12 +19,14 @@ import {IconBack, IconBell, IconGear, IconHelp, IconHome, IconMenu, IconLogout} 
 
 export const BASENAME = '/app';
 
-const TITLES: Record<string, string> = {'/': 'Home', '/help': 'Help', '/password': 'Change password', browse: 'Browse', graph: 'Look-alike map', family: 'Family', annotate: 'Face labelling', team: 'Team', admin: 'Admin', photosearch: 'Find faces'};
+const TITLES: Record<string, string> = {'/': 'Home', '/help': 'Help', '/password': 'Change password', '/tasks': 'Tasks', browse: 'Browse', graph: 'Look-alike map', family: 'Family', annotate: 'Face labelling', team: 'Team', admin: 'Admin', photosearch: 'Find faces'};
 export function titleFor(path: string): string {
   if (TITLES[path]) return TITLES[path];
   const m = /^\/review\/([a-z]+)/.exec(path);
   if (m) return taskTitle(m[1]);
   if (path.startsWith('/photo')) return 'Photograph';
+  if (path.startsWith('/annotate')) return 'Face labelling';
+  if (path.startsWith('/policy')) return 'Labelling rules';
   const k = keyForPath(path);
   return TITLES[k] ?? 'Museum photo review';
 }
@@ -32,7 +34,7 @@ export function titleFor(path: string): string {
 /** Which coloured part of the site a screen belongs to (theme/skin.css: --sec-*). Used for the top bar line, the menu and the bottom bar. */
 export function sectionOf(path: string): SectionId {
   if (path === '/' || path === '') return 'home';
-  if (/^\/(review|annotate)/.test(path)) return 'review';
+  if (/^\/(tasks|review|annotate|policy)/.test(path)) return 'review';
   if (/^\/(browse|photo|graph|findfaces)/.test(path)) return 'explore';
   if (/^\/(family|hierarchy|picturetree)/.test(path)) return 'family';
   if (/^\/(team|admin)/.test(path)) return 'admin';
@@ -43,6 +45,13 @@ export function sectionOf(path: string): SectionId {
 export function Shell() {
   const {reload} = useShellData();
   return <OverlaysProvider onTourClosed={() => void reload()}><ShellBody /></OverlaysProvider>;
+}
+
+/** The name of the screen in the top bar. It is the page's one level-one heading, except on the screens that carry their own (Home, Help, Change password, not found). */
+function ScreenTitle({children}: {children: string}) {
+  const loc = useLocation();
+  const own = ['/', '/help', '/password', '/policy'].includes(loc.pathname) || children === 'Museum photo review';
+  return own ? <p className="kiosk-screen" aria-live="polite">{children}</p> : <h1 className="kiosk-screen" aria-live="polite">{children}</h1>;
 }
 
 function ShellBody() {
@@ -79,15 +88,15 @@ function ShellBody() {
 
   return (
     <div className="kiosk" data-section={sectionOf(loc.pathname)}>
-      <a className="kiosk-skip" href="#main" onClick={ev => { ev.preventDefault(); main.current?.focus(); }}>Skip to the content</a>
-      <div className="kiosk-notice" role="note">Private museum collection - do not share outside the team.</div>
+      <a className="kiosk-skip" href="#main" onClick={ev => { ev.preventDefault(); main.current?.focus(); }}>{S.shell.skip}</a>
+      <aside className="kiosk-notice" aria-label={S.shell.privacyLabel}>{S.shell.privacy}</aside>
       <header className="kiosk-top">
         {!mustChange && <IconButton label="Menu" icon={<IconMenu />} variant="ghost" size="lg" onClick={() => setMenu(true)} />}
-        <p className="kiosk-screen" aria-live="polite">{titleFor(loc.pathname)}</p>
+        <ScreenTitle>{titleFor(loc.pathname)}</ScreenTitle>
       </header>
       <main id="main" ref={main} tabIndex={-1} className="kiosk-main"><Outlet /></main>
       {!mustChange && (
-        <nav className="kiosk-bottom" aria-label="Tools">
+        <nav className="kiosk-bottom" aria-label={S.shell.tools}>
           <div className="kiosk-group">
             <IconButton label="Back" icon={<IconBack />} variant="ghost" size="lg" isDisabled={!canGoBack} onClick={() => navigate(-1)} />
             <IconButton label="Home" icon={<IconHome />} variant="ghost" size="lg" className={'kiosk-tool' + (loc.pathname === '/' ? ' here' : '')} aria-current={loc.pathname === '/' ? 'page' : undefined} onClick={() => navigate('/')} />
@@ -95,7 +104,7 @@ function ShellBody() {
           <div className="kiosk-group">
             <span className="kiosk-bell">
               <IconButton label={count ? 'Tasks with questions left: ' + count : 'No tasks with questions left'} icon={<IconBell />} variant="ghost" size="lg" onClick={() => setNotices(true)} />
-              {count > 0 && <span className="kiosk-count" aria-hidden="true">{count}</span>}
+              {count > 0 && <span className="kiosk-count" key={count} aria-hidden="true">{count}</span>}
             </span>
             <IconButton label="Help" icon={<IconHelp />} variant="ghost" size="lg" className={'kiosk-tool' + (loc.pathname === '/help' ? ' here' : '')} aria-current={loc.pathname === '/help' ? 'page' : undefined} onClick={() => navigate('/help')} />
             <IconButton label="Settings" icon={<IconGear />} variant="ghost" size="lg" onClick={() => setSettings(true)} />
@@ -106,7 +115,7 @@ function ShellBody() {
 
       {!mustChange && (
         <>
-        <Drawer isOpen={menu} onOpenChange={setMenu} side="start" label="Sections" width={340} className="menu-drawer">
+        <Drawer isOpen={menu} onOpenChange={setMenu} side="start" label={S.shell.sections} width={340} className="menu-drawer">
           <DrawerHeader title="Museum photo review" onOpenChange={setMenu} />
           <SideNav>
             {grouped(entries).map(g => (

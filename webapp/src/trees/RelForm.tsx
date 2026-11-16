@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Pick} from '../layout/fields';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {useAuth} from '../auth/AuthContext';
 import {NameCombobox} from '../names/NameCombobox';
@@ -43,7 +44,7 @@ export function RelForm({open, a0, names, onClose, onSaved}: {open: boolean; a0?
         <p className="ex-note">{F.fam.formHelp}</p>
         <div className="ex-row3">
           <NameCombobox label={F.fam.pA} value={a} onChange={setA} names={names} />
-          <select id="rf-kind" className="ex-select" aria-label={F.fam.kind} value={kind} onChange={ev => setKind(ev.target.value)}>{KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}</select>
+          <Pick id="rf-kind" label={F.fam.kind} value={kind} onChange={setKind} options={KINDS.map(k => ({value: k.value, label: k.label}))} />
           <NameCombobox label={F.fam.pB} value={b} onChange={setB} names={names} />
         </div>
         <TextInput label={F.fam.note2} id="rf-note" value={note} onChange={setNote} size="lg" />

@@ -55,6 +55,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.settings = settings
     app.state.db_path = db.init_db(settings.data_dir)
     packages.sweep_stale(settings.data_dir)  # leftovers of an import that was killed
+    packages.sync_active_caption_items(settings.data_dir)  # additive: name-read items for a package imported before that rule
     app.state.hasher = security.Hasher(settings)
     logging.getLogger("review_server").setLevel(logging.INFO)
 
