@@ -1,8 +1,9 @@
-import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {Button} from '@astryxdesign/core/Button';
 import {Fit} from '../media/Fit';
-import {mediaUrl} from '../media/Thumb';
+import {mediaUrl, Thumb} from '../media/Thumb';
+import {useAuth} from '../auth/AuthContext';
 import {ZoomBox} from '../media/ZoomBox';
 import {bestGrid} from '../logic/reviewLogic';
 import type {ImageMeta} from '../api/types';
@@ -32,6 +33,40 @@ export function PhotoView({id, meta, alt, hl, all, sel, onBox, label}: {id: stri
 
 export function Cell({children, caption}: {children: ReactNode; caption?: ReactNode}) {
   return <figure className="rv-cell">{children}{caption && <figcaption className="rv-cap">{caption}</figcaption>}</figure>;
+}
+/** The album-folder pill under a picture: a real button that opens that album's photographs in a popup, read-only, so the reviewer keeps their place in the task.
+ *  The server's /api/browse never lists blind-pass images, so this cannot show one. */
+export function AlbumTag({album}: {album: string}) {
+  const {api} = useAuth();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<{id: string; file?: string; name?: string}[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setItems(null); setErr(false);
+    api.get<{total: number; items: {id: string; file?: string; name?: string}[]}>('/api/browse', {album, limit: 8})
+      .then(j => { if (alive) { setItems(j.items); setTotal(j.total); } }, () => { if (alive) setErr(true); });
+    return () => { alive = false; };
+  }, [api, album, open]);
+  return (
+    <>
+      <button type="button" className="rv-tag album rv-tag-btn" aria-haspopup="dialog" aria-label={S.review.openAlbum(album)} onClick={() => setOpen(true)}>{S.review.album(album)}</button>
+      <Dialog isOpen={open} onOpenChange={setOpen} width={760}>
+        <DialogHeader title={S.review.album(album)} onOpenChange={setOpen} />
+        <div className="ex-pop" id="rv-album-pop">
+          {err && <p className="kiosk-error" role="alert">{S.review.albumLoadFail}</p>}
+          {items && <p className="ex-note">{items.length ? S.review.albumDialogNote(total) : S.review.albumEmpty}</p>}
+          <div className="rv-albumgrid">
+            {(items ?? []).map(it => <Thumb key={it.id} id={it.id} alt={'Photograph in the album ' + album} width={480} height={360} className="rv-albumpic" fit="cover" />)}
+          </div>
+          {items && total > items.length && <p className="ex-note">{total} photographs in all.</p>}
+          <div className="kiosk-actions"><Button label={S.common.close} id="btn-album-close" variant="primary" size="lg" onClick={() => setOpen(false)} /></div>
+        </div>
+      </Dialog>
+    </>
+  );
 }
 export const Tag = ({children, album}: {children: ReactNode; album?: boolean}) => <span className={'rv-tag' + (album ? ' album' : '')}>{children}</span>;
 

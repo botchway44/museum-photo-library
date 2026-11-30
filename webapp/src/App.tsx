@@ -5,6 +5,7 @@ import {Shell} from './layout/Shell';
 import {ChangePassword} from './pages/ChangePassword';
 import {Help} from './pages/Help';
 import {Home} from './pages/Home';
+import {Tasks} from './pages/Tasks';
 import {Login} from './pages/Login';
 import {NotFound} from './pages/NotFound';
 import {ReviewScreen} from './review/ReviewScreen';
@@ -15,6 +16,7 @@ import {FamilyScreen} from './trees/FamilyScreen';
 import {AnnotateScreen} from './annotate/AnnotateScreen';
 import {TeamScreen} from './admin/TeamScreen';
 import {AdminScreen} from './admin/AdminScreen';
+import {Policy} from './pages/Policy';
 import {FindFacesScreen} from './findfaces/FindFacesScreen';
 
 /** An old Picture tree address keeps its root (?root=...) on the new tab. */
@@ -30,6 +32,7 @@ export function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route element={<ShellDataProvider><Shell /></ShellDataProvider>}>
           <Route index element={<Home />} />
+          <Route path="/tasks" element={<Tasks />} />
           <Route path="/help" element={<Help />} />
           <Route path="/review/:task?" element={<ReviewScreen />} />
           <Route path="/browse" element={<BrowseScreen />} />
@@ -39,6 +42,7 @@ export function AppRoutes() {
           <Route path="/hierarchy" element={<Navigate to="/family/hierarchy" replace />} />
           <Route path="/picturetree" element={<RedirectPicture />} />
           <Route path="/annotate" element={<AnnotateScreen />} />
+          <Route path="/policy" element={<Policy />} />
           <Route path="/team" element={<TeamScreen />} />
           <Route path="/admin" element={<AdminScreen />} />
           <Route path="/findfaces" element={<FindFacesScreen />} />

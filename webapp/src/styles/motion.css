@@ -1,0 +1,96 @@
+/* THE MOTION LAYER. Restrained, short, and never in the way of someone working through hundreds of photographs.
+ * Rules (each one is checked by tests/web_cdp_motion.py or by reading this file):
+ *  - only transform and opacity move (a few paint-only exceptions are named where they occur: the focus ring offset and the tick that draws);
+ *  - nothing is longer than 320 ms, nothing bounces or repeats, apart from the loading shimmer, which runs only while it is on screen;
+ *  - a pressed control never changes its own box: press feedback is drawn INSIDE it, so a finger on its edge still lands the tap;
+ *  - hover effects only where there is a real pointer (@media (hover: hover) and (pointer: fine)); touch gets the instant press only;
+ *  - content is usable from the first frame: animations are paint only, nothing waits for them and focus is never moved or delayed by one;
+ *  - prefers-reduced-motion: reduce removes every animation and transition (block at the end).
+ * Tokens (--mp-dur-*, --mp-ease-*) are at the top of ../theme/skin.css. Astryx already animates its own buttons (0.98 press), dialogs, drawers and
+ * their backdrops (enter AND exit); those use the --duration-fast / --duration-medium tokens, which skin.css shortens. */
+
+@keyframes mp-rise { from { opacity: 0; transform: translateY(var(--mp-rise)); } }
+@keyframes mp-fade { from { opacity: 0; } }
+@keyframes mp-pop { from { opacity: 0; transform: scale(0.4); } 60% { opacity: 1; transform: scale(1.12); } to { opacity: 1; transform: scale(1); } }
+@keyframes mp-toast { from { opacity: 0; transform: translateX(-50%) translateY(12px); } }
+@keyframes mp-grow { from { opacity: 0; transform: scaleX(0.25); } }
+@keyframes mp-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes mp-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes mp-ring { from { outline-offset: 7px; } }
+
+/* ---- a screen arrives: a short fade and rise (only when the screen is mounted, not on every update) ---- */
+.kiosk-main > * { animation: mp-rise var(--mp-dur-base) var(--mp-ease-out) backwards; }
+
+/* ---- tiles appear one after another: the first ten only (a whole first screen), 22 ms apart, so the last starts at 198 ms ---- */
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(-n+10) { animation: mp-rise var(--mp-dur-base) var(--mp-ease-out) backwards; }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(2) { animation-delay: calc(1 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(3) { animation-delay: calc(2 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(4) { animation-delay: calc(3 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(5) { animation-delay: calc(4 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(6) { animation-delay: calc(5 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(7) { animation-delay: calc(6 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(8) { animation-delay: calc(7 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(9) { animation-delay: calc(8 * var(--mp-stagger)); }
+:is(.pg-grid, .mg-scroll, .kiosk-page, .pt-grid, .ex-sugs, .ex-sim, .ff-row) > :nth-child(10) { animation-delay: calc(9 * var(--mp-stagger)); }
+
+/* ---- pictures: fade in when loaded (the box has its size from the start, so nothing shifts); the zoom below needs the transform transition ---- */
+.thumb-img { transition: opacity var(--mp-dur-base) var(--mp-ease-out), transform var(--mp-dur-slow) var(--mp-ease-out); }
+
+/* ---- loading placeholder: a soft light sweep (transform only), only while the picture is on screen and still loading ---- */
+.thumb-ph, .an-stage-wait { background: var(--color-background-muted); animation: none; overflow: hidden; }
+.thumb-ph::after, .an-stage-wait::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%); transform: translateX(-100%); pointer-events: none; }
+.thumb-loading:not([data-vis="0"]) .thumb-ph::after, .an-stage-wait::after { animation: mp-sweep 1.4s var(--mp-ease-in-out) infinite; }
+.thumb-error .thumb-ph::after { content: none; }
+.thumb-ph { position: absolute; }
+
+/* ---- press feedback drawn INSIDE a picture tile: a faint dark wash and the picture settling back. The tile itself never moves or resizes. ---- */
+.itile::after, .tile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--mp-ink); opacity: 0; pointer-events: none; z-index: 2; transition: opacity var(--mp-dur-quick) var(--mp-ease-out); }
+.itile:active::after, .tile:active::after { opacity: 0.1; transition-duration: 0ms; }
+.itile-pic, .tile-art { transition: transform var(--mp-dur-quick) var(--mp-ease-out); }
+.itile:active .itile-pic, .tile:active .tile-art { transform: scale(0.97); transition-duration: 0ms; }
+.itile-head svg, .tile-head svg { transition: transform var(--mp-dur-quick) var(--mp-ease-out); }
+.rv-gcell, .rv-box { transition: opacity var(--mp-dur-quick) var(--mp-ease-out); }
+.rv-gcell:active, .rv-box:active { opacity: 0.8; }
+
+/* ---- hover (a real pointer only): the photograph eases in a little inside its crop, the chevron leans, the wash is a touch stronger ---- */
+@media (hover: hover) and (pointer: fine) {
+  .itile:hover .thumb-img, .tile:hover .thumb-img { transform: scale(1.04); }
+  .itile:hover .itile-head svg, .tile:hover .tile-head svg { transform: translateX(3px); }
+  .itile:hover::after, .tile:hover::after { opacity: 0.04; }
+  .itile:active::after, .tile:active::after { opacity: 0.1; }
+}
+
+/* ---- keyboard focus ring: it closes in from 7 px to 2 px in 120 ms. It is there from the first frame (full colour and width), so focus is never delayed.
+ *      (outline-offset is paint only and affects no layout; a named exception to "transform and opacity only".) ---- */
+:is(.kiosk, .kiosk-split) :focus-visible:not(:is(input, textarea, select)), dialog button:focus-visible { animation: mp-ring var(--mp-dur-quick) var(--mp-ease-out); }
+
+/* ---- Astryx dialogs enter with a 400 ms keyframe of their own (a motion role, not a CSS token): shortened to the slow token. Not under reduced motion (Astryx removes it there). ---- */
+@media (prefers-reduced-motion: no-preference) { dialog.astryx-dialog[open], dialog.astryx-alert-dialog[open] { animation-duration: var(--mp-dur-slow); } }
+
+/* ---- tabs: the active line grows out from the middle ---- */
+.astryx-tab-indicator[data-selected] { transform-origin: center; animation: mp-grow var(--mp-dur-base) var(--mp-ease-out) backwards; }
+
+/* ---- toasts, notes and the milestone slide in; Saved's tick draws itself ---- */
+.rv-toast, .an-toast { animation: mp-toast var(--mp-dur-base) var(--mp-ease-out) backwards; }
+.rv-milestone { animation: mp-toast var(--mp-dur-base) var(--mp-ease-out) backwards; }
+.gm-msg, .rv-alert, .kiosk-error:not(:empty) { animation: mp-rise var(--mp-dur-base) var(--mp-ease-out) backwards; }
+.rv-toast .kiosk-check { flex: 0 0 auto; color: var(--mp-green-ink); }
+.kiosk-check path { stroke-dasharray: 1; stroke-dashoffset: 0; animation: mp-draw var(--mp-dur-base) var(--mp-ease-out) 60ms backwards; }
+
+/* ---- the notification count pops when it changes (the element is keyed by the count, so a new number is a new element) ---- */
+.kiosk-count { animation: mp-pop var(--mp-dur-base) var(--mp-ease-out) backwards; }
+
+/* ---- answers: the chosen answer's tick pops in (the fill changes at once, so the answer is confirmed from the first frame) ---- */
+.rv-ans.sel::before { display: inline-block; animation: mp-pop var(--mp-dur-quick) var(--mp-ease-out) backwards; }
+
+/* ---- progress: Astryx's ProgressBar animates its own fill (its motion role, with its own reduced-motion handling); nothing is added here ---- */
+
+/* ---- the bottom bar's current page ---- */
+.kiosk-tool::after { transition: opacity var(--mp-dur-quick) var(--mp-ease-out); }
+
+/* ---- REDUCED MOTION: no animation and no transition anywhere (instant state changes; information is never carried by motion alone) ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .thumb-ph::after, .an-stage-wait::after { content: none; }
+  .kiosk-check path { stroke-dashoffset: 0; }
+}

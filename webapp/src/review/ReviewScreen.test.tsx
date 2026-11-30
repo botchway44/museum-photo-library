@@ -11,14 +11,15 @@ const pairItems: Record<string, unknown> = {
   P1: {id: 'P1', fa: 'f1', fb: 'f2', ia: 'i1', ib: 'i2', aa: 'Album A'},
   P2: {id: 'P2', fa: 'f3', fb: 'f4', ia: 'i3', ib: 'i4'},
 };
-const labelItem = {id: 'L1', name: 'Ann Smith', album: 'Album Z', nf: 2, unc: 0};
+// an item of "Is the name right?": a name READ OFF a caption on photograph L1 (item id cap_fa); never a file-name name
+const labelItem = {id: 'L1', name: 'Ann Smith', album: 'Album Z', nf: 2, unc: 0, source: 'caption', cap: 'L1_cap0'};
 
 function api(over: Record<string, unknown> = {}) {
   const put = vi.fn(() => Promise.resolve(null));
   const del = vi.fn(() => Promise.resolve(null));
   const a = fakeApi({
     ov: overview(),
-    queue: (t: string) => Promise.resolve(t === 'pair' ? {item_ids: ['P1', 'P2'], decisions: {}} : t === 'label' ? {item_ids: ['L1'], decisions: {}} : {item_ids: [], decisions: {}}),
+    queue: (t: string) => Promise.resolve(t === 'pair' ? {item_ids: ['P1', 'P2'], decisions: {}} : t === 'label' ? {item_ids: ['cap_fa'], decisions: {}} : {item_ids: [], decisions: {}}),
     item: ((t: string, id: string) => Promise.resolve(t === 'pair' ? pairItems[id] : labelItem)) as never,
     browseImage: ((id: string) => Promise.resolve({id, w: 400, h: 300, faces: id === 'L1' ? [{id: 'fa', x: 10, y: 10, w: 20, h: 20}, {id: 'fb', x: 50, y: 10, w: 20, h: 20}] : []})) as never,
     names: () => Promise.resolve({names: [{name: 'Grace Whitcombe', count: 4}, {name: 'Ann Smith', count: 2}]}),
@@ -29,13 +30,14 @@ function api(over: Record<string, unknown> = {}) {
 }
 
 describe('Review screen (Same person?)', () => {
-  it('shows the question, four answers none pre-selected, and Back / Next / More only', async () => {
+  it('shows the question, four answers none pre-selected, and Back / Next in the bar, More beside the question', async () => {
     renderApp(api().a, '/review/pair');
     await screen.findByText(/Do these two faces show the same person/);
     const answers = within(screen.getByRole('group', {name: 'Your answer'})).getAllByRole('button');
     expect(answers.map(b => b.textContent)).toEqual(['Same person', 'Different people', 'Not sure', 'Skip for now']);
     answers.forEach(b => expect(b).toHaveAttribute('aria-pressed', 'false'));
-    expect(Array.from(document.querySelectorAll('.rv-bar button')).map(b => b.textContent)).toEqual(['Back', 'Next', 'More']);
+    expect(Array.from(document.querySelectorAll('.rv-bar button')).map(b => b.textContent)).toEqual(['Back', 'Next']);
+    expect(Array.from(document.querySelectorAll('.rv-head button')).map(b => b.textContent)).toEqual(['More']);
     expect(screen.getByText('Item 1 of 2 · not answered yet')).toBeInTheDocument();
   });
 
@@ -76,20 +78,35 @@ describe('Review screen (Same person?)', () => {
   });
 });
 
-describe('Review screen (Is the name right?)', () => {
+describe('Review screen (name read from the photo)', () => {
   it('asks for the face before "Name is right" when there are several, and mounts the name field with the plain list only', async () => {
     const {a, put} = api();
     renderApp(a, '/review/label');
     await screen.findByText('Ann Smith');
+    // the caption picture and the "machine reading" label are shown; nothing says the name came from a file name
+    expect(document.querySelector('#cap-img')?.getAttribute('src')).toBe('/media/caption/L1_cap0');
+    expect(document.body.textContent).toContain('Machine reading, may be wrong');
+    expect(document.body.textContent).not.toMatch(/file name says/i);
     const name = await screen.findByRole('combobox');
     expect(document.body.textContent).not.toContain('Suggested by the computer');
-    await userEvent.click(screen.getByRole('button', {name: 'Name is right'}));
-    expect(await screen.findByText(/tap the face that belongs to this name first/i)).toBeInTheDocument();
-    expect(put).not.toHaveBeenCalled();
     await userEvent.click(screen.getAllByRole('button', {name: 'Face 2'})[0]);
     await userEvent.type(name, 'Grace Whitcombe');
     await userEvent.click(screen.getByRole('button', {name: 'Name is wrong'}));
-    await waitFor(() => expect(put).toHaveBeenCalledWith('label', 'L1', expect.objectContaining({decision: 'wrong', face_id: 'fb', corrected_name: 'Grace Whitcombe'})));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('label', 'cap_fa', expect.objectContaining({decision: 'wrong', face_id: 'fb', corrected_name: 'Grace Whitcombe'})));
+  });
+
+  it('pre-selects the face the caption sits under, so "Name is right" needs no extra tap', async () => {
+    const {a, put} = api({item: (() => Promise.resolve({...labelItem, face: 'fa'})) as never});
+    renderApp(a, '/review/label');
+    await screen.findByText('Ann Smith');
+    await userEvent.click(await screen.findByRole('button', {name: 'Name is right'}));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('label', 'cap_fa', expect.objectContaining({decision: 'correct', face_id: 'fa'})));
+  });
+
+  it('says plainly that there is nothing to check when no name was read off any photograph', async () => {
+    const {a} = api({queue: () => Promise.resolve({item_ids: [], decisions: {}})});
+    renderApp(a, '/review/label');
+    expect(await screen.findByText(/No names were read off any photograph/)).toBeInTheDocument();
   });
 });
 

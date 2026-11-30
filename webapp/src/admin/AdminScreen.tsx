@@ -1,5 +1,7 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {FileInput} from '@astryxdesign/core/FileInput';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
@@ -110,7 +112,7 @@ function AdminBody() {
   return (
     <div className="ad" id="admin-content">
       <Tabs tabs={TABS} value={tab} onChange={setTab} label="Admin sections" />
-      <section className="ad-panel" aria-labelledby={'tab-' + tab}>{body}</section>
+      <section className="ad-panel" role="tabpanel" id={'panel-' + tab} aria-labelledby={'tab-' + tab}>{body}</section>
       <Msg m={msg} />
 
       <AlertDialog isOpen={!!confirmReset} onOpenChange={o => { if (!o) setConfirmReset(null); }} title={Ad.resetTitle(confirmReset?.username ?? '')} description={Ad.resetAsk}
@@ -225,23 +227,22 @@ function PhotoSearchSection({say}: {say(t: string, bad?: boolean): void}) {
 function ImportSection({say}: {say(t: string, bad?: boolean): void}) {
   const {api} = useAuth();
   const ad = adminApi(api);
-  const file = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [force, setForce] = useState(false), [busy, setBusy] = useState(false), [result, setResult] = useState<{text: string; bad: boolean} | null>(null);
   const [pkg, setPkg] = useState<{package_id: string | null; counts?: Record<string, number>} | null>(null);
   useEffect(() => { api.packageInfo().then(setPkg, () => setPkg(null)); }, [api, result]);
   const submit = async () => {
-    const f = file.current?.files?.[0];
+    const f = file;
     if (!f) { setResult({text: Ad.chooseZip, bad: true}); return; }
     setBusy(true); setResult({text: 'Uploading…', bad: false});
-    try { const r = await ad.importPackage(f, force); setResult({text: 'Imported package ' + (r?.package_id ?? '') + '.', bad: false}); if (file.current) file.current.value = ''; say('Package imported.'); }
+    try { const r = await ad.importPackage(f, force); setResult({text: 'Imported package ' + (r?.package_id ?? '') + '.', bad: false}); setFile(null); say('Package imported.'); }
     catch (e) { setResult({text: 'Import failed: ' + (e as Error).message, bad: true}); } finally { setBusy(false); }
   };
   return (
     <form className="ad-form" id="pkg-form" noValidate onSubmit={ev => { ev.preventDefault(); void submit(); }}>
       <p id="pkg-current" className="kiosk-soft">{pkg?.package_id ? Ad.pkgNow(pkg.package_id) : Ad.pkgNone}</p>
-      <label className="kiosk-label" htmlFor="pkg-file">{Ad.pkgFile}</label>
-      <input id="pkg-file" ref={file} type="file" accept=".zip,application/zip" className="ad-file" />
-      <label className="ad-check"><input id="pkg-force" type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} /> {Ad.pkgForce}</label>
+      <div id="pkg-file"><FileInput label={Ad.pkgFile} accept=".zip,application/zip" value={file} onChange={f => setFile(f instanceof File ? f : null)} width="100%" /></div>
+      <div id="pkg-force"><CheckboxInput label={Ad.pkgForce} value={force} onChange={v => setForce(v === true)} /></div>
       <p className={result?.bad ? 'kiosk-error' : 'kiosk-soft'} id="pkg-result" role="status">{result?.text ?? ''}</p>
       <div><Button label={Ad.pkgImport} id="pkg-submit" type="submit" variant="primary" size="lg" isDisabled={busy} /></div>
     </form>

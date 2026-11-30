@@ -1,5 +1,7 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Kbd} from '@astryxdesign/core/Kbd';
+import {Table, TableBody, TableCell, TableRow} from '@astryxdesign/core/Table';
 import {Button} from '@astryxdesign/core/Button';
 import {useAuth} from '../auth/AuthContext';
 import {S} from '../strings';
@@ -79,14 +81,16 @@ export function OverlaysProvider({children, onTourClosed}: {children: ReactNode;
           {sections.map(sec => (
             <section key={sec.h}>
               <h3 className="kiosk-label">{sec.h}</h3>
-              <table className="keytable"><tbody>
-                {sec.rows.map(r => (
-                  <tr key={r[0]}>
-                    <td>{r[0].split(' / ').map((k, n) => <span key={k}>{n > 0 && ' or '}<kbd>{k}</kbd></span>)}</td>
-                    <td>{r[1]}</td>
-                  </tr>
-                ))}
-              </tbody></table>
+              <Table className="keytable" density="compact" dividers="rows" aria-label={sec.h}>
+                <TableBody>
+                  {sec.rows.map(r => (
+                    <TableRow key={r[0]}>
+                      <TableCell>{r[0].split(' / ').map((k, n) => <span key={k}>{n > 0 && ' or '}<Kbd keys={k} /></span>)}</TableCell>
+                      <TableCell>{r[1]}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </section>
           ))}
           <Button label={S.common.close} id="keys-close" variant="primary" size="lg" onClick={() => setKeys(false)} />

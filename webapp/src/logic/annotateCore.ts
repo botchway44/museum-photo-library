@@ -114,6 +114,18 @@ export function progressText(p: Progress, set: string): string {
   const base = set === 'groups' || !b.total ? (set === 'groups' ? 'Groups set: ' : '') + as : 'Blind ' + b.done + '/' + b.total + (b.skipped ? ' (skipped ' + b.skipped + ')' : '') + ' | ' + as;
   return p.started ? base + ' | ' + p.started + ' with boxes not marked done' : base;
 }
+/** Plain words for the bar under the picture: the pass the current image belongs to, e.g. "First pass 3/20". (progressText above stays for the parity tests.) */
+export function plainProgress(p: Progress, set: string, mode: Mode): string {
+  const part = (label: string, x: {total: number; done: number; skipped: number}) => label + ' ' + x.done + '/' + x.total + (x.skipped ? ' (' + x.skipped + ' skipped)' : '');
+  const base = set === 'groups' ? part('Groups', p.assisted) : mode === 'blind' && p.blind.total ? part('First pass', p.blind) : p.blind.total ? part('Second pass', p.assisted) : part('Images done', p.assisted);
+  return p.started ? base + ' · ' + p.started + ' not marked done' : base;
+}
+/** Both passes in one sentence, for the More popup. */
+export function plainProgressAll(p: Progress, set: string): string {
+  const part = (label: string, x: {total: number; done: number; skipped: number}) => label + ' ' + x.done + '/' + x.total + (x.skipped ? ' (' + x.skipped + ' skipped)' : '');
+  const base = set === 'groups' ? part('Groups', p.assisted) : p.blind.total ? part('First pass', p.blind) + ' · ' + part('Second pass', p.assisted) : part('Images done', p.assisted);
+  return p.started ? base + ' · ' + p.started + ' with boxes not marked done' : base;
+}
 export function matchesFilter(decision: string, filter: string, nFaces: number): boolean {
   if (filter === 'started') return isStarted(decision, nFaces || 0);
   if (filter === 'unannotated') return !decision;

@@ -1,3 +1,4 @@
+import {S} from '../strings';
 import {useState, type FormEvent} from 'react';
 import {useLocation, useNavigate} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
@@ -47,7 +48,7 @@ export function Login() {
 
   return (
     <div className="kiosk kiosk-split">
-      <div className="kiosk-notice" role="note">Private museum collection - do not share outside the team.</div>
+      <aside className="kiosk-notice" aria-label={S.shell.privacyLabel}>{S.shell.privacy}</aside>
       <main id="main" tabIndex={-1} className="kiosk-main kiosk-two">
         <section className="kiosk-pane" aria-labelledby="login-h">
           <h1 id="login-h" className="kiosk-title-sm">Museum photo review</h1>

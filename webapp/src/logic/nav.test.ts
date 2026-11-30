@@ -6,10 +6,11 @@ describe('menu sections', () => {
     expect(grouped(navEntries('reviewer', true, null)).map(g => g.title)).toEqual(['Review', 'Explore', 'Family']);
     expect(grouped(navEntries('admin', true, null)).map(g => g.title)).toEqual(['Review', 'Explore', 'Family', 'Admin']);
   });
-  it('Face labelling only when the package has it; Find faces only while the admin switch is on (then in Explore for everyone)', () => {
+  it('Review has one entry, Tasks (the Tasks page lists every task); Find faces only while the admin switch is on (then in Explore for everyone)', () => {
     const keys = (r: 'admin' | 'reviewer', a: boolean, f: any) => navEntries(r, a, f).map(e => e.key);
-    expect(keys('reviewer', false, null)).not.toContain('annotate');
-    expect(keys('reviewer', true, null)).toContain('annotate');
+    expect(keys('reviewer', true, null)).toContain('tasks');
+    expect(keys('reviewer', true, null)).not.toContain('annotate');
+    expect(navEntries('reviewer', true, null).filter(e => e.section === 'review')).toHaveLength(1);
     expect(keys('admin', true, null)).not.toContain('photosearch');
     expect(keys('admin', true, {photo_search: true})).toContain('photosearch');
     expect(keys('reviewer', true, {photo_search: true})).toContain('photosearch');
@@ -17,12 +18,14 @@ describe('menu sections', () => {
   });
   it('every entry is a screen of this app (no classic pages are left)', () => {
     const e = navEntries('admin', true, {photo_search: true});
-    expect(e.map(x => x.key)).toEqual(['task:pair', 'task:label', 'task:dup', 'task:alias', 'annotate', 'browse', 'graph', 'photosearch', 'family', 'team', 'admin']);
+    expect(e.map(x => x.key)).toEqual(['tasks', 'browse', 'graph', 'photosearch', 'family', 'team', 'admin']);
     e.forEach(x => expect(x.to).toMatch(/^\/[a-z]/));
-    expect(e.find(x => x.key === 'annotate')!.to).toBe('/annotate');
+    expect(e.find(x => x.key === 'tasks')!.to).toBe('/tasks');
   });
   it('maps routes to entries and classic hrefs to app routes', () => {
-    expect(keyForPath('/review/dup')).toBe('task:dup');
+    expect(keyForPath('/review/dup')).toBe('tasks');
+    expect(keyForPath('/annotate')).toBe('tasks');
+    expect(keyForPath('/tasks')).toBe('tasks');
     expect(keyForPath('/photo/abc')).toBe('browse');
     expect(keyForPath('/family/tree')).toBe('family');
     expect(appHref('/review.html?task=label&item=x%201')).toBe('/app/review/label?item=x%201');
@@ -39,7 +42,7 @@ describe('menu sections', () => {
     expect(appHref('/graph.html?center=img00')).toBe('/app/graph?center=img00');
     expect(appHref('/home.html')).toBe('/app/');
     expect(appHref('/somewhere/else')).toBe('/somewhere/else');
-    expect(keyForPath('/annotate')).toBe('annotate');
+    expect(keyForPath('/annotate')).toBe('tasks');
     expect(keyForPath('/findfaces')).toBe('photosearch');
   });
 });

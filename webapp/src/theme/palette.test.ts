@@ -1,5 +1,5 @@
 // WCAG contrast of the palette, computed from the tokens in skin.css (so a palette edit that makes something unreadable fails here).
-// Text pairs need 4.5:1 (AA, normal text). Controls and lines that carry meaning need 3:1 (AA, non-text).
+// Body text on the page and on paper needs 7:1 (the AAA level, the aim for this app). Other text needs 4.5:1 (AA). Controls and lines that carry meaning need 3:1 (AA, non-text).
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
@@ -8,7 +8,7 @@ const css = readFileSync(resolve(__dirname, 'skin.css'), 'utf8');
 
 /**
  * Every `--name: value;` of skin.css with var() chains resolved. A name defined twice (the page level and again in the PAPER scope) is kept twice:
- * `T` holds the page level value, `PAPER` the value inside paper (cards, tiles, popups).
+ * `T` holds the page level value, `PAPER` the value inside light surfaces (popups, tables, toasts).
  */
 function tokens(paper: boolean): Record<string, string> {
   const raw: Record<string, string> = {};
@@ -38,51 +38,91 @@ const lum = ([r, g, b]: [number, number, number]) => { const f = (c: number) => 
 export const contrast = (a: string, b: string) => { const [x, y] = [lum(hex(a)), lum(hex(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
 describe('the palette is defined in one place', () => {
-  it('skin.css defines every --mp-* colour as a plain hex (except the scrim) and the Astryx tokens come from them', () => {
-    const mp = Object.keys(T).filter(k => k.startsWith('--mp-') && k !== '--mp-scrim');
-    expect(mp.length).toBeGreaterThanOrEqual(20);
+  it('skin.css defines every --mp-* colour as a plain hex (except the scrims) and the Astryx tokens come from them', () => {
+    const mp = Object.keys(T).filter(k => k.startsWith('--mp-') && !/^--mp-(dur|ease|rise|stagger)/.test(k) && !['--mp-scrim', '--mp-photo-chip'].includes(k));   // motion tokens are not colours
+    expect(mp.length).toBeGreaterThanOrEqual(17);
     for (const k of mp) expect(T[k], k).toMatch(/^#[0-9a-f]{6}$/i);
     for (const k of ['--color-accent', '--color-text-primary', '--color-background-body', '--color-border-emphasized']) expect(T[k], k).toBeTruthy();
-    expect(T['--color-accent']).toBe(T['--mp-terracotta']);
+    expect(T['--color-accent']).toBe(T['--mp-blue']);
+    expect(T['--color-background-body']).toBe(T['--mp-page']);
+    expect(T['--color-text-primary']).toBe(T['--mp-ink']);
   });
   it('no light / dark switching is left in the theme', () => {
     expect(css).not.toMatch(/light-dark\(|prefers-color-scheme|data-theme=/);
     expect(css).toMatch(/color-scheme:\s*light/);
   });
+  it('no old palette name is left anywhere in the styles', () => {
+    const app = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8');
+    expect(css + app).not.toMatch(/--mp-(cream|terracotta|amber|indigo|ink-deep|navy|navy-deep|navy-raise|navy-bar|navy-edge|rose|green|periwinkle|royal|royal-text|cyan|sky|mint|mint-lite|mint-ink|coral|coral-lite|coral-ink|ice|ice-2|ice-line|mist|panel|panel-deep|lilac|peri|yellow-soft)(?![a-z0-9-])/);
+  });
+  it('the page is warm off-white and near-black, not blue', () => {
+    expect(T['--mp-page']).toMatch(/^#f[0-9a-f]{5}$/i);
+    const [r, g, b] = hex('--mp-ink');
+    expect(Math.max(r, g, b)).toBeLessThan(40);
+  });
 });
 
-const TEXT: [string, string, string][] = [
-  // [text colour, background, what it is]
-  ['--mp-cream', '--mp-ink', 'page text on the page start colour'], ['--mp-cream', '--mp-indigo', 'page text on the page end colour'], ['--mp-cream', '--mp-navy-deep', 'bars and menu'],
-  ['--mp-cream', '--mp-navy-raise', 'hero and raised panels'], ['--mp-mist', '--mp-ink', 'secondary text on the page'], ['--mp-mist', '--mp-indigo', 'secondary text on the page end'], ['--mp-mist', '--mp-navy-raise', 'secondary text on raised panels'],
-  ['--mp-mist', '--mp-navy-deep', 'secondary text in the bars'],
-  ['--mp-cream', '--mp-terracotta', 'primary button, Up next, Review band'], ['--mp-cream', '--mp-rose-ink', 'danger button'],
-  ['--mp-ink', '--mp-cream', 'text on paper'], ['--mp-ink', '--mp-cream-2', 'text on second-level paper'], ['paper:--color-text-secondary', '--mp-cream', 'secondary text on paper'],
-  ['paper:--color-text-secondary', '--mp-cream-2', 'secondary text on second-level paper'],
-  ['--mp-terracotta-ink', '--mp-cream', 'accent text on paper'], ['--mp-terracotta-ink', '--mp-cream-2', 'accent text on second-level paper'], ['--mp-amber-ink', '--mp-cream', 'amber text on paper'],
-  ['--mp-green-ink', '--mp-cream', 'success text on paper'], ['--mp-rose-ink', '--mp-cream', 'error text on paper'], ['--mp-rose-ink', '--mp-cream-2', 'error text on second-level paper'],
-  ['--mp-green-lite', '--mp-ink', 'Saved on the page'], ['--mp-green-lite', '--mp-navy-deep', 'Saved in the bar'], ['--mp-rose-lite', '--mp-ink', 'error text on the page'], ['--mp-rose-lite', '--mp-indigo', 'error text on the page end'],
-  ['--mp-amber', '--mp-navy-deep', 'amber text on the bars'], ['--mp-amber', '--mp-ink', 'amber text on the page'],
-  ['--mp-ink', '--mp-amber', 'badges, the open menu item, Family band, progress count'], ['--mp-ink', '--mp-green', 'Explore band'], ['--mp-ink', '--mp-periwinkle', 'Admin band'], ['--mp-ink', '--sec-help', 'Help band'],
-  ['paper:--color-text-info', '--mp-cream', 'info text on paper'],
+// Body text: 7:1.
+const BODY: [string, string, string][] = [
+  ['--mp-ink', '--mp-page', 'body text on the page'], ['--mp-ink', '--mp-paper', 'body text on paper (tiles, popups, bars, fields)'], ['--mp-ink', '--mp-page-2', 'body text on the second-level surface'],
+  ['--mp-ink-soft', '--mp-page', 'secondary text on the page'], ['--mp-ink-soft', '--mp-paper', 'secondary text on paper'], ['--mp-ink-soft', '--mp-page-2', 'secondary text on the second-level surface'],
+  ['--mp-white', '--mp-blue', 'the label of a primary (blue) button'], ['--mp-white', '--mp-blue-deep', 'the label of a primary button when hovered'], ['--mp-white', '--mp-ink', 'a chosen option (ink pill) and the open menu item'],
+  ['--mp-blue', '--mp-page', 'blue text (links, the active tab) on the page'], ['--mp-blue', '--mp-paper', 'blue text on paper'],
+  ['--mp-ink', '--mp-green-soft', 'the yes buttons'], ['--mp-ink', '--mp-red-soft', 'the no buttons'], ['--mp-ink', '--mp-amber-soft', 'warning notes'],
+  ['--mp-green-ink', '--mp-paper', 'success text on paper'], ['--mp-red-ink', '--mp-paper', 'error text on paper'], ['--mp-amber-ink', '--mp-paper', 'warning text on paper'],
+  ['--mp-amber-ink', '--mp-page', 'warning text on the page'], ['--mp-white', '--mp-ink', 'the notification count badge (white text on ink)'],
 ];
+// Other text: 4.5:1 (AA).
+const TEXT: [string, string, string][] = [
+  ['--mp-green-ink', '--mp-page', 'success text on the page'], ['--mp-red-ink', '--mp-page', 'error text on the page'], ['--mp-green-ink', '--mp-green-soft', 'success text on its fill'],
+  ['--mp-red-ink', '--mp-red-soft', 'error text on its fill'], ['--mp-amber-ink', '--mp-amber-soft', 'warning text on its fill'], ['--mp-placeholder', '--mp-paper', 'placeholder in a field'],
+  ['paper:--color-text-secondary', '--mp-paper', 'secondary text inside popups'], ['--color-text-disabled', '--mp-page', 'a disabled label'],
+];
+// Controls, lines and graphics that carry meaning: 3:1.
 const UI: [string, string, string][] = [
-  ['--mp-terracotta', '--mp-ink', 'primary button against the page'], ['--mp-terracotta', '--mp-navy-deep', 'primary button against the bars'], ['--mp-cream', '--mp-navy-raise', 'the cream ring around Up next against the hero'],
-  ['--mp-amber', '--mp-ink', 'progress fill, focus ring, active underline against the page'], ['--mp-amber', '--mp-navy-deep', 'active underline against the bars'], ['--mp-field-line', '--mp-cream', 'input border against paper'],
-  ['--mp-field-line', '--mp-cream-2', 'secondary button line against second-level paper'], ['--color-border-emphasized', '--mp-ink', 'control lines against the page'], ['--color-border-emphasized', '--mp-navy-raise', 'control lines against raised panels'],
-  ['--color-border-emphasized', '--mp-navy-deep', 'control lines against the bars'], ['--mp-cream', '--mp-ink', 'icons on the page'], ['--mp-cream', '--mp-navy-deep', 'icons in the bars'],
-  ['--mp-green', '--mp-ink', 'confirmed lines, Saved mark against the page'], ['--mp-ink', '--mp-amber', 'focus ring inner line against the amber ring'], ['--mp-amber', '--mp-cream', 'amber ring on paper (with the ink line inside it)'],
+  ['--mp-blue', '--mp-page', 'focus ring and active tab line against the page'], ['--mp-blue', '--mp-paper', 'focus ring against paper'], ['--mp-blue', '--mp-page-2', 'focus ring against the second-level surface'],
+  ['--mp-field-line', '--mp-page', 'field and outline-button line against the page'], ['--mp-field-line', '--mp-paper', 'field line against paper'], ['--mp-field-line', '--mp-page-2', 'field line against the second-level surface'],
+  ['--mp-ink', '--mp-page-2', 'progress fill against its track'], ['--mp-green-ink', '--mp-page-2', 'finished progress fill against its track'],
+  ['--mp-ink', '--mp-paper', 'icons and the badge border against paper'],
+  ['--mp-ink-soft', '--mp-paper', 'the neutral section marker against paper'], ['--mp-ink-soft', '--mp-page', 'the neutral section marker against the page'],
+  ['--mp-green-ink', '--mp-green-soft', 'the yes button line against its fill'], ['--mp-red-ink', '--mp-red-soft', 'the no button line against its fill'],
 ];
 
-describe('WCAG AA contrast from the tokens', () => {
+describe('WCAG contrast from the tokens', () => {
+  for (const [fg, bg, what] of BODY) it('body text: ' + what + ' (' + fg + ' on ' + bg + ') is at least 7:1', () => { expect(contrast(fg, bg), what).toBeGreaterThanOrEqual(7); });
   for (const [fg, bg, what] of TEXT) it('text: ' + what + ' (' + fg + ' on ' + bg + ') is at least 4.5:1', () => { expect(contrast(fg, bg), what).toBeGreaterThanOrEqual(4.5); });
-  for (const [fg, bg, what] of UI) {
-    if (what.startsWith('amber ring on paper')) continue;   // amber on cream is 1.8:1 on its own: the ring always has the 2px ink line inside it, checked next
-    it('control: ' + what + ' (' + fg + ' against ' + bg + ') is at least 3:1', () => { expect(contrast(fg, bg), what).toBeGreaterThanOrEqual(3); });
-  }
-  it('the focus ring is readable on paper: the ink line inside the amber ring is 14:1 against cream', () => { expect(contrast('--mp-ink', '--mp-cream')).toBeGreaterThanOrEqual(7); });
-  it('the section colours are all different from each other', () => {
-    const s = ['--sec-review', '--sec-explore', '--sec-family', '--sec-admin', '--sec-help'].map(k => T[k]);
-    expect(new Set(s).size).toBe(5);
+  for (const [fg, bg, what] of UI) it('control: ' + what + ' (' + fg + ' against ' + bg + ') is at least 3:1', () => { expect(contrast(fg, bg), what).toBeGreaterThanOrEqual(3); });
+  it('no section has a colour of its own: the markers are neutral and the old section colours are gone', () => {
+    expect(css).not.toMatch(/--sec-(review|explore|family|admin|help)\s*:/);
+    expect(css).toMatch(/\[data-section\] \{ --sec: var\(--mp-ink-soft\)/);
+  });
+  it('there is no yellow anywhere; the notification count badge is solid ink with white text and a white ring', () => {
+    const app = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8');
+    expect(css + app).not.toMatch(/--mp-yellow|#FFD400/i);
+    expect(app).toMatch(/\.kiosk-count \{[^}]*background: var\(--mp-ink\)[^}]*color: var\(--mp-white\)[^}]*2px solid var\(--mp-white\)/);
+  });
+  it('the blue accent is used only for the primary button, the focus ring, the active tab, the caret and the chosen name option', () => {
+    const app = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8').split('\n');
+    const lines = app.filter(l => /var\(--mp-blue(-deep)?\)/.test(l)).map(l => l.trim().split(' {')[0]);
+    for (const sel of lines) expect(sel, sel).toMatch(/astryx-button\[data-variant="primary"\]|focus|\[role="tab"\]|astryx-text|caret|nc-opt\.on|itile\.on|tablist|ex-select|astryx-selector/);
+  });
+});
+
+describe('the motion tokens (skin.css) and the motion layer (styles/motion.css)', () => {
+  const motion = readFileSync(resolve(__dirname, '../styles/motion.css'), 'utf8');
+  it('durations are short: quick 120, base 200, slow 320 ms at most', () => {
+    expect(css).toMatch(/--mp-dur-quick:\s*120ms/); expect(css).toMatch(/--mp-dur-base:\s*200ms/); expect(css).toMatch(/--mp-dur-slow:\s*320ms/);
+  });
+  it('the motion layer collapses completely under prefers-reduced-motion', () => {
+    expect(motion).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*animation: none !important; transition: none !important/);
+  });
+  it('hover effects are only for a real pointer', () => {
+    const outside = motion.replace(/@media \(hover: hover\) and \(pointer: fine\) \{[\s\S]*?\n\}/, '');
+    expect(outside).not.toMatch(/:hover/);
+  });
+  it('only transform and opacity are animated (named paint-only exceptions: focus ring offset, the tick dash)', () => {
+    const frames = [...motion.matchAll(/@keyframes ([\w-]+) \{([^@]*?)\n/g)].map(m => m[0]);
+    const props = frames.join('\n').match(/(?:from|to|\d+%)\s*\{[^}]*\}/g) ?? [];
+    for (const p of props) for (const d of p.replace(/^[^{]*\{|\}$/g, '').split(';').map(x => x.split(':')[0].trim()).filter(Boolean)) expect(['opacity', 'transform', 'outline-offset', 'stroke-dashoffset'], d).toContain(d);
   });
 });

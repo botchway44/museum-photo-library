@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {Button} from '@astryxdesign/core/Button';
+import {TabList, Tab as AstryxTab} from '@astryxdesign/core/TabList';
+import {Table as AstryxTable, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow} from '@astryxdesign/core/Table';
 import {useAuth} from '../auth/AuthContext';
 
 /** Admin-only gate: a reviewer who opens an admin address sees one plain sentence (the server refuses the data anyway). */
@@ -13,19 +14,22 @@ export interface Tab { id: string; label: string }
 /** One section at a time (the page never scrolls; the section's own panel does when it must). */
 export function Tabs({tabs, value, onChange, label}: {tabs: Tab[]; value: string; onChange(id: string): void; label: string}) {
   return (
-    <nav className="ad-tabs" aria-label={label}>
-      {tabs.map(t => <Button key={t.id} label={t.label} id={'tab-' + t.id} size="lg" variant={t.id === value ? 'primary' : 'secondary'} aria-pressed={t.id === value} onClick={() => onChange(t.id)} />)}
-    </nav>
+    <div className="ad-tabs">
+      <TabList overflow="visible" role="tablist" aria-label={label} size="lg" value={value} onChange={onChange}>
+        {tabs.map(t => <AstryxTab key={t.id} value={t.id} label={t.label} id={'tab-' + t.id} panelId={'panel-' + t.id} />)}
+      </TabList>
+    </div>
   );
 }
 
+/** A table of facts on a white card. Wide tables scroll sideways inside the card (the card can be reached with the keyboard). */
 export function Table({head, rows, className = '', caption}: {head: (string | [string, string])[]; rows: ReactNode[][]; className?: string; caption?: string}) {
   return (
     <div className="ad-tablewrap" tabIndex={0} role="region" aria-label={caption}>
-      <table className={'ad-table ' + className}>
-        <thead><tr>{head.map((h, i) => <th key={i} scope="col" className={typeof h === 'string' ? '' : h[1]}>{typeof h === 'string' ? h : h[0]}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={head[j] && typeof head[j] !== 'string' ? (head[j] as [string, string])[1] : ''}>{c}</td>)}</tr>)}</tbody>
-      </table>
+      <AstryxTable className={'ad-table ' + className} density="balanced" dividers="rows" textOverflow="wrap">
+        <TableHeader><TableRow>{head.map((h, i) => <TableHeaderCell key={i} className={typeof h === 'string' ? '' : h[1]}>{typeof h === 'string' ? h : h[0]}</TableHeaderCell>)}</TableRow></TableHeader>
+        <TableBody>{rows.map((r, i) => <TableRow key={i}>{r.map((c, j) => <TableCell key={j} className={head[j] && typeof head[j] !== 'string' ? (head[j] as [string, string])[1] : ''}>{c}</TableCell>)}</TableRow>)}</TableBody>
+      </AstryxTable>
     </div>
   );
 }

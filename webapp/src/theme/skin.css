@@ -1,10 +1,12 @@
 /* THEME SKIN (3 of 3): THE PALETTE, in one place, plus the tablet adjustments. Unlayered, so it wins over every Astryx layer.
  *
- * ONE theme, no light / dark / automatic: ink-indigo page, warm paper cards, brick terracotta actions, amber highlights.
- * To change the colours edit ONLY the "palette" block below (the --mp-* values) and, if you like, the section colours.
- * Everything else (the Astryx tokens, the paper scope, every screen in ../styles/app.css) is derived from those names.
- * `src/theme/palette.test.ts` reads this file and checks WCAG AA contrast of the text and control pairs, so a palette edit that
- * makes something unreadable fails `npm test`.
+ * ONE theme, no light / dark / automatic: a quiet near-white page with near-black text. The museum's photographs carry the colour.
+ * ONE blue accent, used for exactly three things: the primary action (a blue pill with white text), the keyboard focus ring, and the active tab.
+ * No section has a colour of its own (neutral ink-soft markers only). No yellow, no gold: the notification badge is solid ink with white text.
+ *
+ * To change the colours edit ONLY the "palette" block below (the --mp-* values). Everything else (the Astryx tokens, the paper scope, every screen in
+ * ../styles/app.css) is derived from those names. `src/theme/palette.test.ts` reads this file and checks WCAG contrast of the text and control pairs
+ * (body text 7:1, other text 4.5:1, controls and lines 3:1), so a palette edit that makes something unreadable fails `npm test`.
  *
  * Touch rules: body text 16 px or more, every control at least 48 px, pill shapes, no hover-only behaviour. */
 
@@ -12,101 +14,100 @@ html {
   font-size: 114.5%;                    /* Astryx sizes are rem based: 14 px body becomes 16 px; headings grow with it */
   -webkit-text-size-adjust: 100%;
   touch-action: manipulation;           /* no 300 ms tap delay and no double-tap zoom on controls; pinch zoom stays allowed */
-  color-scheme: light;                  /* one theme: native controls (checkbox, scrollbar, date) are the light kind, they sit on paper */
+  color-scheme: light;                  /* one theme: native controls (checkbox, scrollbar, date) are the light kind */
 }
 
 html [data-astryx-theme], :root {
   /* ======================= PALETTE (edit here) ======================= */
-  --mp-ink:        #14213D;   /* deep ink: page gradient start, text on paper */
-  --mp-indigo:     #1F3A6B;   /* page gradient end, borders on paper, secondary surfaces */
-  --mp-navy-deep:  #0E1830;   /* top bar, bottom bar, menu */
-  --mp-navy-raise: #26457E;   /* raised panels on the page (hero, mode bars, tool buttons) */
-  --mp-cream:      #FBF6EC;   /* page text, paper (cards, tiles, popups, inputs) */
-  --mp-cream-2:    #F1E8D6;   /* paper, second level (strips, table heads, wells) */
-  --mp-cream-line: #D8CBB0;   /* hairlines on paper */
-  --mp-mist:       #D3D9EA;   /* secondary text on the page */
-  --mp-terracotta: #BE4B33;   /* primary buttons, the 'Up next' action (cream text 4.6:1) */
-  --mp-terracotta-ink: #A13D27; /* terracotta used as TEXT or a line on paper */
-  --mp-amber:      #F2A541;   /* badges, progress fill, focus ring, active underline */
-  --mp-amber-ink:  #7F4A00;   /* amber used as TEXT on paper */
-  --mp-green:      #3FA796;   /* 'Saved', confirmed links */
-  --mp-green-ink:  #1D6B5E;   /* green used as TEXT on paper */
-  --mp-green-lite: #7ED6C5;   /* green used as TEXT on the page */
-  --mp-rose:       #D1495B;   /* danger */
-  --mp-rose-ink:   #AC3046;   /* danger as TEXT or a button on paper */
-  --mp-rose-lite:  #FF9DAA;   /* danger as TEXT on the page */
-  --mp-periwinkle: #8FA8E8;   /* admin colour, info */
-  --mp-field-line: #3B5BA5;   /* input border on paper (3:1 against cream) */
-  --mp-scrim:      rgba(8, 14, 32, 0.74);
+  --mp-page:       #FBFBFC;   /* the page: near-white */
+  --mp-page-2:     #EFF0F3;   /* wells, tracks, picture backgrounds, second-level surface */
+  --mp-paper:      #FFFFFF;   /* tiles, cards, popups, bars, fields */
+  --mp-ink:        #111418;   /* body text and icons: near-black (16:1 on the page) */
+  --mp-ink-soft:   #3F4650;   /* secondary text (8.6:1 on the page, 7.7:1 on the second-level surface) */
+  --mp-placeholder:#586070;   /* placeholder text in fields (5.9:1 on paper) */
+  --mp-line:       #D3D7DD;   /* hairlines and card edges (decoration only) */
+  --mp-field-line: #5F6772;   /* the line of a field, an outline button, a checkbox (4.5:1 on the page) */
+  --mp-blue:       #1A44BD;   /* THE accent: primary button fill, focus ring, active tab (8:1 with white, 7.3:1 on the page) */
+  --mp-blue-deep:  #12369A;   /* the primary button when pressed or hovered */
+  --mp-white:      #FFFFFF;   /* text on the accent and on ink */
+  --mp-green-ink:  #17603A;   /* success text and marks (6.8:1 on the page) */
+  --mp-green-soft: #DFF0E5;   /* success fill (the yes buttons, Saved) */
+  --mp-red-ink:    #A6271E;   /* error and danger text and marks (6.5:1 on the page) */
+  --mp-red-soft:   #F9E1DD;   /* danger fill (the no buttons, errors) */
+  --mp-amber-ink:  #6E4300;   /* warning text (7.7:1 on the page) */
+  --mp-amber-soft: #FBEBC8;   /* warning fill */
+  --mp-scrim:      rgba(17, 20, 24, 0.55);
+  --mp-photo-chip: rgba(17, 20, 24, 0.82);   /* a dark chip over a photograph (zoom buttons, counts) with white text */
 
-  /* section colours: used for the tile bands, the top bar line, the menu and the bottom bar, so a colour always means the same part of the site */
-  --sec-review:  var(--mp-terracotta);
-  --sec-explore: var(--mp-green);
-  --sec-family:  var(--mp-amber);
-  --sec-admin:   var(--mp-periwinkle);
-  --sec-help:    #C79BE0;
-  /* the text colour that reads on each section colour (ink on the light ones, cream on terracotta) */
-  --sec-review-on:  var(--mp-cream);
-  --sec-explore-on: var(--mp-ink);
-  --sec-family-on:  var(--mp-ink);
-  --sec-admin-on:   var(--mp-ink);
-  --sec-help-on:    var(--mp-ink);
+  /* section markers: neutral. Every part of the site uses the same ink-soft marker (--sec); no section has a colour of its own. */
   /* ===================== END PALETTE ===================== */
 
-  /* ---- Astryx tokens, page level (ink-indigo, cream text) ---- */
-  --color-background-body: var(--mp-ink);
-  --color-background-surface: var(--mp-navy-raise);
-  --color-background-muted: #1A2C54;
-  --color-background-card: var(--mp-cream);
-  --color-background-popover: var(--mp-cream);
-  --color-accent: var(--mp-terracotta);
-  --color-accent-muted: #3B4B7A;
-  --color-on-accent: var(--mp-cream);
-  --color-neutral: rgba(251, 246, 236, 0.16);
+  /* ---- MOTION tokens (used by styles/motion.css; the Astryx dialogs and drawers follow --duration-fast / --duration-medium, shortened here) ----
+   * Short and calm: nothing is longer than 320 ms, nothing bounces, only transform and opacity move. Under prefers-reduced-motion everything collapses (motion.css). */
+  --mp-dur-quick: 120ms;                /* press, hover, focus ring, tab */
+  --mp-dur-base:  200ms;                /* fade-ins, toasts, screens, answers */
+  --mp-dur-slow:  320ms;                /* picture zoom, progress fill */
+  --mp-ease-out:  cubic-bezier(0.22, 1, 0.36, 1);      /* things arriving: quick start, soft landing */
+  --mp-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);      /* things moving between two places */
+  --mp-rise:      8px;                  /* how far a screen or a tile rises while it fades in */
+  --mp-stagger:   22ms;                 /* delay between neighbouring tiles; at most 10 tiles are staggered (220 ms) */
+  --duration-fast:   var(--mp-dur-quick);
+  --duration-medium: 240ms;
+
+  /* ---- Astryx tokens, page level (near-white, near-black text, one blue accent) ---- */
+  --color-background-body: var(--mp-page);
+  --color-background-surface: var(--mp-paper);
+  --color-background-muted: var(--mp-page-2);
+  --color-background-card: var(--mp-paper);
+  --color-background-popover: var(--mp-paper);
+  --color-accent: var(--mp-blue);
+  --color-accent-muted: var(--mp-page-2);
+  --color-on-accent: var(--mp-white);
+  --color-neutral: rgba(17, 20, 24, 0.06);
   --color-overlay: var(--mp-scrim);
-  --color-overlay-hover: rgba(251, 246, 236, 0.10);
-  --color-overlay-pressed: rgba(251, 246, 236, 0.20);
-  --color-tint-hover: rgba(251, 246, 236, 0.10);
-  --color-text-primary: var(--mp-cream);
-  --color-text-secondary: var(--mp-mist);
-  --color-text-disabled: #8E98B4;
-  --color-text-accent: var(--mp-amber);
-  --color-icon-primary: var(--mp-cream);
-  --color-icon-secondary: var(--mp-mist);
-  --color-icon-disabled: #8E98B4;
-  --color-icon-accent: var(--mp-amber);
-  --color-border: #3C5388;
-  --color-border-emphasized: #9FB1DA;
-  --color-skeleton: #2A4274;
-  --color-shadow: rgba(4, 8, 22, 0.55);
-  --color-success: var(--mp-green);
-  --color-on-success: var(--mp-ink);
-  --color-text-success: var(--mp-green-lite);
-  --color-icon-success: var(--mp-green-lite);
-  --color-success-muted: #1F4D55;
-  --color-on-success-muted: var(--mp-cream);
-  --color-border-success: var(--mp-green);
-  --color-error: var(--mp-rose-ink);
-  --color-on-error: var(--mp-cream);
-  --color-text-error: var(--mp-rose-lite);
-  --color-icon-error: var(--mp-rose-lite);
-  --color-error-muted: #5A2A3E;
-  --color-on-error-muted: var(--mp-cream);
-  --color-border-error: var(--mp-rose);
-  --color-warning: var(--mp-amber);
-  --color-on-warning: var(--mp-ink);
-  --color-text-warning: var(--mp-amber);
-  --color-icon-warning: var(--mp-amber);
-  --color-warning-muted: #5C4A3C;
-  --color-on-warning-muted: var(--mp-cream);
-  --color-border-warning: var(--mp-amber);
-  --color-info: var(--mp-periwinkle);
-  --color-on-info: var(--mp-ink);
-  --color-text-info: var(--mp-periwinkle);
-  --color-icon-info: var(--mp-periwinkle);
-  --color-info-muted: #2B4272;
-  --color-on-info-muted: var(--mp-cream);
-  --color-border-info: var(--mp-periwinkle);
+  --color-overlay-hover: rgba(17, 20, 24, 0.06);
+  --color-overlay-pressed: rgba(17, 20, 24, 0.12);
+  --color-tint-hover: rgba(17, 20, 24, 0.06);
+  --color-text-primary: var(--mp-ink);
+  --color-text-secondary: var(--mp-ink-soft);
+  --color-text-disabled: #6F685D;
+  --color-text-accent: var(--mp-blue);
+  --color-icon-primary: var(--mp-ink);
+  --color-icon-secondary: var(--mp-ink-soft);
+  --color-icon-disabled: #6F685D;
+  --color-icon-accent: var(--mp-blue);
+  --color-border: var(--mp-line);
+  --color-border-emphasized: var(--mp-field-line);
+  --color-skeleton: #E4DED1;
+  --color-shadow: rgba(17, 20, 24, 0.22);
+  --color-success: var(--mp-green-ink);
+  --color-on-success: var(--mp-white);
+  --color-text-success: var(--mp-green-ink);
+  --color-icon-success: var(--mp-green-ink);
+  --color-success-muted: var(--mp-green-soft);
+  --color-on-success-muted: var(--mp-ink);
+  --color-border-success: var(--mp-green-ink);
+  --color-error: var(--mp-red-ink);
+  --color-on-error: var(--mp-white);
+  --color-text-error: var(--mp-red-ink);
+  --color-icon-error: var(--mp-red-ink);
+  --color-error-muted: var(--mp-red-soft);
+  --color-on-error-muted: var(--mp-ink);
+  --color-border-error: var(--mp-red-ink);
+  --color-warning: var(--mp-amber-ink);
+  --color-on-warning: var(--mp-white);
+  --color-text-warning: var(--mp-amber-ink);
+  --color-icon-warning: var(--mp-amber-ink);
+  --color-warning-muted: var(--mp-amber-soft);
+  --color-on-warning-muted: var(--mp-ink);
+  --color-border-warning: var(--mp-amber-ink);
+  --color-info: var(--mp-ink);
+  --color-on-info: var(--mp-white);
+  --color-text-info: var(--mp-ink);
+  --color-icon-info: var(--mp-ink);
+  --color-info-muted: var(--mp-page-2);
+  --color-on-info-muted: var(--mp-ink);
+  --color-border-info: var(--mp-field-line);
 
   /* font: a rounded geometric system stack (nothing is downloaded) */
   --font-family-body: "SF Pro Rounded", ui-rounded, "Avenir Next Rounded", "Nunito", "Avenir Next", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
@@ -117,69 +118,36 @@ html [data-astryx-theme], :root {
   --font-size-xs: 0.8rem;               /* 14.6 px: tags only */
 
   --radius-element: 9999px;             /* pills: buttons, inputs, segments */
-  --radius-container: 1.5rem;           /* tiles and cards */
+  --radius-container: 1.25rem;          /* tiles and cards */
   --radius-page: 1.75rem;
 }
 
-/* ---- PAPER: every surface that is a card, a tile, a popup, a list or a field. The same Astryx tokens, re-pointed at cream and ink, so every Astryx
- *      component inside (buttons, checkboxes, sliders, segmented controls, tables, toasts, the name list) takes the paper look without its own rules. ---- */
-.paper, .tile, .itile, .nc-pop, dialog, [popover], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"], [class*="astryx-popover"], [class*="astryx-tooltip"],
-.an-panel, .ad-tablewrap, .ad-stat, .ad-explain, .kiosk-glossary > div, .rv-details, .kiosk-callout, .tour-card,
-.gm-msg, .an-note, .kiosk-skip, .rv-toast, .an-toast, .rv-alert, .tile-info, .astryx-drawer:not(.menu-drawer) {
-  --color-background-body: var(--mp-cream);
-  --color-background-surface: var(--mp-cream-2);
-  --color-background-muted: var(--mp-cream-2);
-  --color-background-card: var(--mp-cream);
-  --color-background-popover: var(--mp-cream);
-  --color-accent-muted: #F4D9C9;
-  --color-neutral: rgba(20, 33, 61, 0.09);
-  --color-overlay-hover: rgba(20, 33, 61, 0.07);
-  --color-overlay-pressed: rgba(20, 33, 61, 0.14);
-  --color-tint-hover: rgba(20, 33, 61, 0.07);
-  --color-text-primary: var(--mp-ink);
-  --color-text-secondary: #46506B;
-  --color-text-disabled: #7A8197;
-  --color-text-accent: var(--mp-terracotta-ink);
-  --color-icon-primary: var(--mp-ink);
-  --color-icon-secondary: #46506B;
-  --color-icon-disabled: #7A8197;
-  --color-icon-accent: var(--mp-terracotta-ink);
-  --color-border: var(--mp-cream-line);
+/* ---- PAPER: every white surface (popups, drawers, tables, lists, toasts, tooltips). The page is already light, so this only turns the background white. ---- */
+.paper, .nc-pop, dialog, [popover], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"], [class*="astryx-popover"], [class*="astryx-tooltip"],
+.ad-tablewrap, .rv-toast, .an-toast, .gm-msg, .an-note, .kiosk-skip, .rv-alert, .tile-info, .astryx-drawer {
+  --color-background-body: var(--mp-paper);
+  --color-background-surface: var(--mp-page);
+  --color-background-muted: var(--mp-page-2);
+  --color-background-card: var(--mp-paper);
+  --color-background-popover: var(--mp-paper);
+  --color-accent-muted: var(--mp-page-2);
+  --color-neutral: rgba(17, 20, 24, 0.06);
+  --color-border: var(--mp-line);
   --color-border-emphasized: var(--mp-field-line);
-  --color-skeleton: #E6DAC2;
-  --color-shadow: rgba(20, 33, 61, 0.28);
-  --color-text-success: var(--mp-green-ink);
-  --color-icon-success: var(--mp-green-ink);
-  --color-success-muted: #D5EEE8;
-  --color-on-success-muted: var(--mp-ink);
-  --color-text-error: var(--mp-rose-ink);
-  --color-icon-error: var(--mp-rose-ink);
-  --color-error-muted: #F8DADF;
-  --color-on-error-muted: var(--mp-ink);
-  --color-text-warning: var(--mp-amber-ink);
-  --color-icon-warning: var(--mp-amber-ink);
-  --color-warning-muted: #FBE6C4;
-  --color-on-warning-muted: var(--mp-ink);
-  --color-text-info: #2F4F9A;
-  --color-icon-info: #2F4F9A;
-  --color-info-muted: #DCE4F7;
-  --color-on-info-muted: var(--mp-ink);
+  --color-skeleton: #E4DED1;
+  --color-shadow: rgba(17, 20, 24, 0.3);
   color: var(--mp-ink);
 }
 
-/* ---- BARS and the menu: a darker navy, cream icons ---- */
+/* ---- BARS: white paper with a hairline; the menu drawer is paper too ---- */
 .kiosk-top, .kiosk-bottom, .kiosk-notice, [class*="astryx-drawer"].menu-drawer {
-  --color-background-surface: #1B2F5C;
+  --color-background-surface: var(--mp-paper);
 }
 
-/* ---- SECTIONS: data-section="review|explore|family|admin|help" gives a part of the site its colour ---- */
-[data-section="review"]  { --sec: var(--sec-review);  --sec-on: var(--sec-review-on); }
-[data-section="explore"] { --sec: var(--sec-explore); --sec-on: var(--sec-explore-on); }
-[data-section="family"]  { --sec: var(--sec-family);  --sec-on: var(--sec-family-on); }
-[data-section="admin"]   { --sec: var(--sec-admin);   --sec-on: var(--sec-admin-on); }
-[data-section="help"]    { --sec: var(--sec-help);    --sec-on: var(--sec-help-on); }
-[data-section="home"]    { --sec: var(--mp-amber);    --sec-on: var(--mp-ink); }
+/* ---- SECTIONS: data-section="review|explore|family|admin|help" gives a part of the site its small marker colour ---- */
+[data-section] { --sec: var(--mp-ink-soft); }
+[data-section="home"] { --sec: var(--mp-ink); }
 
-/* modal pages: cream paper on a dimmed navy scrim */
-dialog { background: var(--mp-cream); color: var(--mp-ink); border: 0; box-shadow: 0 1.5rem 3.5rem rgba(4, 8, 22, 0.5); border-radius: var(--radius-container); }
+/* modal pages: white paper on a dimmed scrim */
+dialog { background: var(--mp-paper); color: var(--mp-ink); border: 0; box-shadow: 0 1.5rem 3.5rem rgba(17, 20, 24, 0.35); border-radius: var(--radius-container); }
 dialog::backdrop { background: var(--mp-scrim); }

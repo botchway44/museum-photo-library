@@ -1,7 +1,9 @@
 import {useEffect, useMemo, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {useNavigate, useSearchParams} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Check, Pick, Range} from '../layout/fields';
 import {useAuth} from '../auth/AuthContext';
 import {ImageTile} from '../media/ImageTile';
 import {altFor} from '../explore/Popups';
@@ -19,7 +21,8 @@ const alt = (n: PNode) => (n.kind === 'person' ? 'Photograph filed under the nam
 const chipText = (s?: string) => (s === 'confirmed' ? 'Same person' : s === 'rejected' ? 'Different' : '');
 
 /** "Looks closer to": a starting picture (or name) and the pictures the computer finds closest, up to two steps. Every branch is a suggestion. */
-export function PictureTab({person}: {person: string}) {
+/** `slot` is the far right of the Family tab row: the Options button is placed there (it lives here because it opens this tab's own settings). */
+export function PictureTab({person, slot}: {person: string; slot?: HTMLElement | null}) {
   const {api} = useAuth();
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
@@ -49,13 +52,15 @@ export function PictureTab({person}: {person: string}) {
   if (err) return <div className="kiosk-center"><p className="kiosk-error" role="alert">{err}</p></div>;
   if (!data) return <p className="kiosk-loading" role="status">Loading…</p>;
   const r = data.root, branches = r.children ?? [];
+  const optionsBtn = <Button label={F.options} id="pic-options" variant="secondary" size="lg" onClick={() => { setDraft({...state, root}); setOpts(true); }} />;
   return (
     <div className="pt" id="picture">
+      {slot && createPortal(optionsBtn, slot)}
       <div className="pt-root"><ImageTile id={tid(r)} alt={alt(r)} title={r.label} desc={F.pic.starting} className="root contain" label={F.pic.starting + ' ' + r.label} onClick={() => setSel({...r, link: undefined})} /></div>
       <div className="pt-main">
         <div className="ex-bar">
           <p className="ex-note" style={{flex: '1 1 20rem'}}>{F.pic.note}</p>
-          <Button label={F.options} id="pic-options" variant="secondary" size="lg" onClick={() => { setDraft({...state, root}); setOpts(true); }} />
+          {!slot && optionsBtn}
         </div>
         {!data.available && <p className="ex-note">{F.pic.noLinks}</p>}
         {data.available && !branches.length && <p className="ex-note" id="pic-empty">{F.pic.noBranches}</p>}
@@ -96,11 +101,9 @@ export function PictureTab({person}: {person: string}) {
       <Dialog isOpen={opts} onOpenChange={setOpts} width={440}>
         <DialogHeader title={F.options} onOpenChange={setOpts} />
         <div className="ex-pop" id="pic-opts">
-          <label className="kiosk-label" htmlFor="pic-b">{F.pic.branches}: {draft.branches}</label>
-          <input id="pic-b" type="range" min={1} max={8} step={1} value={draft.branches} onChange={ev => setDraft({...draft, branches: Number(ev.target.value)})} />
-          <label className="kiosk-label" htmlFor="pic-d">{F.pic.steps}</label>
-          <select id="pic-d" className="ex-select" value={draft.depth} onChange={ev => setDraft({...draft, depth: Number(ev.target.value) === 1 ? 1 : 2})}><option value={1}>{F.pic.step1}</option><option value={2}>{F.pic.step2}</option></select>
-          <label className="ex-check" htmlFor="pic-r"><input id="pic-r" type="checkbox" checked={draft.rejected} onChange={ev => setDraft({...draft, rejected: ev.target.checked})} />{F.pic.showDiff}</label>
+          <Range id="pic-b" label={F.pic.branches} value={draft.branches} min={1} max={8} step={1} onChange={v => setDraft({...draft, branches: v})} />
+          <Pick id="pic-d" label={F.pic.steps} value={String(draft.depth)} onChange={v => setDraft({...draft, depth: Number(v) === 1 ? 1 : 2})} options={[{value: '1', label: F.pic.step1}, {value: '2', label: F.pic.step2}]} />
+          <Check id="pic-r" label={F.pic.showDiff} checked={draft.rejected} onChange={v => setDraft({...draft, rejected: v})} />
           <div className="kiosk-actions"><Button label={F.apply} id="pic-apply" variant="primary" size="lg" onClick={() => { setOpts(false); set({branches: draft.branches, depth: draft.depth, rejected: draft.rejected}); }} /></div>
         </div>
       </Dialog>

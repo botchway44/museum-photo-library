@@ -1,5 +1,5 @@
 import {useEffect, useState, type ReactNode} from 'react';
-import {useLocation} from 'react-router';
+import {Link, useLocation} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {Kbd} from '@astryxdesign/core/Kbd';
 import {useShellData} from '../data/ShellData';
@@ -34,16 +34,17 @@ export const TOPICS: Topic[] = [
     </>)},
   {id: 'tasks', label: 'The tasks', body: () => (
     <>
+      <p>Open <strong>Tasks</strong> from Home or from the menu. Each task is a picture tile that says how many questions you have answered. The first task that still has questions is the big tile. On Home, Tasks, and Browse the tiles sit in rows that slide sideways: press the round arrow at the edge, swipe, or press the left and right arrow keys. The two small squares at the top right make the tiles larger (fewer on the screen) or smaller (more on the screen). Your choice is remembered on this device.</p>
       <h3>Same person?</h3>
       <p>You see two faces cut out of different photographs. Say whether they look like the same person, different people, or that you are not sure. People age and change clothes and photographic style, so “not sure” is common and fine. Judge from the faces, not from a name you may have heard. <span className="kiosk-soft">Rough guess: about 10 seconds each.</span></p>
-      <h3>Is the name right?</h3>
-      <p>A photograph is shown with the name that was read from its file name. Say whether the name is right. If the photograph has several faces, click the face that belongs to the name. If the name is wrong you may type the right one. A name in a file name is only a lead, not a fact. <span className="kiosk-soft">Rough guess: about 20 seconds each.</span></p>
+      <h3>Name read from the photo (is the name on the photo read right?)</h3>
+      <p>Some photographs have a name printed or written on them. The computer read it and shows you its reading next to a picture of the caption. Say whether the reading is right. The reading is a machine guess and may be wrong. If the photograph has several faces, tap the face the caption belongs to. If the reading is wrong you may type the right name. Names that come from a photograph’s file name were written by the museum and are not asked again. There may be very few of these, or none. <span className="kiosk-soft">Rough guess: about 20 seconds each.</span></p>
       <h3>Same photograph?</h3>
       <p>Two scans are shown. Say whether they are the same picture (a copy, or the same print scanned twice), the same sitting but a different frame or pose, or two different photographs. <span className="kiosk-soft">Rough guess: about 20 seconds each.</span></p>
       <h3>Same name? (spelling check)</h3>
       <p>Two spellings of a name appear in the file names, for example Gracie and Grace, or a nickname or a title. Say whether they are the same person. A few example photographs are shown under each spelling to help. <span className="kiosk-soft">Rough guess: about 25 seconds each.</span></p>
       <h3>Face labelling</h3>
-      <p>For each photograph, mark every face with a box and, where you can tell, add the person’s name and how sure you are. The page links the written rules (“Full policy”) so everyone marks faces the same way.</p>
+      <p>For each photograph, mark every face with a box and, where you can tell, add the person’s name and how sure you are. The page links the written rules (“Full rules”) so everyone marks faces the same way. <Link to="/policy">Read the full labelling rules</Link>; the Back button brings you to the same photograph.</p>
       <p><strong>First pass without suggestions.</strong> For a few photographs the site deliberately hides the computer’s suggestions (on some screens this is called “blind”). You mark the faces you can see on your own first. After you finish such a photograph you may choose to show the computer’s boxes and compare. This lets us find out honestly what people see compared with what the computer finds.</p>
       <p><strong>With suggestions.</strong> On the other photographs the computer’s boxes are shown and you accept, fix or reject each one. Where the site suggests “looks like” names, treat them as leads. Some of the computer’s suggestions will be wrong, so please answer from what you see. <span className="kiosk-soft">Rough guess: about 2 to 3 minutes a photograph.</span></p>
       <h3>Browse and the look-alike map</h3>
@@ -81,10 +82,10 @@ export const TOPICS: Topic[] = [
     </dl>)},
   {id: 'saving', label: 'Saving and undo', body: () => (
     <ul>
-      <li>Every answer is saved automatically. A small <em>Saved</em> message appears at the bottom of the screen, and the top of the page says “All answers saved”.</li>
-      <li>Made a slip? Press {kbd('Z')} or the <em>Undo</em> button to take back your last answer. You can also go back with the arrow keys or the Back button and change an answer.</li>
-      <li>If the connection drops, your answers stay on the page and are sent when the connection comes back. Please keep the tab open until the top of the page says “All answers saved”.</li>
-      <li>Zoom in on a photograph with the {kbd('+')} and {kbd('-')} buttons on it, by double-clicking, or by pinching on a tablet. Drag to move around, and <em>Fit</em> shows the whole picture again.</li>
+      <li>Every answer is saved automatically. A small <em>Saved</em> message appears at the bottom of the screen after each answer.</li>
+      <li>Made a slip? Press {kbd('Z')} or tap <em>Undo</em> in the <em>Saved</em> message (or under <em>More</em>) to take back your last answer. You can also go back with the arrow keys or the Back button and change an answer.</li>
+      <li>If the connection drops, your answers stay on the page and are sent when the connection comes back. Please keep the tab open until the <em>Saved</em> message appears.</li>
+      <li>Zoom in on a photograph with the {kbd('plus')} and {kbd('-')} buttons on it, by double-clicking, or by pinching on a tablet. Drag to move around, and the corner button with the four corners shows the whole picture again.</li>
       <li>Press {kbd('?')} on a task page for the list of keyboard shortcuts. You never have to use them.</li>
     </ul>)},
   {id: 'data', label: 'Your answers', body: () => (
@@ -93,7 +94,7 @@ export const TOPICS: Topic[] = [
       <li>Nothing you do is posted publicly, and the site loads nothing from other companies’ websites.</li>
       <li>The photographs shown here belong to the museum. Please do not take screenshots or copies, or share the address or your password.</li>
       <li>How long answers are kept is agreed with the museum. Ask your project lead if you want to know more, or want your answers removed.</li>
-      <li>On a shared computer, always choose <em>Sign out</em> (the power button in the bottom bar).</li>
+      <li>On a shared computer, always choose <em>Sign out</em> (the arrow-out-of-a-box icon at the right of the bottom bar).</li>
     </ul>)},
   {id: 'contact', label: 'Who to contact', body: contact => (
     <>

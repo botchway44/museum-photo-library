@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button} from '@astryxdesign/core/Button';
+import {FileInput} from '@astryxdesign/core/FileInput';
 import {useAuth} from '../auth/AuthContext';
 import {photoSearchApi, type PhotoSearchStatus, type SearchResult} from '../api/endpoints';
 import {boxRect, closerLine, faceLabel, fileProblem, NOTICE, previewSize, rowLabel, searchErrorText, searchSummary} from '../logic/adminLogic';
@@ -25,7 +26,7 @@ export function FindFacesScreen() {
   const [page, setPage] = useState(0), [per, setPer] = useState(6);
   const [pv, setPv] = useState<Spec | null>(null);
   const [drag, setDrag] = useState(false);
-  const input = useRef<HTMLInputElement>(null), canvas = useRef<HTMLCanvasElement>(null), token = useRef(0);
+  const canvas = useRef<HTMLCanvasElement>(null), token = useRef(0);
   const ready = !!status?.ready;
 
   useEffect(() => {
@@ -76,7 +77,7 @@ export function FindFacesScreen() {
     fr.readAsDataURL(f);
   }
   function clear() {
-    token.current++; setFile(null); setImg(null); setResult(null); setFace(1); setPage(0); if (input.current) input.current.value = '';
+    token.current++; setFile(null); setImg(null); setResult(null); setFace(1); setPage(0);
     setSay({text: Fd.cleared, bad: false});
   }
   async function search() {
@@ -103,9 +104,10 @@ export function FindFacesScreen() {
   return (
     <div className="ff" id="ps-page">
       <div className="ff-bar" role="group" aria-label={Fd.chooseLabel}>
-        <input ref={input} id="ps-file" className="ff-file" type="file" accept="image/jpeg,image/png,image/webp" aria-label={Fd.chooseLabel} tabIndex={-1}
-          onChange={ev => { const f = ev.target.files?.[0]; if (f && !busy) choose(f); }} />
-        <Button label={Fd.choose} id="ps-choose" variant="secondary" size="lg" isDisabled={busy || !ready} onClick={() => input.current?.click()} />
+        <div id="ps-choose" className="ff-choose" aria-disabled={busy || !ready ? 'true' : undefined}>
+          <FileInput label={Fd.choose} isLabelHidden placeholder={Fd.choose} value={file} isDisabled={busy || !ready} width="100%"
+            onChange={f => { if (f instanceof File && !busy) choose(f); else if (!f) clear(); }} />
+        </div>
         <Button label={Fd.go} id="ps-go" variant="primary" size="lg" isDisabled={busy || !file || !img || !ready} onClick={() => void search()} />
         <Button label={Fd.clear} id="ps-clear" variant="ghost" size="lg" isDisabled={busy || !file} onClick={clear} />
         <span className={'ff-say' + (say.bad ? ' bad' : '')} id="ps-sum" role="status" aria-live="polite">{say.text}</span>

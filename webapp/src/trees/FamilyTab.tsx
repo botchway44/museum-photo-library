@@ -1,7 +1,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate, useSearchParams} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
+import {createPortal} from 'react-dom';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {List, ListItem} from '@astryxdesign/core/List';
+import {Check, Pick} from '../layout/fields';
 import {useAuth} from '../auth/AuthContext';
 import {ImageTile} from '../media/ImageTile';
 import {mediaUrl} from '../media/Thumb';
@@ -17,7 +20,8 @@ interface Overview { items: {key: string; id: string; name: string; thumb: strin
 const tid = (thumb: string) => thumb.replace('/media/thumb/', '');
 
 /** The family tree: only relationships that reviewers entered. Confirmed lines are solid, proposed dashed, marked-wrong dotted. */
-export function FamilyTab({person, names, setPerson, goPicture}: {person: string; names: KnownName[] | null; setPerson(n: string): void; goPicture(n: string): void}) {
+/** `slot` is the far right of the Family tab row, where the Options button is placed. */
+export function FamilyTab({person, names, setPerson, goPicture, slot}: {person: string; names: KnownName[] | null; setPerson(n: string): void; goPicture(n: string): void; slot?: HTMLElement | null}) {
   const {api} = useAuth();
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
@@ -91,6 +95,7 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
   if (err) return <div className="kiosk-center"><p className="kiosk-error" role="alert">{err}</p><Button label={F.choosePerson} variant="primary" size="lg" onClick={() => setPerson('')} /></div>;
   if (!data || !lay) return <p className="kiosk-loading" role="status">Loading…</p>;
   const links = data.links;
+  const optionsBtn = <Button label={F.fam.options} id="fam-options" variant="secondary" size="lg" onClick={() => { setDraft(state); setOpts(true); }} />;
   return (
     <div className="fam" id="family">
       <div className="ex-bar">
@@ -131,13 +136,19 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
             );
           })}
         </svg>
-        {!links.length && rootP && <p className="gm-msg" id="fam-empty" role="status">{F.fam.empty(rootP.label, state.show.length < 3)}</p>}
+        {!links.length && rootP && (
+          <div className="gm-empty">
+            <p id="fam-empty" role="status">{F.fam.empty(rootP.label, state.show.length < 3)}</p>
+            <Button label={F.fam.addFor(T.shortLabel(rootP.label, 28))} id="fam-add-empty" variant="primary" size="lg" onClick={() => setForm(rootP.label)} />
+          </div>
+        )}
         <p className="gm-msg" style={{top: 'auto', bottom: '0.5rem', left: '0.5rem', right: 'auto', maxWidth: '60%'}}>{F.fam.legend}</p>
       </div>
+      {slot && createPortal(optionsBtn, slot)}
       <div className="ex-actions">
-        <Button label={F.fam.propose} id="fam-propose" variant="primary" size="lg" onClick={() => setForm(rootP?.label ?? '')} />
+        <Button label={F.fam.propose} id="fam-propose" variant={!links.length && rootP ? 'secondary' : 'primary'} size="lg" onClick={() => setForm(rootP?.label ?? '')} />
         <Button label={F.fam.list} id="fam-list" variant="secondary" size="lg" onClick={() => setList(true)} />
-        <Button label={F.fam.options} id="fam-options" variant="secondary" size="lg" onClick={() => { setDraft(state); setOpts(true); }} />
+        {!slot && optionsBtn}
       </div>
       {msg && <p className="rv-toast" role="status" style={{bottom: '5rem'}}>{msg}</p>}
       {formEl}
@@ -180,15 +191,13 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
         <DialogHeader title={F.fam.listTitle(links.length)} onOpenChange={setList} />
         <div className="ex-pop">
           {!links.length && <p>{F.fam.listNone}</p>}
-          <ul className="fy-list" id="fam-links">
+          <List className="fy-list" id="fam-links" hasDividers density="spacious">
             {links.map(l => (
-              <li key={String(l.id)}><button type="button" className="fy-item" data-id={String(l.id)} onClick={() => { setList(false); setLmsg(''); setLink(l); }}>
-                <b>{T.relSentence(l)}</b>
-                <span><span className={'fy-chip ' + l.status}>{T.relChip(l.status)}</span> {l.n_agree} agree{l.n_disagree ? ', ' + l.n_disagree + ' disagree' : ''}</span>
-                {l.conflict && <span className="ex-note">{F.fam.conflict}</span>}
-              </button></li>
+              <ListItem key={String(l.id)} data-id={String(l.id)} className="fy-item" onClick={() => { setList(false); setLmsg(''); setLink(l); }}
+                label={<b>{T.relSentence(l)}</b>}
+                description={<><span className={'fy-chip ' + l.status}>{T.relChip(l.status)}</span> {l.n_agree} agree{l.n_disagree ? ', ' + l.n_disagree + ' disagree' : ''}{l.conflict ? ' · ' + F.fam.conflict : ''}</>} />
             ))}
-          </ul>
+          </List>
           <p className="ex-note">{F.fam.hidden}</p>
         </div>
       </Dialog>
@@ -196,12 +205,11 @@ export function FamilyTab({person, names, setPerson, goPicture}: {person: string
       <Dialog isOpen={opts} onOpenChange={setOpts} width={440}>
         <DialogHeader title={F.fam.options} onOpenChange={setOpts} />
         <div className="ex-pop" id="fam-opts">
-          <label className="kiosk-label" htmlFor="fam-d">{F.fam.steps}</label>
-          <select id="fam-d" className="ex-select" value={draft.depth} onChange={ev => setDraft({...draft, depth: Number(ev.target.value)})}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n === 1 ? '1 step' : n + ' steps'}</option>)}</select>
+          <Pick id="fam-d" label={F.fam.steps} value={String(draft.depth)} onChange={v => setDraft({...draft, depth: Number(v)})} options={[1, 2, 3, 4].map(n => ({value: String(n), label: n === 1 ? '1 step' : n + ' steps'}))} />
           <div className="ex-checks" role="group" aria-label={F.fam.show}>
             {(['proposed', 'confirmed', 'rejected'] as const).map(k => (
-              <label className="ex-check" key={k} htmlFor={'fam-s-' + k}><input type="checkbox" id={'fam-s-' + k} checked={draft.show.includes(k)}
-                onChange={ev => { const on = ev.target.checked ? [...draft.show, k] : draft.show.filter(x => x !== k); if (on.length) setDraft({...draft, show: ['proposed', 'confirmed', 'rejected'].filter(x => on.includes(x))}); }} />{F.fam.kinds[k]}</label>
+              <Check key={k} id={'fam-s-' + k} label={F.fam.kinds[k]} checked={draft.show.includes(k)}
+                onChange={on => { const next = on ? [...draft.show, k] : draft.show.filter(x => x !== k); if (next.length) setDraft({...draft, show: ['proposed', 'confirmed', 'rejected'].filter(x => next.includes(x))}); }} />
             ))}
           </div>
           <div className="kiosk-actions"><Button label={F.apply} id="fam-apply" variant="primary" size="lg" onClick={() => { setOpts(false); setOpt({depth: draft.depth, show: draft.show}); }} /></div>

@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useNavigate} from 'react-router';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Pick} from '../layout/fields';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {useAuth} from '../auth/AuthContext';
@@ -10,10 +11,11 @@ import {Thumb} from '../media/Thumb';
 import * as X from '../logic/explore';
 import type {GraphEdge, GraphNode} from '../logic/explore';
 import {S} from '../strings';
+import {MetaNote, type Meta, type NameMeta} from './MetaNote';
 
 const E = S.explore;
 
-export interface Summary { id: string; name?: string; name_note?: string; file?: string; album?: string; thumb?: string; focus?: {x: number; y: number} | null }
+export interface Summary { id: string; name?: string; name_note?: string; name_meta?: NameMeta; file?: string; album?: string; album_meta?: Meta[]; thumb?: string; focus?: {x: number; y: number} | null }
 export interface PhotoSpec extends Summary { kind: 'photo'; score?: number | null; answer?: string; mine?: string }
 export interface GroupSpec { kind: 'group'; id: string; groupKind: 'person' | 'album'; label: string; count: number; albums?: string[]; thumb?: string }
 export type Spec = PhotoSpec | GroupSpec;
@@ -47,6 +49,7 @@ function PhotoBody({spec, opts, go, onClose, onSimilar}: {spec: PhotoSpec; opts:
           <p>{spec.name ? E.nameNote + ': ' + spec.name : E.noNameNote}</p>
           {spec.file && <p className="ex-note">{E.fileLabel(spec.file)}</p>}
           <p>{spec.album ? E.albumFolder + ': ' + spec.album : E.noAlbum}</p>
+          <MetaNote name={spec.name_meta} album={spec.album_meta} shown={spec.name} id="pv-meta" />
           {spec.score !== undefined && spec.score !== null && (
             <>
               <p><b>{X.scoreText(spec.score)}</b></p>
@@ -97,7 +100,7 @@ function GroupBody({spec, opts, go, onClose}: {spec: GroupSpec; opts: PopOpts; g
           ? <Button label={E.showOnMap} id="pv-centre" variant="primary" size="lg" onClick={() => { onClose(); opts.onCentre!(spec.id); }} />
           : <Button label={E.showOnMap} id="pv-graph" variant="primary" size="lg" onClick={() => go(X.graphHref(spec.id))} />}
         <Button label={E.browseThese} id="pv-browse" variant="secondary" size="lg" onClick={() => go(X.browseHref(person ? {view: 'photos', person: key} : {view: 'photos', album: key}))} />
-        {person && <Button label={E.picture} id="pv-ptree" variant="secondary" size="lg" onClick={() => nav('/family/picture?person=' + encodeURIComponent(spec.id))} />}
+        {person && <Button label={E.picture} id="pv-ptree" variant="secondary" size="lg" onClick={() => nav('/family/picture?person=' + encodeURIComponent(spec.label))} />}
         {person && <Button label={E.family} id="pv-family" variant="secondary" size="lg" onClick={() => nav('/family/tree?person=' + encodeURIComponent(spec.label))} />}
       </div>
     </div>
@@ -221,10 +224,7 @@ export function FlagPopup({photo, mine, onSaved, onClose}: {photo: Summary | nul
       <DialogHeader title={E.flagTitle} onOpenChange={o => { if (!o) close(); }} />
       <div className="ex-pop" id="flag-pop">
         <p className="ex-note">{photo?.name ? E.nameNote + ': ' + photo.name : photo?.file || E.noName}</p>
-        <label className="kiosk-label" htmlFor="flagtype">{E.flagWhat}</label>
-        <select id="flagtype" className="ex-select" value={t} onChange={ev => setT(ev.target.value)}>
-          {X.reasonOptions(t).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+        <Pick id="flagtype" label={E.flagWhat} value={t} onChange={setT} options={X.reasonOptions(t).map(o => ({value: o.value, label: o.label}))} />
         <TextInput label={E.flagNote} id="flagnote" value={n} onChange={setN} size="lg" />
         <TextArea label={E.flagComment} id="comment" rows={3} value={c} onChange={setC} />
         <p className="ex-note">{E.flagKept}</p>
@@ -232,7 +232,7 @@ export function FlagPopup({photo, mine, onSaved, onClose}: {photo: Summary | nul
         <div className="kiosk-actions">
           <Button label={flagged ? E.flagUpdate : E.flagBtn} id="btn-flag" variant="primary" size="lg" onClick={() => void save(true, 'flagged')} />
           <Button label={E.commentOnly} id="btn-comment" variant="secondary" size="lg" onClick={() => void save(false, 'comment saved')} />
-          {flagged && <Button label={E.flagRemove} id="btn-unflag" variant="ghost" size="lg" onClick={() => void save(false, 'flag removed')} />}
+          {flagged && <Button label={E.flagRemove} id="btn-unflag" variant="secondary" size="lg" onClick={() => void save(false, 'flag removed')} />}
         </div>
       </div>
     </Dialog>
