@@ -38,7 +38,7 @@ MIN_SAMPLES = 4      # timed gaps needed before a person's own median is used (5
 def task_progress(conn, uid, pid, totals):
     """{task: {total, done, skipped, answered, remaining}} for one user. `skipped` = answers 'skip'; `answered` = done + skipped."""
     out = {t: {"total": totals.get(t, 0), "done": 0, "skipped": 0} for t in tasks.TASKS}
-    for r in conn.execute("SELECT task, decision, COUNT(*) AS n FROM decisions WHERE user_id=? AND package_id=? GROUP BY task, decision", (uid, pid)):
+    for r in conn.execute("SELECT task, decision, COUNT(*) AS n FROM decisions WHERE user_id=? AND package_id=? AND " + repo.LIVE_DECISION + " GROUP BY task, decision", (uid, pid)):
         if r["task"] in out:
             out[r["task"]]["skipped" if r["decision"] == "skip" else "done"] += r["n"]
     for v in out.values():
@@ -85,7 +85,7 @@ def annotate_overview(conn, uid, pid):
 def last_activity(conn, uid, pid):
     """(iso time, task or 'annotate') of the person's most recent answer, or (None, None). Uses stored timestamps only."""
     best = (None, None)
-    for sql in ("SELECT task AS t, MAX(updated_at) AS at FROM decisions WHERE user_id=? AND package_id=? GROUP BY task",
+    for sql in ("SELECT task AS t, MAX(updated_at) AS at FROM decisions WHERE user_id=? AND package_id=? AND " + repo.LIVE_DECISION + " GROUP BY task",
                 "SELECT 'annotate' AS t, MAX(updated_at) AS at FROM annotations WHERE user_id=? AND package_id=?"):
         for r in conn.execute(sql, (uid, pid)):
             if r["at"] and (best[0] is None or r["at"] > best[0]):
@@ -126,7 +126,7 @@ def pace_stats(rows):
 
 def user_pace(conn, uid, pid):
     """pace_stats over the person's review answers (the four tasks) and, as task 'annotate', over their finished/skipped images."""
-    rev = [(r["task"], r["updated_at"]) for r in conn.execute("SELECT task, updated_at FROM decisions WHERE user_id=? AND package_id=?", (uid, pid))]
+    rev = [(r["task"], r["updated_at"]) for r in conn.execute("SELECT task, updated_at FROM decisions WHERE user_id=? AND package_id=? AND " + repo.LIVE_DECISION, (uid, pid))]
     out = pace_stats(rev)
     ann = [("annotate", r["updated_at"]) for r in conn.execute("SELECT updated_at FROM annotations WHERE user_id=? AND package_id=? AND image_decision<>''", (uid, pid))]
     out["tasks"].update(pace_stats(ann)["tasks"])
@@ -204,7 +204,7 @@ def overview(request: Request, conn=Depends(get_conn), auth: Auth = Depends(revi
     pid = pkg["package_id"]
     totals = repo.package_counts(conn, pid)
     prog = task_progress(conn, auth.uid, pid, totals)
-    answered = {(r["task"], r["item_id"]) for r in conn.execute("SELECT task, item_id FROM decisions WHERE user_id=? AND package_id=?", (auth.uid, pid))}
+    answered = {(r["task"], r["item_id"]) for r in conn.execute("SELECT task, item_id FROM decisions WHERE user_id=? AND package_id=? AND " + repo.LIVE_DECISION + "", (auth.uid, pid))}
     for t in tasks.TASKS:
         nxt = None
         if prog[t]["remaining"]:
@@ -295,18 +295,18 @@ def team(conn=Depends(get_conn), auth: Auth = Depends(admin)):
     pid = pkg["package_id"]
     totals = repo.package_counts(conn, pid)
     summary = {t: {"total": totals.get(t, 0), "answers": 0, "reviewers": 0, "shared_items": 0} for t in tasks.TASKS}
-    for r in conn.execute("SELECT task, COUNT(*) AS n, COUNT(DISTINCT user_id) AS u FROM decisions WHERE package_id=? GROUP BY task", (pid,)):
+    for r in conn.execute("SELECT task, COUNT(*) AS n, COUNT(DISTINCT user_id) AS u FROM decisions WHERE package_id=? AND " + repo.LIVE_DECISION + " GROUP BY task", (pid,)):
         if r["task"] in summary:
             summary[r["task"]].update(answers=r["n"], reviewers=r["u"])
     # items that two or more people answered with a real answer (not skip, details not opened: review_merge.is_judged): the only items on
     # which agreement can be measured
-    for r in conn.execute("""SELECT task, COUNT(*) AS n FROM (SELECT task, item_id FROM decisions WHERE package_id=? AND decision<>'skip' AND details_used=0
+    for r in conn.execute("""SELECT task, COUNT(*) AS n FROM (SELECT task, item_id FROM decisions WHERE package_id=? AND decision<>'skip' AND details_used=0 AND """ + repo.LIVE_DECISION + """
                              GROUP BY task, item_id HAVING COUNT(*)>=2) GROUP BY task""", (pid,)):
         if r["task"] in summary:
             summary[r["task"]]["shared_items"] = r["n"]
     coverage = {t: {"total": totals.get(t, 0), "zero": totals.get(t, 0), "one": 0, "two_plus": 0} for t in tasks.TASKS}
     # how many reviewers gave each item a real answer (skips do not count): the pool is covered when few items have none
-    for r in conn.execute("""SELECT task, n, COUNT(*) AS items FROM (SELECT task, item_id, COUNT(*) AS n FROM decisions WHERE package_id=? AND decision<>'skip'
+    for r in conn.execute("""SELECT task, n, COUNT(*) AS items FROM (SELECT task, item_id, COUNT(*) AS n FROM decisions WHERE package_id=? AND decision<>'skip' AND """ + repo.LIVE_DECISION + """
                              GROUP BY task, item_id) GROUP BY task, n""", (pid,)):
         c = coverage.get(r["task"])
         if c is not None:

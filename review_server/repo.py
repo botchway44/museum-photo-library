@@ -69,17 +69,25 @@ def active_package(conn):
     return conn.execute("SELECT * FROM packages WHERE active=1").fetchone()
 
 
+# "Is the name right?" (task 'label') is asked ONLY for names read from the picture (a caption on the photograph: payload "source":"caption").
+# A name from a file name was written on purpose by the museum and is accepted, never asked again. Old file-name label items (and the decisions
+# on them) stay stored untouched and still export; they are simply not served: every live query goes through these two fragments.
+LABEL_LIVE_ITEM = "(task<>'label' OR json_extract(payload_json,'$.source')='caption')"
+LIVE_DECISION = ("(decisions.task<>'label' OR decisions.item_id IN (SELECT item_id FROM items WHERE items.package_id=decisions.package_id "
+                 "AND items.task='label' AND json_extract(items.payload_json,'$.source')='caption'))")
+
+
 def package_counts(conn, package_id):
-    return {r["task"]: r["n"] for r in conn.execute("SELECT task, COUNT(*) AS n FROM items WHERE package_id=? GROUP BY task", (package_id,))}
+    return {r["task"]: r["n"] for r in conn.execute("SELECT task, COUNT(*) AS n FROM items WHERE package_id=? AND " + LABEL_LIVE_ITEM + " GROUP BY task", (package_id,))}
 
 
 def get_item(conn, package_id, task, item_id):
-    return conn.execute("SELECT * FROM items WHERE package_id=? AND task=? AND item_id=?", (package_id, task, item_id)).fetchone()
+    return conn.execute("SELECT * FROM items WHERE package_id=? AND task=? AND item_id=? AND " + LABEL_LIVE_ITEM, (package_id, task, item_id)).fetchone()
 
 
 def user_decisions(conn, uid, package_id, task):
     out = {}
-    for r in conn.execute("SELECT * FROM decisions WHERE user_id=? AND package_id=? AND task=?", (uid, package_id, task)):
+    for r in conn.execute("SELECT * FROM decisions WHERE user_id=? AND package_id=? AND task=? AND " + LIVE_DECISION, (uid, package_id, task)):
         out[r["item_id"]] = decision_public(r)
     return out
 

@@ -117,7 +117,9 @@ def build_suggest(annotate_faces, sug_rows, names, lead_keys, single_lead, blind
             if weak is not None:
                 cands = [weak] + cands[1:]
                 is_control = True
-        file_key = single_lead.get(iid, "") if len(per_image[iid]) == 1 and single_lead.get(iid) in names else ""
+        # the museum wrote this name on purpose; on a photograph with several faces every face carries it as a suggestion, so the reviewer only
+        # taps the face it belongs to (accepting it on one face is the whole answer; nothing asks whether the name is right)
+        file_key = single_lead.get(iid, "") if single_lead.get(iid) in names else ""
         cap = caption_names.get((iid, fid)) or (caption_names.get((iid, "")) if len(per_image[iid]) == 1 else "") or ""
         ci = captions.get(fid)
         if cap and not (ci and ci["link"] in ("linked", "group")):

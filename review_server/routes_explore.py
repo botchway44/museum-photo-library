@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from review_server import repo
+from review_server.album_names import album_label, album_meta, meta_field, metas_field
 from review_server.deps import Auth, get_conn, reviewer
 from review_server.errors import ApiError
 
@@ -45,6 +46,55 @@ def _norm(text):
     return " ".join(str(text or "").lower().split())
 
 
+_META_PERSON = ("name", "title", "role_or_relation", "maiden_or_other_name", "position")
+
+
+def _clean_name_meta(v):
+    """`name_meta` of a photograph payload: the structured record of the file name (people[] with title, relation, other name and position,
+    is_group, group_label, event_or_subject, place, dates, catalog_ids, counters, folder_codes, notes, confidence). Returned as a small, typed
+    dict with only non-empty fields and short strings; {} when there is nothing. The earlier typed list [{type, text}] is migrated."""
+    if isinstance(v, list):
+        old, v = v, {}
+        for m in old[:8]:
+            if isinstance(m, dict) and isinstance(m.get("text"), str) and m["text"].strip():
+                key = {"catalog_id": "catalog_ids", "counter": "counters", "folder_code": "folder_codes"}.get(m.get("type"))
+                if key:
+                    v.setdefault(key, []).append(m["text"])
+                elif m.get("type") == "year":
+                    v.setdefault("dates", []).append({"text": m["text"], "kind": "year"})
+                else:
+                    v["notes"] = m["text"]
+    if not isinstance(v, dict):
+        return {}
+    t = lambda x: x.strip()[:120] if isinstance(x, str) else ""      # noqa: E731
+    out = {}
+    people = []
+    for p in (v.get("people") if isinstance(v.get("people"), list) else [])[:12]:
+        if isinstance(p, dict):
+            q = {k: t(p.get(k)) for k in _META_PERSON if t(p.get(k))}
+            if p.get("uncertain") is True:
+                q["uncertain"] = True
+            if q:
+                people.append(q)
+    if people:
+        out["people"] = people
+    for k in ("group_label", "event_or_subject", "place", "notes", "variant_of"):
+        if t(v.get(k)):
+            out[k] = t(v[k])
+    if v.get("is_group") is True:
+        out["is_group"] = True
+    if v.get("confidence") in ("medium", "low"):
+        out["confidence"] = v["confidence"]
+    ds = [{"text": t(d.get("text")), "kind": d.get("kind") if d.get("kind") in ("year", "range", "date") else "date"} for d in (v.get("dates") if isinstance(v.get("dates"), list) else [])[:8] if isinstance(d, dict) and t(d.get("text"))]
+    if ds:
+        out["dates"] = ds
+    for k in ("catalog_ids", "counters", "folder_codes"):
+        xs = [t(x) for x in (v.get(k) if isinstance(v.get(k), list) else [])[:8] if t(x)]
+        if xs:
+            out[k] = xs
+    return out
+
+
 class Index:
     """What does not change while a package is active: photographs (without the blind subset), face lookups, undirected photo links
     built from the neighbours table, and the 'group' (person by file name / album folder) of each photograph."""
@@ -65,8 +115,8 @@ class Index:
                     self.face_image[f["id"]] = iid
                     self.face_box[f["id"]] = [f.get("x", 0), f.get("y", 0), f.get("w", 0), f.get("h", 0)]
             lead = str(p.get("lead") or "").strip()
-            self.images[iid] = dict(sug_imgs={s.get("img") for f in faces for s in (f.get("sug") or []) if isinstance(s, dict)}, id=iid, file=str(p.get("file") or ""), lead=lead, album=str(p.get("album") or ""), cat=str(p.get("cat") or ""),
-                                    w=p.get("w"), h=p.get("h"), faces=faces, search=_norm(" ".join([str(p.get("search") or ""), str(p.get("file") or ""), lead, str(p.get("album") or "")])))
+            self.images[iid] = dict(sug_imgs={s.get("img") for f in faces for s in (f.get("sug") or []) if isinstance(s, dict)}, id=iid, file=str(p.get("file") or ""), lead=lead, album=str(p.get("album") or ""), album_label=album_label(str(p.get("album") or "")), album_meta=album_meta(str(p.get("album") or "")), name_meta=_clean_name_meta(p.get("name_meta")) if lead else {}, cat=str(p.get("cat") or ""),
+                                    w=p.get("w"), h=p.get("h"), faces=faces, search=_norm(" ".join([str(p.get("search") or ""), str(p.get("file") or ""), lead, str(p.get("album") or ""), album_label(str(p.get("album") or ""))])))
         self.blind = blind
         for im in self.images.values():      # a suggestion that points only at a blind-subset photograph is not a suggestion here
             im["has_sug"] = any(i in self.images for i in im.pop("sug_imgs"))
@@ -96,7 +146,7 @@ class Index:
             if im["lead"]:
                 gid, kind, label = "p:" + _norm(im["lead"]), "person", im["lead"]
             elif im["album"]:
-                gid, kind, label = "a:" + im["album"], "album", im["album"]
+                gid, kind, label = "a:" + im["album"], "album", im["album_label"]
             else:
                 continue
             g = self.groups.setdefault(gid, dict(id=gid, kind=kind, label=label, photos=[], albums=set()))
@@ -233,7 +283,7 @@ def _thumb(iid):
 
 
 def _name_fields(im):
-    return {"name": im["lead"], "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"]}
+    return {"name": im["lead"], "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"], **({"name_meta": im["name_meta"]} if im["name_meta"] else {})}
 
 
 def _face_focus(f):
@@ -260,7 +310,7 @@ def _focus(im):
 
 
 def _photo_summary(im):
-    return {"id": im["id"], **_name_fields(im), "album": im["album"], "thumb": _thumb(im["id"]), "focus": _focus(im)}
+    return {"id": im["id"], **_name_fields(im), "album": im["album"], "album_label": im["album_label"], **meta_field(im["album_meta"]), "thumb": _thumb(im["id"]), "focus": _focus(im)}
 
 
 def _image_or_404(idx, image_id):
@@ -300,12 +350,16 @@ def browse(request: Request, q: str = Query("", max_length=100), album: str = Qu
         items.append({**_photo_summary(im), "cat": im["cat"], "n_faces": len(im["faces"]),
                       "has_suggestions": iid in idx.sourced or im["has_sug"]})
     albums, cats = defaultdict(int), defaultdict(int)
+    n_no_album = 0
     for im in idx.images.values():
         if im["album"]:
             albums[im["album"]] += 1
+        else:
+            n_no_album += 1
         cats[im["cat"]] += 1
     return {"total": len(ids), "offset": offset, "limit": limit, "items": items, "has_similar": idx.has_neighbors, "name_note": NAME_NOTE,
-            "albums": [{"name": k, "count": v} for k, v in sorted(albums.items())], "cats": [{"name": k, "count": v} for k, v in sorted(cats.items()) if k]}
+            "albums": [{"name": k, "label": album_label(k), **meta_field(album_meta(k)), "count": v} for k, v in sorted(albums.items())], "no_album_count": n_no_album,
+            "cats": [{"name": k, "count": v} for k, v in sorted(cats.items()) if k]}
 
 
 @router.get("/api/browse/people")
@@ -319,7 +373,7 @@ def browse_people(request: Request, q: str = Query("", max_length=100), offset: 
     groups.sort(key=lambda g: (g["id"], g["id"]))
     out = []
     for g in groups[offset:offset + limit]:
-        out.append({"key": g["id"][2:], "name": g["label"], "name_note": NAME_NOTE, "count": len(g["photos"]), "thumb": _thumb(g["photos"][0]), "focus": _focus(idx.images[g["photos"][0]]), "albums": sorted(g["albums"])[:3]})
+        out.append({"key": g["id"][2:], "name": g["label"], "name_note": NAME_NOTE, "count": len(g["photos"]), "thumb": _thumb(g["photos"][0]), "focus": _focus(idx.images[g["photos"][0]]), "albums": sorted(g["albums"])[:3], "album_labels": [album_label(a) for a in sorted(g["albums"])[:3]], **metas_field([album_meta(a) for a in sorted(g["albums"])[:3]])})
     return {"total": len(groups), "offset": offset, "limit": limit, "items": out, "name_note": NAME_NOTE}
 
 
@@ -356,10 +410,13 @@ def browse_albums(request: Request, conn=Depends(get_conn), auth: Auth = Depends
     for name in sorted(by):
         e = by[name]
         people = sorted(e["people"].items(), key=lambda kv: (_norm(kv[0]), kv[0]))
-        items.append({"name": name, "count": len(e["photos"]), "thumb": _thumb(e["photos"][0]), "focus": _focus(idx.images[e["photos"][0]]), "n_people": len(people),
+        items.append({"name": name, "label": album_label(name), **meta_field(album_meta(name)), "count": len(e["photos"]), "thumb": _thumb(e["photos"][0]), "focus": _focus(idx.images[e["photos"][0]]), "n_people": len(people),
                       "people": [{"name": n, "key": _norm(n), "count": c} for n, c in people[:60]], "people_truncated": len(people) > 60})
-    return {"items": items, "name_note": NAME_NOTE,
-            "note": "Photographs in one album folder were filed together. That is context only: it does not say the people are related or who they are."}
+    n_in = sum(len(e["photos"]) for e in by.values())
+    n_out = len(idx.images) - n_in
+    return {"items": items, "name_note": NAME_NOTE, "in_album_count": n_in, "no_album_count": n_out,
+            "note": "Photographs in one album folder were filed together. That is context only: it does not say the people are related or who they are.",
+            "no_album_note": "%d of the %d photographs are not in any album folder." % (n_out, len(idx.images))}
 
 
 # ---------------------------------------------------------------- photo detail
@@ -385,7 +442,7 @@ def photo(request: Request, image_id: str, conn=Depends(get_conn), auth: Auth = 
         n_sim = sum(1 for b in idx.adj.get(im["id"], {}).values() for l in b if l[0] == f["id"])
         faces.append({"id": f["id"], "x": f.get("x"), "y": f.get("y"), "w": f.get("w"), "h": f.get("h"), "detector_score": f.get("score"), "suggestions": sugs, "n_similar": n_sim})
     c = conn.execute("SELECT comment, flag, flag_note, flag_extra FROM comments WHERE user_id=? AND package_id=? AND image_id=?", (auth.uid, pid, im["id"])).fetchone()
-    return {"id": im["id"], **_name_fields(im), "album": im["album"], "cat": im["cat"], "w": im["w"], "h": im["h"], "thumb": _thumb(im["id"]),
+    return {"id": im["id"], **_name_fields(im), "album": im["album"], "album_label": im["album_label"], **meta_field(im["album_meta"]), "cat": im["cat"], "w": im["w"], "h": im["h"], "thumb": _thumb(im["id"]),
             "faces": faces, "n_similar": len(idx.adj.get(im["id"], {})), "has_similar": idx.has_neighbors,
             "mine": {"comment": c["comment"], "flag": bool(c["flag"]), "flag_note": c["flag_note"], "flag_extra": c["flag_extra"]} if c else None,
             "similarity_note": SIMILAR_NOTE}
@@ -521,12 +578,12 @@ def _edges(view, ans, nodes, min_score, show):
 
 def _photo_node(im, depth, center):
     return {"id": im["id"], "kind": "photo", "label": im["lead"] or im["file"], "named": bool(im["lead"]), "name_note": NAME_NOTE if im["lead"] else "", "file": im["file"],
-            "album": im["album"], "thumb": _thumb(im["id"]), "focus": _focus(im), "n_faces": len(im["faces"]), "depth": depth, "center": center}
+            "album": im["album"], "album_label": im["album_label"], **meta_field(im["album_meta"]), "thumb": _thumb(im["id"]), "focus": _focus(im), "n_faces": len(im["faces"]), "depth": depth, "center": center}
 
 
 def _group_node(g, depth, center):
     return {"id": g["id"], "kind": g["kind"], "label": g["label"], "named": g["kind"] == "person", "name_note": NAME_NOTE if g["kind"] == "person" else "",
-            "count": len(g["photos"]), "albums": sorted(g["albums"])[:3], "thumb": _thumb(g["photos"][0]), "focus": g.get("focus"), "depth": depth, "center": center}
+            "count": len(g["photos"]), "albums": sorted(g["albums"])[:3], "album_labels": [album_label(a) for a in sorted(g["albums"])[:3]], **metas_field([album_meta(a) for a in sorted(g["albums"])[:3]]), "thumb": _thumb(g["photos"][0]), "focus": g.get("focus"), "depth": depth, "center": center}
 
 
 @router.get("/api/graph")

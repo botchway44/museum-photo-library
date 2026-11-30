@@ -6,6 +6,7 @@ import json
 
 from cv_experiments import review_build as RB
 from cv_experiments import review_merge as RM
+from review_server.repo import LABEL_LIVE_ITEM
 
 TASKS = ("pair", "label", "dup", "alias")  # decision tasks with a queue
 TASK_ALIASES = {"same_person": "pair", "labels": "label", "dups": "dup", "aliases": "alias"}  # names used in docs/WEBAPP_PLAN.md
@@ -58,7 +59,7 @@ def reviewer_order(items, username, others=None):
 def user_queue(conn, pid, task, uid, username):
     """Queue (item ids) of one reviewer for one task of package pid: reviewer_order() with the coverage by the other reviewers."""
     rows = []
-    for r in conn.execute("SELECT item_id, payload_json FROM items WHERE package_id=? AND task=?", (pid, task)):
+    for r in conn.execute("SELECT item_id, payload_json FROM items WHERE package_id=? AND task=? AND " + LABEL_LIVE_ITEM, (pid, task)):
         pri = None
         if '"pri"' in r["payload_json"]:
             v = loads(r["payload_json"]).get("pri")

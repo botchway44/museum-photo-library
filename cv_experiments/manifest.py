@@ -24,7 +24,9 @@ COLUMNS = ["image_id", "sha256", "path", "aliases", "category", "album", "width"
            "height", "format", "frames", "name_lead", "name_lead_uncertain", "name_lead_note"]
 # Albums whose filenames carry person names (user decision, L4). Every other album has scanner
 # names ('image00001', 'Dudley Family album (9)') and gets no lead. Weak labels, never ground truth.
-ALBUM_NAME_LEAD_ALBUMS = {"Lord Thompson Hacket Warren", "Lord Family 5465"}
+# Titcomb Family: only 3 of 33 files carry names (001 Joseph and Mary, 004 Joseph, 005 Mary Wise); the
+# other 30 are '002'/'image00001' scanner names, for which parse_album_lead yields no lead (tested).
+ALBUM_NAME_LEAD_ALBUMS = {"Lord Thompson Hacket Warren", "Lord Family 5465", "Titcomb Family"}
 
 _RES_SUFFIX = re.compile(r"\s*\(\d+\s*x\s*\d+\)\s*$", re.I)
 _ALBUM_PREFIX = re.compile(r"^Album_\d+_[A-Za-z]_\d+[_\s-]*")

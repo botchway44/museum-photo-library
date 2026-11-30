@@ -7,7 +7,7 @@ All commands run from the project root with `.venv/bin/python`.
 ## 1. Workflow
 
 1. **Collect the exports** and put every file in `var/outputs/review_exports/` (private, git-ignored). From the admin page of the web app download, for the current package:
-   - the review export (`/api/admin/export.csv`: pairs, "Is the name right?", aliases, same photograph), plus any `.csv`/`.json` that offline reviewers sent you;
+   - the review export (`/api/admin/export.csv`: pairs, "Is the name right?" answers (names read off captions; older exports also hold file-name answers, still read), aliases, same photograph), plus any `.csv`/`.json` that offline reviewers sent you;
    - for every reviewer and both modes the face-labelling export (admin page, "annotations"), and the same with `set=groups` for the groups set;
    - **the suggestion log** (`suggestions.csv`). Always include it. Without it the script cannot tell a name a reviewer typed from a suggestion they accepted, cannot see who rubber-stamped controls, and says so (`assisted_votes_without_suggestion_log`). The combined export (`export-combined.csv`) also carries the answers and is enough for this purpose.
    Exports may overlap or repeat (the Excel-safe variant is understood, a later snapshot of an image replaces an earlier one); missing files are fine.
@@ -25,10 +25,11 @@ One reviewer gives at most one vote per face. A vote is a name typed in the face
 |---|---|---|
 | `verified` | two or more distinct reviewers give the same person | yes |
 | `verified_by_source` | exactly one reviewer, and the file-name or typed-caption name for this face says the same person, and nothing contradicts it | yes |
+| `museum_filename` | **accepted label, source "filename, by the museum".** The name came from the photograph's file name, which the museum wrote on purpose, and no reviewer voted a different person. It is NOT checked by us, NOT reviewer-verified and NOT model output; the table says so in `label_source`. Applies to a clean single-person name only, to the only face of a photograph or to the face a reviewer chose in Face labelling by tapping the file-name name on it (that tap picks the face; it is not a vote on identity), and never to a blind-subset image | yes, always reported as its own source |
 | `conflict` | reviewers name different people (two against one is still a conflict) | never |
 | `single_reviewer` | one reviewer, nothing else agrees | no |
 | `flagged_reviewer` | the only support is accepted suggestions from a reviewer who was flagged (below) | no |
-| `unverified` | only a file-name or caption lead exists, nobody looked | no |
+| `unverified` | only a typed-caption reading exists (a machine reading nobody checked), or a file-name name that cannot be accepted (ambiguous, blind image, a reviewer called it wrong, or only an auto alias connects it) | no |
 
 Faces any reviewer marked unassessable are left out. A face a reviewer drew by hand gets a private id (`<face>@reviewer_NN`), so two reviewers' hand-drawn boxes are never merged: such a face reaches `single_reviewer` at most (a hand-drawn face has no file-name lead to agree with).
 
@@ -40,11 +41,15 @@ Faces any reviewer marked unassessable are left out. A face a reviewer drew by h
 
 **Aliases.** Precedence when mapping names: a pair in `person_aliases_rejected.csv` is never used; then `person_aliases_confirmed.csv`, then `person_aliases.csv` (manual), then `person_aliases_auto.csv` (provisional rows only). `alias_status` in `verified_faces.csv` says what a face's person relied on (`none|manual|confirmed|auto`, worst case). **A name that only an auto alias connects to the file-name or caption never makes `verified_by_source`**; two reviewers who agree on the same person after mapping do make `verified`, and the face shows `alias_status=auto` so you can look at it.
 
+**Not accepted, listed for the owner.** A file-name name that is ambiguous ("Possibly ...", a question mark, "or", a title in the middle: people_leads kind `uncertain`) is never accepted. `build_verified_labels.py` writes them to `data/private/ambiguous_filename_leads.csv` (private) and counts them. Group captions and surname-only names are not single people and are not accepted either. A caption reading that disagrees with the file name: the file name stays the accepted label and the disagreement is counted (`filename_caption_conflict_kept_filename`).
+
+**Which numbers use what.** The recognition evaluation and the coverage of accepted faces use all accepted faces (`museum_filename` too) and print the split by `label_source`; `verified_pairs.csv`, the gallery file and `train_adapter`/`eval_adapter` keep using reviewer-involved labels only (status verified / verified_by_source). Nothing in these files claims that an identity is correct: the museum-written label is accepted as written.
+
 ## 3. What you get (all in `data/private/`, git-ignored)
 
 | file | content |
 |---|---|
-| `verified_faces.csv` | one row per face with any evidence: `face_id, image_id, person_key, display_name, evidence_sources, n_reviewers, n_agree, n_disagree, status, certainty (lowest of the reviewers' certainties), set (pilot/groups/review), first_ts, last_ts` plus `independent_status, alias_status, pair_anchor, n_flagged, filename_key, caption_key, candidate_keys` |
+| `verified_faces.csv` | one row per face with any evidence: `face_id, image_id, person_key, display_name, evidence_sources, n_reviewers, n_agree, n_disagree, status, certainty (lowest of the reviewers' certainties), set (pilot/groups/review), first_ts, last_ts` plus `independent_status, alias_status, pair_anchor, n_flagged, filename_key, caption_key, candidate_keys, label_source` (`museum_filename`, `reviewer+museum_filename` or `reviewer`: who stands behind the label) |
 | `verified_pairs.csv` | same/different pairs: from "Same person?" consensus (two or more reviewers, all the same) and from two model-independent verified identities (same key = same, different keys = different, only for reviewed pairs unless `--emit-all-different`). Status `verified`, `conflict`, `single_reviewer`, `undecided`, `excluded_same_source`. Copies of one photograph count once (`n_collapsed`). Control pairs are not included |
 | `reviewer_reliability.csv`, `reviewer_agreement.csv` | per reviewer (reviewer_01, ...): control accept rate, flagged, agreement with the others, kappa only where two reviewers share at least 10 items (otherwise refused with the reason) |
 | `reviewer_map.csv` | pseudonym to reviewer name. Private: it is the only place the two meet |

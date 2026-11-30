@@ -1,6 +1,6 @@
 # Museum photo project: short report (draft, 2026-10-26)
 
-Aggregate numbers only. Every figure comes from a file in `docs/results/` and can be regenerated with the scripts named in `docs/HANDOFF.md`. No identity accuracy is claimed: no human has verified any identity yet.
+Aggregate numbers only. Every figure comes from a file in `docs/results/` and can be regenerated with the scripts named in `docs/HANDOFF.md`. No identity accuracy is claimed. Two kinds of accepted label exist and are never mixed: a name the museum wrote in a photograph's file name (accepted as written, source `filename, by the museum`, NOT checked by us) and a name that reviewers took part in (see section 6). No reviewer has verified any identity yet.
 
 ## 1. Goal
 
@@ -23,7 +23,7 @@ The Brick Store Museum has about 2,200 scanned photographs, many of people. Only
 | Duplicate and same-photograph detection | Hashes, filename stems and landmark geometry, so copies don't count as independent evidence |
 | Name aliases | Nickname rules plus face evidence merge spellings like Gracie and Grace provisionally; reviewers confirm |
 | Caption reading | Local text recognition for typed captions on scans; handwriting is shown to people as a crop, not read by machine |
-| Review web app | Login, same-person check, name check, same-photograph check, spelling check, and a face-labelling task with a blind mode, suggestions and control items |
+| Review web app | Login, same-person check, a check of names read off the pictures (captions), same-photograph check, spelling check, and a face-labelling task with a blind mode, suggestions and control items |
 | Electron shell | A locked-down desktop client for the same app |
 | Verified-labels pipeline | Turns reviewer answers into an answer key and evaluates the model against it |
 
@@ -62,7 +62,7 @@ Read this as roughly 0.79 to 0.81 top-1 and about 0.94 to 0.95 top-5. The 0.899 
 
 ## 6. How the answer key gets built
 
-Reviewers sign in to the web app and answer short questions: are these two faces the same person, is this name right, is this the same photograph, do these two spellings mean one person. In the labelling task they box and name faces; the first 20 images have no model boxes so they can be annotated without bias, and 15% of suggestions are deliberately weak, to measure how often people click yes without looking. A face counts as verified only when two reviewers agree, or one agrees with a typed caption or filename. The verified-labels scripts then measure how often the model's suggestions are right, by similarity score, and how many unlabelled faces get a verified identity. They say "insufficient data" until at least 20 verified people have two or more photographs.
+Reviewers sign in to the web app and answer short questions: are these two faces the same person, is the name that the computer read off a photograph's caption right, is this the same photograph, do these two spellings mean one person. In the labelling task they box and name faces; the first 20 images have no model boxes so they can be annotated without bias, and 15% of suggestions are deliberately weak, to measure how often people click yes without looking. A face counts as reviewer-verified only when two reviewers agree, or one agrees with a typed caption or the file-name name. Separately, a name read from a photograph's file name was written on purpose by the museum, so it is an accepted label (`museum_filename`: "filename, by the museum") without any reviewer; it is kept distinguishable in every table (`label_source`), is never presented as reviewer-verified or as model output, is not applied to an ambiguous name ("Possibly", "?", "or") or to a blind-subset image, and nobody here has checked it. Reviewers are not asked whether a file-name name is right. Names read by the computer from a caption are different: they stay machine readings that a reviewer must check. The verified-labels scripts then measure how often the model's suggestions are right, by similarity score, and how many unlabelled faces get a verified identity. They say "insufficient data" until at least 20 verified people have two or more photographs.
 
 ## 7. Next steps
 

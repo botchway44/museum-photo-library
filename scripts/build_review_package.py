@@ -36,6 +36,7 @@ from cv_experiments import annotate as ANN  # noqa: E402
 from cv_experiments import annotate_pkg as AP  # noqa: E402
 from cv_experiments import caption_pkg as CP  # noqa: E402
 from cv_experiments import linking as L  # noqa: E402
+from cv_experiments import name_cleanup as NC  # noqa: E402
 from cv_experiments import people as P  # noqa: E402
 from cv_experiments import review_build as RB  # noqa: E402
 from cv_experiments import suggest_pkg as SP  # noqa: E402
@@ -64,9 +65,8 @@ lead tells you the review is finished.
                        Can't tell, or Skip. "Can't tell" is a good answer when it is hard. You
                        can open the full photos with "Show full photos". Please do not open
                        "Details": answers given after opening it are set aside.
-   Is the name right?  A photo with the name taken from its file name. Say whether the name is
-                       correct, wrong, or unsure. If it is wrong, type the right name. If the
-                       photo has several faces, click the face that belongs to the name.
+   Is the name right?  (Only in the web app.) A name the computer read off the picture is shown
+                       with the caption itself. Say whether the reading is right.
    Same photograph?    Two images: are they the same picture (copy, scan, crop), a different
                        frame from the same sitting, or different photos?
    Same name?          Two spellings of a name: same person or not?
@@ -174,12 +174,18 @@ def assemble(args):
     rows = L.read_rows(args.manifest)
     if args.limit:
         rows = rows[:args.limit]
+    nc_report = None
+    if args.name_cleanup:  # safe name fixes (docs/NAME_CLEANUP.md): name_lead is replaced in memory, the original goes to name_lead_raw
+        nc_report = NC.apply_to_rows(rows, NC.load_mapping(args.name_cleanup), NC.load_meta(args.name_cleanup))
     valid = {r["image_id"] for r in rows}
     rowmap = {r["image_id"]: r for r in rows}
     # images kept out of every review task: the blind annotation subset must not be seen with model output (crops, boxes) in
     # the pair/label/same-photograph/alias tasks before it is annotated blind. They stay in Browse; the server hides their boxes.
     exclude = set(AP.read_ids(args.exclude_images)) & valid if args.exclude_images and Path(args.exclude_images).exists() else set()
     valid_tasks = valid - exclude
+    for r in rows:  # blind-subset photographs get no name metadata (the name itself is handled by the server's blind rules)
+        if r["image_id"] in exclude:
+            r.pop("name_meta", None)
     det = RB.load_detections(args.detections)
     face_ids, face_images, emb = L.load_faces(args.embeddings, args.index)
     keep = [i for i, im in enumerate(face_images) if im in valid_tasks]
@@ -217,7 +223,10 @@ def assemble(args):
         neighbors = RB.neighbors_section(neigh, args.neighbors_k, args.neighbors_min_face_px)
         assert not any(f.rsplit("_", 1)[0] in blind_all or n.rsplit("_", 1)[0] in blind_all for f, v in neigh.items() for n, _ in v)
     faces_by_image = {im: faces for im, faces in det.items()}
-    labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed, exclude)
+    # A name from a file name was written on purpose by the museum: it is accepted and never asked again, so no file-name item goes into the
+    # package. "Is the name right?" is made by the server from the names READ OFF THE PICTURE (typed captions) in the face-labelling section.
+    # --legacy-filename-labels brings the retired file-name items back (only for the offline review page's own tests and for old comparisons).
+    labels = RB.build_label_items(rows, faces_by_image, args.dbl_frac, args.seed, exclude) if getattr(args, "legacy_filename_labels", False) else []
     dup_cands = L.read_rows(args.dup_candidates) if Path(args.dup_candidates).exists() else []
     dup_dec = L.read_rows(args.dup_decisions) if Path(args.dup_decisions).exists() else []
     dups = RB.build_dup_items(dup_cands, dup_dec, sp_rows, valid_tasks, args.n_adjacent, args.dbl_frac, args.seed)
@@ -269,7 +278,8 @@ def assemble(args):
         for f in (p["fa"], p["fb"]):
             im = f.rsplit("_", 1)[0]
             need_crops[im].append((f, box_of[f]))
-    info = dict(selection=selection, neighbors=neighbors, n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude),
+    info_nc = nc_report
+    info = dict(name_cleanup=info_nc, selection=selection, neighbors=neighbors, n_faces=len(face_ids), n_images=len(rows), n_gallery=len(gallery), n_groups=len(set(face_group)), excluded_from_tasks=len(exclude),
                 ctx=dict(image_groups=groups, people_rows=people_rows, image_leads=image_leads, sug_rows=sug_rows, box_of=box_of))
     data = dict(format=RB.FORMAT, built=args.date, seed=args.seed, images=bd["images"], pairs=pairs, labels=labels,
                 dups=dups, aliases=alias_items,
@@ -399,6 +409,8 @@ def main(argv=None):
     ap.add_argument("--captions", action=argparse.BooleanOptionalAction, default=True, help="embed caption crops (only with the 'looks like' section)")
     ap.add_argument("--policy", default=str(ANN.POLICY_PATH))
     ap.add_argument("--leads", default=str(d / "people_leads.csv"))
+    ap.add_argument("--name-cleanup", default=None, help="mapping.json from scripts/name_cleanup.py: safe raw->clean name fixes applied to name_lead in memory "
+                    "(the manifest file is not touched; pass the matching --leads from scripts/normalize_leads.py --name-cleanup)")
     nb = ap.add_argument_group("neighbours (Browse, Photo page and Graph)")
     nb.add_argument("--neighbors", action="store_true",
                     help="add neighbors.json: for each face its most similar faces in OTHER photographs (cosine and rounded score only, no embeddings); "
@@ -417,6 +429,8 @@ def main(argv=None):
     sm.add_argument("--cutoff", type=float, default=RB.HELD_OUT_CUTOFF, help="cosine decision cutoff chosen on validation people (docs/results/poc_linking_report.md)")
     sm.add_argument("--anchors", type=int, default=10, help="clear positives and clear negatives each (informative strategy)")
     sm.add_argument("--anchor-margin", type=float, default=0.10, help="a clear positive scores at least cutoff + margin")
+    sm.add_argument("--legacy-filename-labels", action="store_true", help="RETIRED: also write file-name 'Is the name right?' items (the museum wrote those names on purpose, "
+                    "so they are accepted and not asked again; the web app does not show them)")
     sm.add_argument("--labels-limit", type=int, default=0, help="keep N name-check items, clearest first (0 = all)")
     sm.add_argument("--dups-limit", type=int, default=0, help="keep N 'Same photograph?' items, a mix of kinds (0 = all)")
     sm.add_argument("--aliases-limit", type=int, default=0, help="keep N 'Same name?' items (0 = all)")
@@ -540,11 +554,11 @@ def main(argv=None):
                    doubly_reviewed=dbl, minutes_if_all_items_at_25s=RB.workload_estimate(counts, 25.0),
                    thumbs=len(list((out / "thumbs").glob("*.jpg"))), crops=len(list((out / "crops").glob("*.jpg"))),
                    failed_images=len(failed_images), failed_faces=len(failed_faces), annotate=ann_summary,
-                   excluded_blind_from_tasks=info["excluded_from_tasks"], neighbors=nb_summary, small=small, selection=info["selection"] or None,
+                   excluded_blind_from_tasks=info["excluded_from_tasks"], name_cleanup=info.get("name_cleanup"), neighbors=nb_summary, small=small, selection=info["selection"] or None,
                    shared_core_items_per_task={t: min(20, max(1, n // 2)) if n else 0 for t, n in counts.items()})
     cfg = dict(args={k: v for k, v in vars(args).items()}, summary=summary,
-               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads", "groups", "caption_names", "caption_leads")
-                       if Path(getattr(args, k)).exists()})
+               inputs={k: sha256_file(getattr(args, k)) for k in ("manifest", "suggestions", "dup_candidates", "same_photo", "alias_suggestions", "pilot", "blind_file", "policy", "leads", "groups", "caption_names", "caption_leads", "name_cleanup")
+                       if getattr(args, k) and Path(getattr(args, k)).exists()})
     Path(args.zip_dir).mkdir(parents=True, exist_ok=True)
     (cfg_path_small if cfg_path_small else Path(args.zip_dir) / "review_package.config.json").write_text(json.dumps(cfg, indent=1, default=str))
     print(json.dumps(summary, indent=1))

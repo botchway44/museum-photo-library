@@ -124,7 +124,7 @@ def build_data(rows, det_dir, sugs, edges, people_names, image_leads, max_hops, 
                                       weak=bool(weakest < weak_below)))
         search = (file + " " + (r.get("name_lead") or "") + " " + (lead.display_name if lead else "")).lower()
         imgs.append(dict(id=iid, file=file, cat=r["category"], lead=r.get("name_lead") or "",
-                         faces=faces, chain=chain, search=search))
+                         faces=faces, chain=chain, search=search, **({"name_meta": r["name_meta"]} if r.get("name_meta") else {})))
     return dict(images=imgs, max_hops=max_hops, min_score=min_score, weak_below="%.2f" % weak_below)
 
 

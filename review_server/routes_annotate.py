@@ -9,11 +9,11 @@ import json
 from typing import Annotated, Literal, Union
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import Field, StrictFloat, StrictInt
 
 from review_server import annotate_store as store
-from review_server import packages, repo, security
+from review_server import packages, policy_page, repo, security
 from review_server.db import tx
 from review_server.deps import Auth, Model, admin, body, get_conn, reviewer
 from review_server.errors import ApiError
@@ -181,9 +181,16 @@ def unlock_image(image_id: str, request: Request, conn=Depends(get_conn), auth: 
 
 
 @router.get("/policy")
-def policy(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+def policy(auth: Auth = Depends(reviewer)):
+    """The old address of the rules page: signed-in users are sent to the React page (the page itself reads /policy.json)."""
+    return RedirectResponse("/app/policy", status_code=307, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/policy.json")
+def policy_json(conn=Depends(get_conn), auth: Auth = Depends(reviewer)):
+    """The policy as structured blocks (plain data, never markup; the page shows every string as text)."""
     pid, meta = _pkg(conn)
-    return HTMLResponse(meta["policy_html"], headers={"Cache-Control": "no-store"})
+    return JSONResponse({"sha256": meta["policy_sha256"], "line": meta["policy_line"], "blocks": policy_page.parse_blocks(meta["policy_text"])}, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- admin

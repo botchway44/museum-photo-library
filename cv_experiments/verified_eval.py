@@ -11,7 +11,7 @@ import numpy as np
 
 from cv_experiments import linking as L
 from cv_experiments import people as P
-from cv_experiments.verified import GOOD, SUGGESTION_PROVS
+from cv_experiments.verified import ACCEPTED, GOOD, SUGGESTION_PROVS
 
 MIN_CELL = 20
 MIN_PEOPLE = 20
@@ -155,7 +155,7 @@ def coverage(faces, pairs, verdicts, universe):
 
 # ---------------------------------------------------------------- (b) recognition
 
-def recognition(emb, face_index, face_group, faces, alias_pairs=(), seed=0, k=5, far=0.01, min_people=MIN_PEOPLE, statuses=GOOD):
+def recognition(emb, face_index, face_group, faces, alias_pairs=(), seed=0, k=5, far=0.01, min_people=MIN_PEOPLE, statuses=ACCEPTED):
     """Leave-one-photograph-out top-1/top-k on verified people with >= 2 distinct source groups, using ONLY model-independent identities
     (independent_status in `statuses`). Person-level validation/test split with linking.person_units/make_split; the threshold is chosen
     on validation people only and reported on test people. face_index: face_id -> embedding row."""
@@ -208,7 +208,10 @@ def render(res):
     a = L_.append
     a("# Verified labels: what the model gets right (aggregate only)")
     a("")
-    a("**These numbers are measured against reviewer-verified labels on a sample, not against ground truth about the collection.** A face is verified only when "
+    a("**These numbers are measured against the accepted labels on a sample, not against ground truth about the collection, and nothing here claims that any identity is correct.** "
+      "An accepted label is one of two kinds, always shown separately: `verified` / `verified_by_source` (reviewers took part) and `museum_filename` "
+      "(a name the museum wrote in a photograph's file name: accepted as the museum wrote it, NOT checked by us, never counted as reviewer-verified, never model output). "
+      "A face is reviewer-verified only when "
       "two distinct reviewers agree (or one reviewer agrees with a file-name or typed-caption name). Reviewers can be wrong together. Wilson 95%% intervals treat items "
       "as independent although faces repeat within people and reviewers repeat across items, so they are optimistic. Cells with fewer than %d items say "
       "'insufficient data' and no rate is claimed. No names, file names or paths appear here; reviewers are reviewer_01, reviewer_02 ..." % MIN_CELL)
@@ -223,8 +226,11 @@ def render(res):
     for s, n in res["status_counts"].items():
         a("| %s | %d |" % (s, n))
     a("")
-    a("Verified people (status verified or verified_by_source): %d; with faces in 2 or more distinct source photographs: %d. Model-independent verified faces "
+    a("Accepted people (status verified, verified_by_source or museum_filename): %d; with faces in 2 or more distinct source photographs: %d. Model-independent accepted faces "
       "(evidence that does not come from accepted 'looks like' suggestions or from pair answers about them): %d." % (res["n_people"], res["n_people_2plus"], res["n_independent_good"]))
+    a("")
+    a("Accepted faces by label source: " + ", ".join("%s %d" % (k, v) for k, v in res["label_sources"].items()) + ". `museum_filename` = written by the museum in the file name, unchecked by us; "
+      "`reviewer+museum_filename` = reviewers took part and the museum name agrees; `reviewer` = reviewers only.")
     a("")
     a("## 1. Reviewer reliability")
     a("")

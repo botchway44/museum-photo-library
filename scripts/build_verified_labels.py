@@ -38,6 +38,7 @@ def main(argv=None):
     ap.add_argument("--no-confirmed-aliases", action="store_true", help="do not apply person_aliases_confirmed.csv")
     ap.add_argument("--no-auto-aliases", action="store_true", help="do not apply person_aliases_auto.csv (provisional)")
     ap.add_argument("--manifest", default=str(d / "manifest.csv"))
+    ap.add_argument("--blind-subset", default=str(d / "blind_subset.csv"), help="the blind images: their file-name names are never accepted as labels here")
     ap.add_argument("--index", default=str(ROOT / "var/outputs/embeddings_index.csv"), help="face_id,image_id index (face counts per image)")
     ap.add_argument("--package-data", default=str(ROOT / "var/outputs/review_package/data.json"))
     ap.add_argument("--dup-candidates", default=str(d / "dup_candidates.csv"))
@@ -51,8 +52,8 @@ def main(argv=None):
 
     out = Path(a.out_dir)
     outputs = {n: out / n for n in ("verified_faces.csv", "verified_pairs.csv", "reviewer_reliability.csv", "reviewer_agreement.csv", "reviewer_map.csv",
-                                    "verified_suggestion_answers.csv", "verified_gallery_leads.csv", "verified_labels.config.json")}
-    inputs = [a.people_leads, a.caption_names, a.aliases, a.aliases_confirmed, a.aliases_auto, a.aliases_rejected, a.manifest, a.index, a.package_data,
+                                    "verified_suggestion_answers.csv", "verified_gallery_leads.csv", "ambiguous_filename_leads.csv", "verified_labels.config.json")}
+    inputs = [a.blind_subset, a.people_leads, a.caption_names, a.aliases, a.aliases_confirmed, a.aliases_auto, a.aliases_rejected, a.manifest, a.index, a.package_data,
               a.dup_candidates, a.dup_decisions, a.same_photo, a.same_photo_confirmed]
     V.check_outputs(outputs.values(), inputs)
 
@@ -70,8 +71,13 @@ def main(argv=None):
         pair_meta = {p["id"]: p for p in json.loads(Path(a.package_data).read_text()).get("pairs", [])}
     groups = V.image_groups(manifest, L.read_dup_pairs(a.dup_candidates, a.dup_decisions), read_rows(a.same_photo), read_rows(a.same_photo_confirmed),
                             extra_images=set(face_image.values()))
-    res = V.build(inp, aliases, read_rows(a.people_leads), read_rows(a.caption_names), face_image, faces_of_image, pair_meta, groups,
-                  a.min_reviewers, a.flag_min_control_accepts, a.emit_all_different)
+    leads = read_rows(a.people_leads)
+    blind = {r["image_id"] for r in read_rows(a.blind_subset)}
+    res = V.build(inp, aliases, leads, read_rows(a.caption_names), face_image, faces_of_image, pair_meta, groups,
+                  a.min_reviewers, a.flag_min_control_accepts, a.emit_all_different, blind_images=blind)
+    # file-name leads that are ambiguous ('Possibly', '?', 'or'...): never accepted, listed here for the project owner (private, git-ignored)
+    V.write_csv(outputs["ambiguous_filename_leads.csv"], ["person_key", "display_name", "kind", "image_ids", "album"],
+                [r for r in leads if r.get("kind") == "uncertain"])
 
     V.write_csv(outputs["verified_faces.csv"], V.FACE_COLUMNS, res["faces"])
     V.write_csv(outputs["verified_pairs.csv"], V.PAIR_COLUMNS, res["pairs"])
@@ -86,6 +92,7 @@ def main(argv=None):
                input_sha256={Path(p).name: V.sha256_file(p) for p in inputs if V.sha256_file(p)},
                counts=dict(faces=len(res["faces"]), pairs=len(res["pairs"]), reviewers=len(res["reliability"]),
                            statuses=dict(sorted(Counter(r["status"] for r in res["faces"]).items())),
+                           label_sources=dict(sorted(Counter(r["label_source"] for r in res["faces"] if r["label_source"]).items())),
                            alias_status_of_good=dict(sorted(Counter(r["alias_status"] for r in res["faces"] if r["status"] in V.GOOD).items()))),
                report=res["report"])
     outputs["verified_labels.config.json"].write_text(json.dumps(cfg, indent=1, sort_keys=True) + "\n")
@@ -99,6 +106,7 @@ def main(argv=None):
     print("alias edges dropped: %s" % (alias_rep["dropped"] or "none"))
     print("reviewers: %d, flagged: %d" % (len(res["reliability"]), res["report"].get("flagged_reviewers", 0)))
     print("faces by status: %s" % cfg["counts"]["statuses"])
+    print("accepted faces by label source: %s" % cfg["counts"]["label_sources"])
     print("alias status relied on by verified faces: %s" % cfg["counts"]["alias_status_of_good"])
     print("pairs: %d" % len(res["pairs"]))
     print("notes: %s" % dict(res["report"]))
