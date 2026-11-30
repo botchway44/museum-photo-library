@@ -73,6 +73,29 @@ class AlbumLeads(unittest.TestCase):
             self.assertEqual((by["Lord Family 5465"]["name_lead"], by["Lord Family 5465"]["name_lead_note"]), ("Sue Hackett", "kin:Aunt"))
             self.assertEqual(by["Other Family"]["name_lead"], "")
 
+    def test_titcomb_album_names_only_the_three_named_files(self):
+        self.assertIn("Titcomb Family", ALBUM_NAME_LEAD_ALBUMS)
+        want = {"001 Joseph and Mary Titcomb.jpg": "Joseph and Mary Titcomb", "004 Joseph Titcomb.jpg": "Joseph Titcomb",
+                "005 Mary Wise Titcomb.jpg": "Mary Wise Titcomb"}
+        for n, lead in want.items():
+            self.assertEqual(parse_album_lead(n), (lead, 0, ""), n)
+        for n in ("002.jpg", "032.jpg", "image00001.tif"):
+            self.assertEqual(parse_album_lead(n)[0], "", n)
+        from cv_experiments.people import normalize_lead
+        self.assertEqual(normalize_lead("Joseph and Mary Titcomb").kind, "group")  # shown, never a single label
+        self.assertEqual(normalize_lead("Mary Wise Titcomb").kind, "single")
+
+    def test_real_titcomb_leads(self):
+        mp = ROOT / "data/private/manifest.csv"
+        if not mp.exists():
+            self.skipTest("no manifest")
+        with open(mp, newline="") as f:
+            got = {Path(r["path"]).name: r["name_lead"] for r in csv.DictReader(f) if r["album"] == "Titcomb Family"}
+        if not got:
+            self.skipTest("no Titcomb rows")
+        self.assertEqual({k: v for k, v in got.items() if v}, {"001 Joseph and Mary Titcomb.jpg": "Joseph and Mary Titcomb",
+                         "004 Joseph Titcomb.jpg": "Joseph Titcomb", "005 Mary Wise Titcomb.jpg": "Mary Wise Titcomb"})
+
     def test_real_other_albums_have_no_lead(self):
         mp = ROOT / "data/private/manifest.csv"
         if not mp.exists():
@@ -85,10 +108,7 @@ class AlbumLeads(unittest.TestCase):
             self.assertEqual(r["name_lead"], "", r["path"])
             for alias in json.loads(r["aliases"]):
                 lead = parse_album_lead(Path(alias).name)[0]
-                # the parser itself would only name these (hand-checked, kept out by the album allowlist)
-                if lead:
-                    self.assertEqual(r["album"], "Titcomb Family", alias)
-                    self.assertIn(lead, {"Joseph and Mary Titcomb", "Joseph Titcomb", "Mary Wise Titcomb"})
+                self.assertEqual(lead, "", alias)  # no other album file parses to a name
 
 
 class ManifestBuild(unittest.TestCase):

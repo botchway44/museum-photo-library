@@ -16,7 +16,6 @@ import web_cdp as W
 
 DESKTOP = [(1366, 768), (1024, 768)]
 TABLETS = [(1280, 800), (800, 1280), (1024, 768), (768, 1024)]
-EXPECT_TILES = {(1366, 768): 4, (1024, 768): 3, (1280, 800): 4, (800, 1280): 4, (768, 1024): 4}   # tiles per page
 
 SCROLL = "(function(){var d=document.documentElement;return {sh:d.scrollHeight,ih:innerHeight,sw:d.scrollWidth,iw:innerWidth,bsh:document.body.scrollHeight}})()"
 
@@ -65,9 +64,11 @@ COLOURS = r"""(function(){
   if(top) ratios['top bar title']=cr(rgb(cs('.kiosk-screen').color),rgb(top.backgroundColor));
   if(tile&&title) ratios['tile title on its strip']=cr(rgb(title.color),rgb(cs('.tile-scrim').backgroundColor));
   if(primary) ratios['primary button text']=cr(rgb(primary.color),rgb(primary.backgroundColor));
-  var h=cs('#greeting'); if(h) ratios['page heading on the page']=cr(rgb(h.color),[20,33,61]);
+  var h=cs('#greeting'); if(h) ratios['page heading on the page']=cr(rgb(h.color),[251,251,252]);
+  var ti=cs('.tile-sub'); if(ti) ratios['tile line on its strip']=cr(rgb(ti.color),rgb(cs('.tile-scrim').backgroundColor));
   out.ratios=ratios;
-  out.ok=out.topBg==='rgb(14, 24, 48)'&&out.botBg==='rgb(14, 24, 48)'&&(!tile||out.tileBg==='rgb(251, 246, 236)')&&(!primary||out.primaryBg==='rgb(190, 75, 51)')&&out.bodyImage.indexOf('linear-gradient')===0;
+  out.pageBg=getComputedStyle(document.body).backgroundColor;
+  out.ok=out.topBg==='rgb(255, 255, 255)'&&out.botBg==='rgb(255, 255, 255)'&&(!tile||out.tileBg==='rgb(255, 255, 255)')&&(!primary||(out.primaryBg==='rgb(26, 68, 189)'&&out.primaryFg==='rgb(255, 255, 255)'))&&out.pageBg==='rgb(251, 251, 252)'&&out.bodyImage==='none';
   return out;
 })()"""
 
@@ -281,13 +282,15 @@ def run(c, base, cfg, check):
     c.ev("window.__marker=1")
     for (w, h), touch in [(s, False) for s in DESKTOP] + [(s, True) for s in TABLETS]:
         set_size(c, w, h, touch)
-        c.wait("document.querySelector('.tile')", 10)
+        c.wait("document.querySelector('.mg .tile')", 10)
         screen_checks(c, "Home", (w, h), check)
-        vis = c.ev("Array.from(document.querySelectorAll('.kiosk-page:first-child .tile')).filter(function(t){var r=t.getBoundingClientRect();return r.width>40&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}).length")
-        check("Home %s: %d tiles on the first page" % ((w, h), EXPECT_TILES[(w, h)]), vis == EXPECT_TILES[(w, h)], str(vis))
-        tiles = c.ev("Array.from(document.querySelectorAll('.tile')).map(function(t){return t.getAttribute('data-task')})")
-        check("Home %s: task tiles, then Face labelling, the explore tiles and Help last" % ((w, h),), tiles[:4] == ["pair", "label", "dup", "alias"] and tiles[4:8] == ["annotate", "browse", "graph", "family"] and tiles[-1] == "help", str(tiles))
-        pics = c.ev("""Array.from(document.querySelectorAll('.tile')).map(function(t){var im=t.querySelector('img.thumb-img'),a=t.querySelector('.tile-art'),r=a.getBoundingClientRect();
+        vis = c.ev("Array.from(document.querySelectorAll('.mg .tile')).filter(function(t){var r=t.getBoundingClientRect();return r.width>40&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}).length")
+        check("Home %s: at least 3 tiles on the first screen of the mosaic" % ((w, h),), vis >= 3, str(vis))
+        big = c.ev("(function(){var a=Array.from(document.querySelectorAll('.mg .tile')).map(function(t){var r=t.getBoundingClientRect();return [t.getAttribute('data-task'),r.width*r.height]});a.sort(function(x,y){return y[1]-x[1]});return a[0][0]})()")
+        check("Home %s: the Tasks tile is the large feature tile" % ((w, h),), big == "tasks", str(big))
+        tiles = c.ev("Array.from(document.querySelectorAll('.mg .tile')).map(function(t){return t.getAttribute('data-task')})")
+        check("Home %s: features only: Tasks first, then Browse, the map, Family and Help last (no task tiles)" % ((w, h),), tiles[:4] == ["tasks", "browse", "graph", "family"] and tiles[-1] == "help" and not any(t in tiles for t in ("pair", "label", "dup", "alias", "annotate")), str(tiles))
+        pics = c.ev("""Array.from(document.querySelectorAll('.mg .tile')).map(function(t){var im=t.querySelector('img.thumb-img'),a=t.querySelector('.tile-art'),r=a.getBoundingClientRect();
           return {task:t.getAttribute('data-task'), inview:r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1, img:im?(im.complete&&im.naturalWidth>0):null, w:Math.round(r.width), h:Math.round(r.height), lazy:im?im.getAttribute('loading'):null, dims:im?(im.getAttribute('width')&&im.getAttribute('height')):null,
                   alt:im?im.getAttribute('alt'):null, ring:!!t.querySelector('svg.tile-ring, .tile-ringbox'), strip:t.querySelector('.tile-scrim').getBoundingClientRect().top>=a.getBoundingClientRect().bottom-1}})""")
         shown = [x for x in pics if x["w"] > 0 and x["inview"]]
@@ -301,23 +304,29 @@ def run(c, base, cfg, check):
               bar and bar["n"] == ["Back", "Home", c.ev("document.querySelector('.kiosk-bell button').getAttribute('aria-label')"), "Help", "Settings", None] and bar["left"] == 2 and bar["right"] == 4
               and not bar["overlaps"] and bar["inside"] and bar["barAtBottom"] and bar["mainAboveBar"], str(bar))
 
-    # ---- paging: next / previous (tap on touch), swipe position follows
+    # ---- paging: the round arrows move the mosaic one screen (tap on touch); Browse has the most tiles
     set_size(c, 1024, 768, True)
-    first = c.ev("document.querySelector('.kiosk-pagetext').textContent")
-    tap(c, btn("Next page"))
-    c.wait("document.querySelector('.kiosk-pagetext').textContent!==%s" % json.dumps(first), 5, "page changed")
-    check("paging: Next page moves the strip, Previous page is enabled", c.ev("document.querySelector('.kiosk-strip').scrollLeft>100") and c.ev("document.querySelector('[aria-label=\"Previous page\"]').getAttribute('aria-disabled')!=='true'"))
-    tap(c, btn("Previous page"))
-    c.wait("document.querySelector('.kiosk-pagetext').textContent===%s" % json.dumps(first), 5, "back to the first page")
+    c.goto(app + "browse")
+    c.wait("document.querySelector('.mg-item') && document.querySelector('#pg-goto')", 15)
+    first = c.ev("document.querySelector('#pg-goto').textContent")
+    check("paging: Previous arrow is disabled on the first screen", c.ev("document.querySelector('#mg-prev').getAttribute('aria-disabled')==='true'"))
+    tap(c, "document.querySelector('#mg-next')")
+    c.wait("document.querySelector('#pg-goto').textContent!==%s" % json.dumps(first), 5, "page changed")
+    check("paging: the Next arrow moves the mosaic, the Previous arrow is enabled", c.ev("document.querySelector('.mg-scroll').scrollLeft>100") and not c.ev("document.querySelector('#mg-prev').getAttribute('aria-disabled')==='true'"))
+    tap(c, "document.querySelector('#mg-prev')")
+    c.wait("document.querySelector('#pg-goto').textContent===%s" % json.dumps(first), 5, "back to the first page")
+    c.goto(app)
+    c.wait("document.querySelector('#greeting')", 15)
+    c.ev("window.__marker=1")
 
     # ---- the section menu: tap the hamburger, sections, classic badge, in-app link keeps the page (no reload), Escape returns focus
     tap(c, btn("Menu"))
     c.wait("document.querySelector('.astryx-drawer, [class*=astryx-drawer]')", 5, "drawer")
     time.sleep(0.4)
     drawer = c.ev("(function(){var d=document.querySelector('[class*=astryx-drawer]');return {text:d.innerText, items:Array.from(d.querySelectorAll('a')).map(function(a){return a.textContent.trim()})}})()")
-    for sec in ("Review", "Explore", "Family"):
-        check("menu has the section %s" % sec, sec in drawer["text"], drawer["text"][:200])
-    check("menu: four sections at most, nothing is marked Classic, Face labelling is there, no Admin section for a reviewer, no Home or Help entry", "Classic" not in drawer["text"] and "Face labelling" in drawer["items"] and "Admin" not in drawer["text"].split("\n")[1:] and not any(i.startswith(("Team", "Home", "Help", "Hierarchy", "Picture tree")) for i in drawer["items"]), str(drawer["items"]))
+    for it in ("Home", "Tasks", "Browse", "Look-alike map", "Family", "Help"):
+        check("menu has the entry %s" % it, it in drawer["items"], str(drawer["items"]))
+    check("menu: one flat list with no section headers, Home first and Help last, nothing is marked Classic, no Admin or Team entry for a reviewer", "Classic" not in drawer["text"] and drawer["items"][:1] == ["Home"] and drawer["items"][-1:] == ["Help"] and "Face labelling" not in drawer["items"] and not any(i.startswith(("Team", "Admin", "Hierarchy", "Picture tree")) for i in drawer["items"]) and not any(h in drawer["text"].split("\n") for h in ("Review", "Explore")), str(drawer["items"]))
     s = c.ev(SCROLL)
     check("menu open: page still does not scroll", s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
     small = [t for t in c.ev(TOUCHABLE) if min(t["w"], t["h"]) < 47]
@@ -342,9 +351,11 @@ def run(c, base, cfg, check):
     c.wait("document.querySelector('#help-topic')", 10)
     check("Help: a link such as /app/help#photosearch opens that topic", c.ev("document.querySelector('#help-topic').textContent")=="Find faces")
     c.ev("window.__marker=1")
-    # Face labelling is a screen of this app now: the menu entry navigates without a page load
+    # Tasks is in the menu; its Face labelling tile navigates without a page load
     tap(c, btn("Menu")); time.sleep(0.4)
-    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Face labelling')===0})[0]")
+    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Tasks')===0})[0]")
+    c.wait("location.pathname==='/app/tasks' && document.querySelector('[data-task=annotate]')", 15, "Tasks opens in the app")
+    tap(c, "document.querySelector('[data-task=annotate]')")
     c.wait("location.pathname==='/app/annotate' && document.querySelector('.an')", 15, "Face labelling opens in the app")
     check("Face labelling opens inside the app (no page load)", c.ev("window.__marker===1"))
     c.goto(app)
@@ -367,7 +378,7 @@ def run(c, base, cfg, check):
     s = c.ev(SCROLL)
     check("settings open: page does not scroll", s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1, str(s))
     pop = c.ev("(function(){var d=getComputedStyle(document.querySelector('dialog[open]'));return {bg:d.backgroundColor,fg:d.color}})()")
-    check("settings: the popup is cream paper with ink text", pop["bg"] == "rgb(251, 246, 236)" and pop["fg"] == "rgb(20, 33, 61)", str(pop))
+    check("settings: the popup is white paper with near-black text", pop["bg"] == "rgb(255, 255, 255)" and pop["fg"] == "rgb(17, 20, 24)", str(pop))
     c.key("Escape")
     c.wait("!document.querySelector('dialog[open]')", 5)
     look = lambda: c.ev(COLOURS)
@@ -377,9 +388,15 @@ def run(c, base, cfg, check):
         time.sleep(0.3)
         check("one theme: the system setting '%s' changes no colour on screen" % scheme, look() == base_look, str((look(), base_look)))
     c.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": ""}])
-    check("the palette is on screen: ink page, darker navy bars, cream tiles with ink text, terracotta primary button, amber progress / active underline", base_look["ok"], str(base_look))
+    gear = c.ev("(function(){var b=Array.from(document.querySelectorAll('.kiosk-bottom button')).filter(function(x){return x.getAttribute('aria-label')==='Settings'})[0];return {has:!!(b&&b.querySelector('path.icon-gear')), rays:b?b.querySelectorAll('svg path').length:0}})()")
+    check("the Settings button in the bottom bar is a gear (cog), not a sun", gear["has"], str(gear))
+    badge = c.ev("(function(){var e=document.querySelector('.kiosk-count');return e?getComputedStyle(e).backgroundColor:null})()")
+    check("the notification count badge is solid ink (no yellow anywhere)", badge in (None, "rgb(17, 20, 24)"), str(badge))
+    here = c.ev("(function(){var e=document.querySelector('.kiosk-tool.here');return e?getComputedStyle(e,'::after').backgroundColor:null})()")
+    check("the active bottom-bar tool has a near-black underline (not blue, not gold)", here in (None, "rgb(17, 20, 24)"), str(here))
+    check("the palette is on screen: near-white page, white bars and tiles, near-black text, ONE blue primary pill with white text", base_look["ok"], str(base_look))
     for name, ratio in base_look["ratios"].items():
-        check("live contrast %s is at least 4.5:1 (%.2f)" % (name, ratio), ratio >= 4.5, str(ratio))
+        check("live contrast %s is at least 7:1 (%.2f)" % (name, ratio), ratio >= 7, str(ratio))
 
     # ---- reduced motion
     c.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])

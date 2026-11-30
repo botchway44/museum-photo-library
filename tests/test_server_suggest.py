@@ -181,7 +181,7 @@ class TestBlindRuleAndSecrecy(SuggestCase):
         """List, browse (list + every detail), comments, progress, tasks: no suggestion names, crop ids or blind-face ids."""
         needles = ["Quentin Suggested", "Rosa Candidate", "Sven Thirdman", "Wanda Weakling", "Fiona Filename", "Cora Caption", "sup0_0", "sup3_0"]
         bodies = [self.alice.get("/api/annotate/images").text, self.alice.get("/api/annotate/images?set=groups").text, self.alice.get("/api/package").text,
-                  self.alice.get("/api/progress").text, self.alice.get("/api/comments").text, self.alice.get("/api/annotate/policy").text]
+                  self.alice.get("/api/progress").text, self.alice.get("/api/comments").text, self.alice.get("/api/annotate/policy.json").text]
         lst = self.alice.get("/api/browse/images?limit=200").json()
         bodies.append(json.dumps(lst))
         for it in lst["items"]:

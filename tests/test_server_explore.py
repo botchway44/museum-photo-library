@@ -205,7 +205,7 @@ class TestBrowse(ExploreCase):
         self.assertEqual(j["has_similar"], True)
         self.assertEqual(j["name_note"], "file name says (provisional)")
         first = j["items"][0]
-        self.assertEqual(set(first), {"id", "name", "name_note", "file", "album", "thumb", "focus", "cat", "n_faces", "has_suggestions"})
+        self.assertEqual(set(first), {"id", "name", "name_note", "file", "album", "album_label", "thumb", "focus", "cat", "n_faces", "has_suggestions"})
         self.assertEqual(first["thumb"], "/media/thumb/" + first["id"])
         ada = a.get("/api/browse?q=ada").json()
         self.assertEqual(sorted(i["id"] for i in ada["items"]), ["img00", "img01", "img10"])
@@ -291,7 +291,7 @@ class TestPhotoAndSimilar(ExploreCase):
         first = j["faces"][0]["suggestions"][0]
         focus = first["image"].pop("focus")                    # where to crop a picture grid (centre of the largest face, percent); nothing else about the face
         self.assertTrue(set(focus) == {"x", "y"} and 0 <= focus["x"] <= 100 and 0 <= focus["y"] <= 100)
-        self.assertEqual(first, {"image": {"id": "img02", "name": "Grace Hopper", "name_note": "file name says (provisional)", "file": "img02 Grace Hopper.jpg", "album": "Album B", "thumb": "/media/thumb/img02"}, "person": "Grace Hopper", "score": 0.42})
+        self.assertEqual(first, {"image": {"id": "img02", "name": "Grace Hopper", "name_note": "file name says (provisional)", "file": "img02 Grace Hopper.jpg", "album": "Album B", "album_label": "Album B", "thumb": "/media/thumb/img02"}, "person": "Grace Hopper", "score": 0.42})
         self.assertIsNone(j["mine"])
         self.assertIn("not a probability", j["similarity_note"])
         self.assertNotIn("chain", j)

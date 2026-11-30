@@ -117,9 +117,33 @@ class TestStatusRules(unittest.TestCase):
         self.assertEqual(f["i2_0"]["status"], "single_reviewer")   # the file name disagrees
         self.assertEqual(f["i4_0"]["status"], "verified_by_source")
         self.assertEqual(f["i4_0"]["evidence_sources"], "annotation_typed|caption_typed")
-        self.assertEqual(f["i3_0"]["status"], "unverified")        # lead only, nobody looked
-        self.assertEqual(f["i3_0"]["person_key"], "")
+        # a clean file-name name nobody contradicts is ACCEPTED as the museum wrote it: its own status and provenance, not reviewer-verified
+        self.assertEqual((f["i3_0"]["status"], f["i3_0"]["label_source"], f["i3_0"]["person_key"]), ("museum_filename", "museum_filename", "cy ccc"))
         self.assertEqual(f["i3_0"]["filename_key"], "cy ccc")
+        self.assertEqual(f["i1_0"]["label_source"], "reviewer+museum_filename")
+        self.assertNotIn(f["i3_0"]["status"], V.GOOD)
+        self.assertIn(f["i3_0"]["status"], V.ACCEPTED)
+        self.assertEqual(f["i3_0"]["independent_status"], "museum_filename")   # the museum, not the model, wrote it
+
+    def test_filename_name_acceptance_rules(self):
+        faces = {"i1": {"i1_0"}, "i2": {"i2_0"}, "blindimg": {"blindimg_0"}, "i4": {"i4_0", "i4_1"}, "i5": {"i5_0"}}
+        leads = [lead("ann aaa", ["i1"]), lead("bob bbb", ["i2"]), lead("bli ind", ["blindimg"]), lead("dee ddd", ["i4"]), lead("eve eee", ["i5"])]
+        leads.append(dict(person_key="uncertain:possibly fay", display_name="Possibly Fay", kind="uncertain", image_ids=json.dumps(["i6"]), source="identified", album=""))
+        faces["i6"] = {"i6_0"}
+        revs = [rec("a", "label", "i2", "wrong", ref_a="i2", ref_b="bob bbb", extra="single", face_id="i2_0"),
+                rec("a", "label", "i5", "wrong", ref_a="i5", ref_b="eve eee", extra="single", face_id="i5_0", corrected_name="Eva Other")]
+        # multi-face photograph: the reviewer taps the face the file-name name belongs to (i4_1); that tap is not an identity vote
+        inp = mk([ann("a", "i4_1", "Dee Ddd")], [answer("a", "i4_1", "accepted", accepted_key="dee ddd", source="filename")], revs)
+        r = build(inp, leads=leads, faces_of_image=faces, blind_images={"blindimg"})
+        f = by_face(r)
+        self.assertEqual((f["i1_0"]["status"], f["i1_0"]["label_source"]), ("museum_filename", "museum_filename"))
+        self.assertNotEqual(f["i2_0"]["status"], "museum_filename")         # a reviewer called it wrong: not accepted
+        self.assertNotIn("blindimg_0", f)                                   # a blind image never gets the file-name name
+        self.assertNotIn("i6_0", f)                                         # an ambiguous ('Possibly') name is never accepted
+        self.assertEqual((f["i4_1"]["status"], f["i4_1"]["label_source"], f["i4_1"]["person_key"], f["i4_1"]["n_reviewers"]), ("museum_filename", "museum_filename", "dee ddd", 0))
+        self.assertNotIn("i4_0", f)                                         # the other face of that photograph gets nothing
+        self.assertEqual(r["report"]["ambiguous_leads_not_accepted"], 1)
+        self.assertEqual(r["report"]["blind_image_filename_lead_withheld"], 1)
 
     def test_uncertain_votes_and_unassessable(self):
         r = build(mk([ann("a", "i1_0", "Ann Aaa", certainty="uncertain"), ann("b", "i1_0", "Ann Aaa", certainty="probable"),

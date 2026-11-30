@@ -8,7 +8,7 @@ import time
 
 import web_cdp as W
 import web_cdp_webapp as WA
-from web_cdp_webapp import SCROLL, TOUCHABLE, btn, console_errors, set_size, set_react, tap
+from web_cdp_webapp import SCROLL, TOUCHABLE, btn, console_errors, set_size, set_react, shot, tap
 
 HOSTILE_EVIDENCE = '"><script>window.__xss=2</script>\nsecond line'
 HOSTILE_NAME = '<img src=x onerror="window.__xss=1"> Hostile'
@@ -187,20 +187,36 @@ def run(c, base, cfg, check):
     # ---------------------------------------------------------------- the menu and the Home tile open the React screen
     tap(c, btn("Menu")); time.sleep(0.5)
     items = c.ev("Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).map(function(a){return a.textContent.trim()})")
-    check("menu: Face labelling is there and nothing is marked Classic any more", any(i.startswith("Face labelling") for i in items) and not any("Classic" in i for i in items), str(items))
+    check("menu: Review has the one entry Tasks, nothing is marked Classic any more", any(i.startswith("Tasks") for i in items) and not any(i.startswith("Face labelling") for i in items) and not any("Classic" in i for i in items), str(items))
     c.ev("window.__marker=1")
-    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Face labelling')===0})[0]")
-    c.wait("location.pathname==='/app/annotate' && document.querySelector('.an[data-ready=\"1\"]')", 15, "annotate screen")
-    check("menu: Face labelling opens inside the app (no page load)", c.ev("window.__marker===1"))
-    c.goto(base + "/app/")
-    c.wait("document.querySelector('[data-task=annotate]')", 15)
-    check("Home: the Face labelling tile links to the React screen", c.ev("document.querySelector('[data-task=annotate]').getAttribute('href')").startswith("/app/annotate"), c.ev("document.querySelector('[data-task=annotate]').getAttribute('href')"))
+    tap(c, "Array.from(document.querySelectorAll('[class*=astryx-drawer] a')).filter(function(a){return a.textContent.indexOf('Tasks')===0})[0]")
+    c.wait("location.pathname==='/app/tasks' && document.querySelector('[data-task=annotate]')", 15, "tasks page")
+    check("menu: Tasks opens inside the app (no page load)", c.ev("window.__marker===1"))
+    check("Tasks: the Face labelling tile links to the React screen", c.ev("document.querySelector('[data-task=annotate]').getAttribute('href')").startswith("/app/annotate"), c.ev("document.querySelector('[data-task=annotate]').getAttribute('href')"))
     open_annotate(c, base)
 
     # ---------------------------------------------------------------- blind image first: no model boxes, no suggestions, nothing from the computer
     check("annotate: starts on the first blind image, in the blind (first) pass", current(c) == b0 and mode(c) == "blind")
     check("annotate: the mode bar says the computer's boxes are hidden", "boxes are hidden" in c.ev("document.getElementById('modebar').textContent") and c.ev("document.getElementById('modebar').getAttribute('data-mode')") == "blind")
-    check("annotate: the rules link goes to the policy page", c.ev("document.querySelector('.an-rules').getAttribute('href')") == "/api/annotate/policy")
+    check("annotate: the rules link goes to the policy page of the app (same tab)", c.ev("document.querySelector('.an-rules').getAttribute('href')") == "/app/policy" and c.ev("document.querySelector('.an-rules').target") == "")
+    # the rules page and back: same tab, no page load, the same photograph afterwards
+    c.ev("window.__marker=7")
+    tap(c, "document.querySelector('.an-rules')")
+    c.wait("location.pathname==='/app/policy' && document.querySelector('.pol-body')", 15, "rules page")
+    check("rules page: opened inside the app (no page load), one h1, a table, the version (the test policy has one h2: no table of contents, covered by Vitest)",
+          c.ev("window.__marker===7") and c.ev("document.querySelectorAll('h1').length")==1 and c.ev("!!document.querySelector('.pol table')") and "Version of the rules" in c.ev("document.getElementById('pol-version').textContent"))
+    check("rules page: the policy text is text (the angle brackets of the test policy are visible, no <b> element made)", "<b>profiles</b>" in c.ev("document.querySelector('.pol-body').textContent") and c.ev("document.querySelector('.pol-body b')") is None)
+    check("rules page: the page itself does not scroll, the content area does", c.ev("document.documentElement.scrollHeight<=document.documentElement.clientHeight+1"))
+    for w, h in ((1024, 768), (768, 1024)):
+        set_size(c, w, h, True)
+        time.sleep(0.3)
+        check("rules page %dx%d: no sideways page scroll, back button at least 48 px high, the table scrolls inside its own box" % (w, h),
+              c.ev("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1") and c.ev("document.getElementById('pol-back').getBoundingClientRect().height>=47.5") and c.ev("document.querySelector('.pol-tablewrap').getAttribute('tabindex')==='0'"))
+        shot(c, "policy-%dx%d" % (w, h))
+    set_size(c, 1366, 768, False)
+    tap(c, "document.getElementById('pol-back')")
+    c.wait("location.pathname==='/app/annotate' && document.querySelector('.an[data-ready=\"1\"]')", 15, "back to face labelling")
+    check("rules page: Back returns to the same photograph in the same mode", current(c) == b0 and mode(c) == "blind" and c.ev("window.__marker===7"), current(c))
     check("annotate: no box on the picture and none in the list", c.ev("document.querySelectorAll('#overlay g').length") == 0 and chips(c) == [])
     html = page_text(c)
     check("blind: no model box number and no model face id anywhere in the markup", not any(n in html for n in MODEL_BOX_NUMBERS) and (b0 + "_0") not in html)
@@ -299,7 +315,7 @@ def run(c, base, cfg, check):
     rec2 = record(c, b0, "assisted")
     check("assisted: saved separately from the first pass", rec2["image_decision"] == "done" and sorted(f["status"] for f in rec2["faces"]) == ["accepted", "accepted", "rejected"], json.dumps(rec2)[:300])
     check("blind: its own record is unchanged", record(c, b0, "blind")["updated_at"] == rec["updated_at"])
-    check("progress line counts the first pass", "Blind 1/3" in c.ev("document.getElementById('progress').textContent"), c.ev("document.getElementById('progress').textContent"))
+    check("progress line counts the pass of the current image", "Second pass 1/4" in c.ev("document.getElementById('progress').textContent"), c.ev("document.getElementById('progress').textContent"))
 
     # ---------------------------------------------------------------- skip with a reason, 'no faces visible', re-open
     open_annotate(c, base, "?img=" + p0)
@@ -385,7 +401,7 @@ def run(c, base, cfg, check):
     check("offline: the work was saved when the connection came back", r["image_decision"] == "done" and [f["status"] for f in r["faces"]] == ["accepted", "accepted"], json.dumps(r)[:200])
     press(c, "Open again")
     saved(c)
-    check("flag: boxes without Done are flagged in the progress line and the decision text", "with boxes not marked done" in c.ev("document.getElementById('progress').textContent") and "Has boxes" in decision_text(c), c.ev("document.getElementById('progress').textContent"))
+    check("flag: boxes without Done are flagged in the progress line and the decision text", "not marked done" in c.ev("document.getElementById('progress').textContent") and "Has boxes" in decision_text(c), c.ev("document.getElementById('progress').textContent"))
     press(c, "More"); c.wait("document.querySelector('dialog[open] #started-list')", 5)
     check("flag: More lists the image with boxes that is not marked done", p2[:10] in c.ev("document.getElementById('started-list').textContent"))
     check("rules: More carries the one-line reminder of the labelling rules and its version", "Tight box" in c.ev("document.getElementById('policy-line').textContent") and "(version " in c.ev("document.getElementById('policy-line').textContent"), c.ev("document.getElementById('policy-line').textContent"))
@@ -508,7 +524,7 @@ def run_suggest(c, base, cfg, check):
     c.ev("document.querySelector('[data-set=groups]').click()")
     c.wait("location.search.indexOf('set=groups')>=0 && document.querySelector('.an[data-ready=\"1\"]')", 15, "groups set")
     check("groups: the list holds only the groups images and none is blind", current(c) == g0 and mode(c) == "assisted")
-    check("groups: own progress text", c.ev("document.getElementById('progress').textContent").startswith("Groups set: Assisted 0/2"), c.ev("document.getElementById('progress').textContent"))
+    check("groups: own progress text", c.ev("document.getElementById('progress').textContent").startswith("Groups 0/2"), c.ev("document.getElementById('progress').textContent"))
     select_face(c, 0)
     check("groups: suggestions are shown for a groups image", c.ev("!!document.getElementById('sug')"))
     c.ev("document.querySelector('#sug .sugrow:nth-child(3) button, #sug .sugrow button').click()")

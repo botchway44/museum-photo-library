@@ -78,7 +78,7 @@ class TestN1ChainsAndSuggestionsOfBlindImages(AnnotateCase):
         a = self.client_for("alice")
         adm = self.client_for("admin1")
         paths = ["/api/browse/images?limit=200", "/api/browse/images?q=ann&limit=200", "/api/package", "/api/progress", "/api/comments",
-                 "/api/annotate/images", "/api/annotate/policy", "/api/tasks/pair/queue", "/api/tasks/pair/items/P001?details=1",
+                 "/api/annotate/images", "/api/annotate/policy.json", "/api/tasks/pair/queue", "/api/tasks/pair/items/P001?details=1",
                  "/api/tasks/label/items/img00", "/api/tasks/alias/items/A000", "/api/tasks/dup/items/D000"]
         paths += ["/api/browse/images/" + i for i in self.blind + self.plain + ["img00", "img01"]]
         paths += ["/api/annotate/images/%s?mode=blind" % i for i in self.blind]

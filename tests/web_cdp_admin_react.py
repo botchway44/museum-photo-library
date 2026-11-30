@@ -62,7 +62,7 @@ def cap_wait(c, n, timeout=8):
 
 
 def tab(c, label):
-    c.ev("(function(){var b=Array.from(document.querySelectorAll('.ad-tabs button')).filter(function(x){return x.textContent.trim()===%s})[0]; if(!b) throw new Error('no tab'); b.click()})()" % json.dumps(label))
+    c.ev("(function(){var b=Array.from(document.querySelectorAll('.ad-tabs button')).filter(function(x){return x.textContent.trim().indexOf(%s)===0})[0]; if(!b) throw new Error('no tab'); b.click()})()" % json.dumps(label))
     time.sleep(0.35)
 
 
@@ -231,7 +231,7 @@ def run(c, rig, check):
     bad = Path(tempfile.mkdtemp()) / "not-a-package.zip"
     bad.write_text("this is not a zip")
     doc = c.send("DOM.getDocument")
-    node = c.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="#pkg-file")
+    node = c.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="#pkg-file input[type=file]")
     c.send("DOM.setFileInputFiles", files=[str(bad)], nodeId=node["nodeId"])
     c.ev("document.getElementById('pkg-submit').click()")
     c.wait("document.getElementById('pkg-result').textContent.indexOf('Import failed')>=0", 15, "import failure")
@@ -244,7 +244,7 @@ def run(c, rig, check):
     c.wait("/Imported package|Import failed/.test(document.getElementById('pkg-result').textContent)", 60, "import result")
     res = c.ev("document.getElementById('pkg-result').textContent")
     check("admin package: re-importing the package that is in use answers in words (replace needs the tick box because it has answers)", "Import failed" in res and ("force" in res.lower() or "decision" in res.lower() or "already" in res.lower() or "replace" in res.lower()), res)
-    c.ev("document.getElementById('pkg-force').click()")
+    c.ev("document.querySelector('#pkg-force input').click()")
     c.ev("document.getElementById('pkg-submit').click()")
     c.wait("/Imported package/.test(document.getElementById('pkg-result').textContent)", 60, "forced import")
     check("admin package: with the tick box the package is replaced and the screen says which one", "Imported package" in c.ev("document.getElementById('pkg-result').textContent"), c.ev("document.getElementById('pkg-result').textContent"))

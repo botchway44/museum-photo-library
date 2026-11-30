@@ -12,8 +12,11 @@ from web_cdp_webapp import SCROLL, TOUCHABLE, btn, console_errors, field_check, 
 PICS = r"""(function(){
   var iw=innerWidth, ih=innerHeight, bad=[];
   var tiles=Array.from(document.querySelectorAll('.itile'));
+  var sc0=document.querySelector('.mg-scroll'), vr=sc0?sc0.getBoundingClientRect():null;
+  // the mosaic scrolls sideways: tiles beyond its edge, or cut by it, are not wholly on screen (their pictures load when they come near); the whole ones must be inside the window
+  var onscreen=function(t){var r=t.getBoundingClientRect(); return r.width>0&&(!vr||(r.left>=vr.left-1&&r.right<=vr.right+1))};
   tiles.forEach(function(t){
-    var r=t.getBoundingClientRect(); if(r.width===0) return;
+    var r=t.getBoundingClientRect(); if(r.width===0||!onscreen(t)) return;
     if(r.left<-1||r.top<-1||r.right>iw+1||r.bottom>ih+1) bad.push('tile outside window');
     var im=t.querySelector('img'); if(!im) return;
     var ir=im.getBoundingClientRect();
@@ -25,7 +28,7 @@ PICS = r"""(function(){
   });
   var ov=0; for(var i=0;i<tiles.length;i++)for(var j=i+1;j<tiles.length;j++){var a=tiles[i].getBoundingClientRect(),b=tiles[j].getBoundingClientRect(); if(a.width&&b.width&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2) ov++}
   var bar=document.querySelector('.kiosk-bottom').getBoundingClientRect();
-  var low=Math.max.apply(null,[0].concat(tiles.map(function(t){return t.getBoundingClientRect().bottom})));
+  var low=Math.max.apply(null,[0].concat(tiles.filter(onscreen).map(function(t){return t.getBoundingClientRect().bottom})));
   return {n:tiles.length,bad:bad.slice(0,4),overlaps:ov,aboveBar:low<=bar.top+1};
 })()"""
 
@@ -38,6 +41,7 @@ def small_controls(c):
 
 
 def screen(c, name, check, tiles=None):
+    WA.shot(c, name.replace(" ", "_"))
     s = c.ev(SCROLL)
     check("%s: page does not scroll" % name, s["sh"] <= s["ih"] + 1 and s["sw"] <= s["iw"] + 1 and s["bsh"] <= s["ih"] + 1, str(s))
     sm = small_controls(c)
@@ -98,7 +102,7 @@ def run(c, base, cfg, check):
         screen(c, "browse albums " + tag, check, tiles=1)
         open_(c, base, "/photo/" + photo_id, "document.querySelector('#ptitle')")
         screen(c, "photo page " + tag, check)
-        sug = c.ev("document.querySelectorAll('#sugcards .itile').length")
+        sug = c.ev("document.querySelectorAll('#sugcards .fcard').length")
         check("photo page %s: suggestion tiles are pictures" % tag, sug >= 1, str(sug))
         open_(c, base, "/graph", "document.querySelector('.gnode')")
         screen(c, "look-alike map " + tag, check)
@@ -122,7 +126,7 @@ def run(c, base, cfg, check):
     c.wait("document.querySelector('dialog[open] #pv')", 5, "preview popup")
     txt = c.ev("document.querySelector('dialog[open] #pv').innerText")
     check("preview: no undefined picture address", c.ev(UNDEF) == 0, str(c.ev(UNDEF)))
-    check("preview: says the name comes from the file name and is not checked", "not checked" in txt or "does not give a name" in txt, txt[:200])
+    check("preview: says the name comes from the file name and is not checked", "not checked" in txt or "No name has been taken" in txt or "does not give a name" in txt, txt[:200])
     c.ev("document.querySelector('#pv-similar').click()")
     c.wait("document.querySelector('dialog[open] #sim-grid .itile')", 8, "similar popup")
     check("similar popup: no undefined picture address", c.ev(UNDEF) == 0)
@@ -142,7 +146,10 @@ def run(c, base, cfg, check):
     c.ev("document.querySelector('#btn-filter').click()")
     c.wait("document.querySelector('dialog[open] #filters')", 5)
     check("filters are behind one Filter button", True)
-    c.ev("(function(){var s=document.querySelector('#f-cat');s.value=s.options[1].value;s.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    c.ev("document.querySelector('#f-cat [role=combobox]').click()")
+    c.wait("Array.from(document.querySelectorAll('[role=option]')).some(function(o){return o.textContent.indexOf('From an album page')===0})", 5, "kind options")
+    c.ev("Array.from(document.querySelectorAll('[role=option]')).filter(function(o){return o.textContent.indexOf('From an album page')===0})[0].click()")
+    time.sleep(0.4)
     c.ev("document.querySelector('#btn-filter-apply').click()")
     time.sleep(1.0)
     check("browse: the kind filter is applied and shown in the address", "cat=" in c.ev("location.search"), c.ev("location.search"))
@@ -209,7 +216,7 @@ def run(c, base, cfg, check):
     cm = W.page_get(c, "/api/comments")["json"]["comments"]
     check("removing the flag keeps the comment", cm.get(photo_id, {}).get("flag") is False and bool(cm[photo_id]["comment"]), str(cm.get(photo_id)))
     if nf >= 1:
-        c.ev("document.querySelector('#sugcards .itile').click()")
+        c.ev("document.querySelector('#sugcards .fcard').click()")
         c.wait("document.querySelector('dialog[open] #pv')", 5)
         check("a suggestion tile opens the preview with 'looks alike' and the how-alike note", "looks alike" in c.ev("document.querySelector('dialog[open] #pv').innerText"))
         c.key("Escape")
@@ -242,7 +249,10 @@ def run(c, base, cfg, check):
     c.wait("!document.querySelector('dialog[open]')", 5)
     c.ev("document.querySelector('#btn-options').click()")
     c.wait("document.querySelector('dialog[open] #g-options')", 5)
-    c.ev("(function(){var i=document.querySelector('#g-min');var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(i,'0.9');i.dispatchEvent(new Event('input',{bubbles:true}))})()")
+    c.ev("document.querySelector('#g-min [role=slider]').focus()")
+    for t in ("rawKeyDown", "keyUp"):
+        c.send("Input.dispatchKeyEvent", type=t, key="End", code="End", windowsVirtualKeyCode=35)
+    time.sleep(0.3)
     c.ev("document.querySelector('#g-apply').click()")
     time.sleep(1.2)
     n_lines1 = c.ev("document.querySelectorAll('.gedgeg').length")

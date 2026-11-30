@@ -35,13 +35,15 @@ def decorate(folder, blind_ids, neigh=None):
     data = json.loads((folder / "data.json").read_text())
     for im in data["images"]:
         if im["id"] in blind_ids:
-            im.update(lead=CANARY_LEAD, file=CANARY_FILE, album=CANARY_ALBUM, search=(CANARY_FILE + " " + CANARY_LEAD).lower())
+            im.update(lead=CANARY_LEAD, file=CANARY_FILE, album=CANARY_ALBUM, search=(CANARY_FILE + " " + CANARY_LEAD).lower(),
+                      name_meta={"people": [{"name": "canary person"}], "catalog_ids": ["canary-code-77"], "notes": "canary"})
         elif im["id"] in PEOPLE:
             lead, album = PEOPLE[im["id"]]
             im.update(lead=lead, album=album, file="%s %s.jpg" % (im["id"], lead or "unnamed"), search=("%s %s %s" % (im["id"], lead, album)).lower())
             if not album:
                 im.pop("album", None)
     img00 = [i for i in data["images"] if i["id"] == "img00"][0]
+    [i for i in data["images"] if i["id"] == "img09"][0]["name_meta"] = {"people": [{"name": "Zed Last", "title": "Mr.", "position": "left"}, {"name": "Pat Test", "role_or_relation": "brother of Zed Last"}], "is_group": True, "event_or_subject": "holding pail", "place": "Test House", "dates": [{"text": "1898", "kind": "year"}], "catalog_ids": ["89.I.12.1"], "confidence": "medium", "junk": "x"}
     img00["faces"][0]["sug"].append({"name": "Grace Hopper", "score": "0.42", "img": "img02"})   # the fixture's first suggestion points at blind ann02
     img11 = [i for i in data["images"] if i["id"] == "img11"][0]
     img11["faces"][0]["sug"] = [{"name": "Blind Only", "score": "0.5", "img": "ann01"}]            # its only suggestion points at a blind photograph
@@ -135,6 +137,10 @@ def make_visual_package(folder, n_extra=60, seed=3):
                 im["album"] = album
             else:
                 im.pop("album", None)
+            if lead and k % 3 == 0:     # a structured name record on some photographs (the worst case: every labelled line is present)
+                im["name_meta"] = {"people": [{"name": lead, "title": "Mrs.", "position": "back row, 1st on the left", "role_or_relation": "sister of a family friend"}, {"name": "Second Person"}],
+                                   "is_group": True, "group_label": "Town selectmen", "event_or_subject": "Wedding Photo", "place": "Sample Family's House",
+                                   "dates": [{"text": "1898", "kind": "year"}], "catalog_ids": ["89.I.12.1"], "counters": ["42"], "notes": "a long note about this name", "confidence": "low"}
             if k % 4 == 0 and k:
                 im["file"] = "A very long file name for a scanned photograph from the museum collection %d, box 7, folder 12.jpg" % k
         all_faces.extend(f["id"] for f in im["faces"])

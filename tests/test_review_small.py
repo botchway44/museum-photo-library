@@ -119,6 +119,14 @@ class TestBuildScriptSmall(unittest.TestCase):
             BUILD.main(self.world["args"] + ["--zip-dir", str(zdir), "--date", "20261101"] + list(extra) + ["--out", str(out)])
         return out, zdir, json.loads(buf.getvalue())
 
+    def test_default_build_writes_no_file_name_items(self):
+        """Owner decision: a file-name name is written on purpose by the museum, so no 'Is the name right?' item is built from it."""
+        out = self.t / "nofn"
+        args = [a for a in self.world["args"] if a != "--legacy-filename-labels"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            BUILD.main(args + ["--zip-dir", str(self.t / "nofn_zip"), "--date", "20261103", "--out", str(out)])
+        self.assertEqual(json.loads((out / "data.json").read_text())["labels"], [])
+
     def test_default_build_is_unchanged_and_small_build_uses_new_names(self):
         full, fz, fsum = self.run_build([], "full")
         self.assertFalse(fsum["small"])

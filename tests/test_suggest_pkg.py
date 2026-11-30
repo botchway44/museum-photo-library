@@ -89,8 +89,8 @@ class TestPieces(unittest.TestCase):
         # candidates: top 3 distinct persons, never a reference from a blind-subset image (k3's only supporter is blind)
         self.assertEqual([c["k"] for c in sec["faces"]["i1_0"]["c"]], ["k1", "k2", "k4"])
         self.assertEqual(sec["controls"], [])
-        # filename suggestion only for a single-face image with one clean lead
-        self.assertEqual((sec["faces"]["i1_0"]["file"], sec["faces"]["i2_0"]["file"]), ("kf", ""))
+        # the museum's file-name name (one clean lead) is offered on EVERY face of the photograph: with several faces the reviewer taps the face it belongs to
+        self.assertEqual((sec["faces"]["i1_0"]["file"], sec["faces"]["i2_0"]["file"]), ("kf", "kf"))
         # caption hook: empty face id applies to a single-face image only. A name is kept only with a caption crop whose link is linked/group:
         # i2_1 is ambiguous (crop, no name), i2_0 has a crop but its name comes with a link we do not doubt (kept: the CSV only lists typed captions)
         self.assertEqual((sec["faces"]["i1_0"]["caption_name"], sec["faces"]["i2_1"]["caption_name"], sec["faces"]["i2_0"]["caption_name"]), ("Cap Name", "", "Cap Three"))
@@ -195,11 +195,11 @@ class TestBuilderIntegration(unittest.TestCase):
             first = sg["faces"][fid]["c"][0]
             self.assertNotEqual(first["k"], lead_key.get(fid.rsplit("_", 1)[0]))  # the weak candidate is not the person the file name says
             self.assertEqual(len({c["k"] for c in sg["faces"][fid]["c"]}), len(sg["faces"][fid]["c"]))
-        # filename suggestions: single-face images with a clean single lead only
+        # filename suggestions: images with a clean single lead (any number of faces: the reviewer taps the face), and only those
         for fid, e in sg["faces"].items():
             if e["file"]:
                 im = next(i for i in sec["images"] if i["id"] == fid.rsplit("_", 1)[0])
-                self.assertEqual(len(im["faces"]), 1)
+                self.assertEqual(e["file"], lead_key.get(im["id"]))
         # caption hook exists and is empty (no caption leads in this world)
         self.assertTrue(all(e["caption_name"] == "" and "cap" not in e for e in sg["faces"].values()))
         self.assertFalse((out / "annotate" / "captions").exists())

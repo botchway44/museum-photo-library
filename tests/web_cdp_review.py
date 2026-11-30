@@ -23,7 +23,7 @@ STAGE = r"""(function(){
   var fits=Array.from(document.querySelectorAll('.fit-in')).every(function(f){var p=f.parentElement.getBoundingClientRect(),r=f.getBoundingClientRect();return r.width<=p.width+1&&r.height<=p.height+1});
   var aw=ans.map(function(a){return a.w}); var rvR=R(document.querySelector('.rv'));
   return {imgs:imgs, overlaps:overlaps, inside:inside, fits:fits, stageH:stage.h, answersAboveBar:Math.max.apply(null,all.map(function(a){return a.b}))<=bar.t+1,
-          rvInMain:rvR.b<=bar.t+1, nAns:ans.length, equalAns:(Math.max.apply(null,aw)-Math.min.apply(null,aw))<=2, ansRight:Math.max.apply(null,ans.map(function(a){return a.r})), ctlPill:Array.from(document.querySelectorAll('.rv-bar-l button')).every(function(b){var r=b.getBoundingClientRect(),cs=getComputedStyle(b);return r.height>=47.5&&r.width>=47.5&&(parseFloat(cs.borderTopWidth)>0||cs.backgroundColor!=='rgba(0, 0, 0, 0)')}), minImg:Math.min.apply(null,imgs.map(function(i){return Math.min(i.w,i.h)}))};
+          rvInMain:rvR.b<=bar.t+1, nAns:ans.length, equalAns:(Math.max.apply(null,aw)-Math.min.apply(null,aw))<=2, ansRight:Math.max.apply(null,ans.map(function(a){return a.r})), ctlPill:Array.from(document.querySelectorAll('.rv-bar button, .rv-head button')).every(function(b){var r=b.getBoundingClientRect(),cs=getComputedStyle(b);return r.height>=47.5&&r.width>=47.5&&(parseFloat(cs.borderTopWidth)>0||cs.backgroundColor!=='rgba(0, 0, 0, 0)')}), minImg:Math.min.apply(null,imgs.map(function(i){return Math.min(i.w,i.h)}))};
 })()"""
 
 FACE_BTN = "Array.from(document.querySelectorAll('.rv-faces button')).map(function(b){var r=b.getBoundingClientRect();return Math.min(r.width,r.height)})"
@@ -81,8 +81,12 @@ def run(c, base, cfg, check):
     time.sleep(0.4)
     check("the tour does not open again", not c.ev("!!document.querySelector('dialog[open] #tour-next')"))
     # tiles open the React screens
-    hrefs = c.ev("Array.from(document.querySelectorAll('.tile')).slice(0,4).map(function(t){return t.getAttribute('href')})")
-    check("Home task tiles link to the React screens", all(h.startswith("/app/review/") for h in hrefs), str(hrefs))
+    hrefs = c.ev("Array.from(document.querySelectorAll('.mg .tile')).map(function(t){return t.getAttribute('href')})")
+    check("Home feature tiles link to the React screens (Tasks first)", hrefs[:1] == ["/app/tasks"] and all(h.startswith("/app/") for h in hrefs) and not any(h.startswith("/app/review/") for h in hrefs), str(hrefs))
+    c.ev("document.querySelector('[data-task=tasks]').click()")
+    c.wait("location.pathname==='/app/tasks' && document.querySelector('.mg-item')", 10, "the Tasks tile opens the Tasks page")
+    hrefs = c.ev("Array.from(document.querySelectorAll('.mg .tile')).map(function(t){return t.getAttribute('href')})")
+    check("Tasks tiles link to the React task screens", len(hrefs) >= 3 and all(h.startswith("/app/review/") or h.startswith("/app/annotate") for h in hrefs), str(hrefs))
     c.ev("document.querySelector('[data-task=label]').click()")
     c.wait("location.pathname==='/app/review/label'", 10, "tile click opens the React task")
     c.wait("document.querySelector('.rv-label')", 15)
@@ -104,7 +108,10 @@ def run(c, base, cfg, check):
             m = c.ev(STAGE)
             check("%s: pictures inside the window, large enough (>= 70 px), fitted to their box" % name, m["fits"] and all(i["ok"] for i in m["imgs"]) and m["minImg"] >= 70, str(m)[:300])
             check("%s: answer buttons and control bar inside the window, no overlap, above the bottom bar" % name, m["overlaps"] == 0 and m["inside"] and m["answersAboveBar"] and m["rvInMain"], str(m)[:300])
-            check("%s: the answer buttons have equal width and all fit inside the window" % name, m["equalAns"] and m["ansRight"] <= w + 1, str((m["equalAns"], m["ansRight"], w)))
+            pills = c.ev("(function(){var r=Array.from(document.querySelectorAll('.rv-answers .rv-ans')).map(function(b){var q=b.getBoundingClientRect();return {l:q.left,r:q.right,t:Math.round(q.top),w:q.width,h:q.height}});var cx=(Math.min.apply(null,r.map(function(x){return x.l}))+Math.max.apply(null,r.map(function(x){return x.r})))/2;return {n:r.length,oneRow:new Set(r.map(function(x){return x.t})).size===1,small:r.filter(function(x){return x.h<47.5||x.w<47.5}).length,left:Math.min.apply(null,r.map(function(x){return x.l})),right:Math.max.apply(null,r.map(function(x){return x.r})),centre:cx,maxw:Math.max.apply(null,r.map(function(x){return x.w}))}})()")
+            land = w > h
+            check("%s: the answers are compact pills (content width, >= 48 px, centred, inside the window%s)" % (name, ", one row" if land else ""),
+                  pills["n"] >= 4 and pills["small"] == 0 and pills["left"] >= -1 and pills["right"] <= w + 1 and abs(pills["centre"] - w / 2) < 24 and pills["maxw"] < w / 3 and (pills["oneRow"] or not land), str(pills))
             check("%s: Back, Next and More are real pill buttons (48 px, filled or outlined)" % name, m["ctlPill"])
             small = touchables(c)
             check("%s: every control is at least 48 px" % name, not small, str(small[:6]))
@@ -113,7 +120,9 @@ def run(c, base, cfg, check):
                 fb = c.ev(FACE_BTN)
                 check("%s: the face number buttons are at least 48 px" % name, fb and min(fb) >= 48, str(fb))
             ctrl = c.ev("Array.from(document.querySelectorAll('.rv-bar button')).map(function(b){return b.textContent.trim()})")
-            check("%s: no more than 3 controls beside the answers (Back, Next, More)" % name, ctrl == ["Back", "Next", "More"], str(ctrl))
+            check("%s: the bar holds only Back and Next, More sits beside the question" % name, ctrl == ["Back", "Next"] and c.ev("Array.from(document.querySelectorAll('.rv-head button')).map(function(b){return b.textContent.trim()}).join()") == "More", str(ctrl))
+            ends = c.ev("(function(){var p=document.getElementById('btn-prev').getBoundingClientRect(),n=document.getElementById('btn-next').getBoundingClientRect(),m=document.getElementById('pos').getBoundingClientRect(),w=window.innerWidth;return {pl:p.left,nr:w-n.right,mid:(m.left+m.right)/2-w/2,pr:p.right,ml:m.left,mr:m.right,nl:n.left}})()")
+            check("%s: Back is at the far left, Next at the far right, the position text between them" % name, ends["pl"] < 60 and ends["nr"] < 60 and abs(ends["mid"]) < 120 and ends["pr"] <= ends["ml"] and ends["mr"] <= ends["nl"], str(ends))
     set_size(c, 1366, 768, False)
 
     # ---- same person: answer, saved toast, Undo, keys, note, details, zoom, more popup, '?' sheet
@@ -216,6 +225,15 @@ def run(c, base, cfg, check):
     open_task(c, base, "label", lid)
     c.wait("document.querySelector('.rv-side input')", 8); time.sleep(0.4)
     check("an answered item shows the saved corrected name", c.ev("document.querySelector('.rv-side input').value") == "Grace Whitcombe")
+
+    # ---- a name READ OFF THE PICTURE: the caption picture and the machine-reading label; the face under the caption is pre-selected; never a file-name name
+    open_task(c, base, "label", "cap_ann05_1")
+    c.wait("document.querySelector('#cap-img')", 10)
+    t = c.ev("document.querySelector('.rv-label').innerText")
+    check("name read from the photo: shows the caption picture and 'Machine reading, may be wrong'", "Machine reading, may be wrong" in t and "Cora Caption" in t, t[:200])
+    check("name read from the photo: the caption picture is the package's caption crop", "/media/caption/ann05_cap1" in c.ev("document.querySelector('#cap-img').src"))
+    check("name read from the photo: never says the name came from a file name", "file name" not in t.lower(), t[:200])
+    check("name read from the photo: the face under the caption is pre-selected", c.ev("Array.from(document.querySelectorAll('.rv-box')).some(function(b){return b.getAttribute('aria-pressed')==='true'})") is True)
 
     # ---- same photograph and same name: keys, then the many-photograph grid opens big
     open_task(c, base, "dup")
