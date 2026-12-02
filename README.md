@@ -49,13 +49,13 @@ The demo shows drawn pictures and invented names (nothing from the museum):
 
 ## Using the starter kit
 
-The **starter kit** is a private zip (about 82 MB) with the cleaned names, the decisions people made, and the slow computer steps already done, so you do not wait for face detection. It contains museum data. It comes **from the team's drive, never from GitHub**, and only named teammates get it. Do not upload it anywhere or paste it into an AI chat.
+The **starter kit** is a private zip (about 88 MB) with the cleaned names, the decisions people made, and the slow computer steps already done, so you do not wait for face detection. It contains museum data. It comes **from the team's drive, never from GitHub**, and only named teammates get it. Do not upload it anywhere or paste it into an AI chat.
 
 1. **Get the kit.** The team will send you the download link directly. Save `starter-kit-20261202.zip` into the repository root (the folder with this README). Check it downloaded whole:
    ```sh
    shasum -a 256 starter-kit-20261202.zip
    ```
-   It must print `a52239f26ad1a2a4f91f9a5e7a32e9df1495bfdf908b11a003a304bebd4153be`. If not, download again.
+   It must print `818d26cdffc9f380c96ad02dabee4c989a12527c4297353073575274f5026042`. If not, download again.
 2. **Get the museum originals zip separately** ("Brick Store Museum--Experiential Project Fall _26.zip", about 835 MB) from the museum or the course project owner, and put it in the repository root too. Do not unzip it; the pipeline checks it and unpacks it for you. Never share it. (A kit that includes the finished package makes the photos unnecessary for most steps; ask the project owner if unsure.)
 3. **Install the tools once** (macOS): `brew install just uv node`. Node must be 20.19 or newer (`node -v`).
 4. **Run one command** from the repository root:

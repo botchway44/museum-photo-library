@@ -47,7 +47,7 @@ tell them to keep it out of cloud folders.
 
 The default bundle is small and holds only the names and decisions. The **starter kit** is the same bundle plus the derived data of the slow
 steps, so a teammate does not have to run detection (10 to 30 minutes), the links, the aliases or the package build. Make it with `just kit`
-(or `python scripts/export_private_bundle.py --starter-kit --with-package`; `--yes` skips the question). About 82 MB, 2200 files.
+(or `python scripts/export_private_bundle.py --starter-kit --with-package`; `--yes` skips the question). About 88 MB, 2210 files. It also carries a private picture guide with real screenshots (`data/private/guide/GUIDE.pdf`; the import tells you where it is).
 
 | In the kit | Not in the kit |
 |---|---|

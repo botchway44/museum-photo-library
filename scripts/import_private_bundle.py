@@ -50,6 +50,8 @@ def main(argv=None) -> int:
     print(B.LABEL)
     if r["manifest"].get("starter_kit"):
         print(B.KIT_NOTICE)
+    if B.KIT_GUIDE in r["written"]:
+        print("picture guide for new reviewers (real screenshots, PRIVATE): %s" % (Path(a.root) / B.KIT_GUIDE))
     print("next: python scripts/run_pipeline.py --list     (steps whose outputs now exist are skipped)")
     return 0
 

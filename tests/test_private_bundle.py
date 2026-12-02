@@ -190,6 +190,30 @@ class BundleTest(unittest.TestCase):
         old = list((dst / "data/private").glob("_replaced_by_import_*/var/outputs/embeddings_index.csv"))
         self.assertEqual(old[0].read_text(), "changed")
 
+    def test_kit_includes_guide_pdf_but_not_screenshots(self):
+        self.add_kit_files()
+        g = self.src / "data" / "private" / "guide"
+        (g / "screens").mkdir(parents=True)
+        (g / "GUIDE.pdf").write_bytes(b"%PDF-1.4 fake")
+        (g / "screens" / "home.png").write_bytes(b"\x89PNG")
+        m = B.build_bundle(self.out, root=self.src, starter_kit=True)
+        paths = [e["path"] for e in m["files"]]
+        self.assertIn("data/private/guide/GUIDE.pdf", paths)
+        self.assertFalse([p for p in paths if "screens" in p or p.endswith(".png")])
+        dst = Path(self.tmp.name) / "gdst"
+        r = B.import_bundle(self.out, root=dst)
+        self.assertEqual((dst / "data/private/guide/GUIDE.pdf").read_bytes(), b"%PDF-1.4 fake")
+        self.assertIn("data/private/guide/GUIDE.pdf", r["written"])
+        out2 = Path(self.tmp.name) / "g2.zip"
+        res = subprocess.run([sys.executable, "scripts/import_private_bundle.py", str(self.out), "--root", str(Path(self.tmp.name) / "gdst2")],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("picture guide", res.stdout)
+        self.assertIn("GUIDE.pdf", res.stdout)
+        # a default (non-kit) bundle never carries it
+        m2 = B.build_bundle(out2, root=self.src)
+        self.assertNotIn("data/private/guide/GUIDE.pdf", [e["path"] for e in m2["files"]])
+
     def test_kit_tampering_and_bad_paths_refused(self):
         self.add_kit_files()
         B.build_bundle(self.out, root=self.src, starter_kit=True)

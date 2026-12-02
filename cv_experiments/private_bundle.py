@@ -52,6 +52,7 @@ KIT_DATA_FILES = [
 KIT_NPY = "var/outputs/embeddings.npy"
 KIT_VAR_FILES = [KIT_NPY, "var/outputs/embeddings_index.csv"]
 KIT_DETECTIONS_DIR = "var/outputs/detections"  # one small .json per photo (face boxes, no pixels), plus _config.json and _failures.csv
+KIT_GUIDE = "data/private/guide/GUIDE.pdf"  # picture guide with real screenshots (PDF only; the screenshots folder is never packed)
 KIT_NOTICE = ("This starter kit contains derived museum data: names, collection file names, face boxes, face embeddings (face numbers) and, "
               "with the package, thumbnails of museum photographs. It is PRIVATE.")
 FORBIDDEN_SUFFIX = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp", ".gif", ".heic", ".sqlite", ".sqlite3", ".db", ".onnx", ".npy", ".pt", ".pth", ".env"}
@@ -110,7 +111,7 @@ def collect_decision_files(root: Path = ROOT) -> list:
 
 def collect_kit_files(root: Path = ROOT) -> list:
     """Relative paths (posix) of the derived data files of the starter kit that exist under root (the decision files are separate)."""
-    found = [rel for rel in KIT_DATA_FILES + KIT_VAR_FILES if (root / rel).is_file()]
+    found = [rel for rel in KIT_DATA_FILES + KIT_VAR_FILES + [KIT_GUIDE] if (root / rel).is_file()]
     d = root / KIT_DETECTIONS_DIR
     if d.is_dir():
         found += [p.relative_to(root).as_posix() for p in sorted(d.iterdir()) if p.is_file() and p.suffix.lower() in (".json", ".csv")]
