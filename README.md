@@ -1,7 +1,7 @@
 # Museum Photo Library
 
 ![The Home screen of the review app](docs/img/real/home.png)
-*The app's Home screen with the real collection. These screenshots show real museum photographs; keep this repository private.*
+*The app's Home screen with the real collection. These screenshots show real museum photographs.*
 
 A private tool for a local history museum. It helps staff and volunteers look through about 2,100 historical photographs, see which
 faces might be the same person, and record what they know. It has three parts: a **data pipeline** that prepares the photographs, a **review
@@ -15,7 +15,7 @@ How it fits together: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Setting up s
 
 ## What you will see
 
-These screenshots show real museum photographs; keep this repository private. They come from the running app (reviewer `demo`); nothing was answered or saved to take them.
+These screenshots show real museum photographs. They come from the running app (reviewer `demo`); nothing was answered or saved to take them.
 
 | | |
 |---|---|
@@ -43,34 +43,28 @@ Open http://127.0.0.1:8770/app/ and sign in with a login the command prints (rev
 
 The **starter kit** is a private zip (about 88 MB) with the cleaned names, the decisions people made, and the slow computer steps already done, so you do not wait for face detection. It contains museum data. It comes **from the team's drive (link in step 1), never from GitHub**, and only named teammates get it. Do not upload it anywhere or paste it into an AI chat.
 
-1. **Get the kit.** Download it from the team's drive: https://drive.google.com/file/d/17sU7Nk4tDCEGEZXviB_8fIHgaXJgF1-7/view?usp=sharing (you must be signed in with an account the owner shared it with). Save `starter-kit-20261202.zip` into the repository root (the folder with this README). Check it downloaded whole:
+1. **Install the tools once** (macOS): `brew install just uv node`. Node must be 20.19 or newer (`node -v`).
+2. **Run one command** from the repository root:
    ```sh
-   shasum -a 256 starter-kit-20261202.zip
+   just start
    ```
-   It must print `818d26cdffc9f380c96ad02dabee4c989a12527c4297353073575274f5026042`. If not, download again.
-2. **Get the museum originals zip separately** ("Brick Store Museum--Experiential Project Fall _26.zip", about 835 MB) from the museum or the course project owner, and put it in the repository root too. Do not unzip it; the pipeline checks it and unpacks it for you. Never share it. (A kit that includes the finished package makes the photos unnecessary for most steps; ask the project owner if unsure.)
-3. **Install the tools once** (macOS): `brew install just uv node`. Node must be 20.19 or newer (`node -v`).
-4. **Run one command** from the repository root:
-   ```sh
-   just full starter-kit-20261202.zip
-   ```
-   No `just`? Run these instead (the same thing):
-   ```sh
-   uv venv --python 3.11 .venv && source .venv/bin/activate
-   uv pip install -e ".[cv,web]"
-   (cd webapp && npm ci && npm run build)
-   python scripts/import_private_bundle.py starter-kit-20261202.zip
-   python scripts/run_pipeline.py
-   ```
-5. **What you will see while it runs.** It prints each step as `[3/17] name: what it does`, then `done.` or `skip: output already exists`. Steps the kit already covers are skipped. The first run installs packages and builds the front end (a few minutes). It stops at the first problem and says what to do. Run the same command again and finished steps are skipped. At the end it prints `Pipeline finished.` and a `next (local, one computer):` hint.
-6. **Create your own login and open the app.** In the same terminal (venv active), run these three commands:
-   ```sh
-   export REVIEW_ENV=dev REVIEW_INSECURE_COOKIES=1 REVIEW_SECRET_KEY="$(python -c 'import secrets;print(secrets.token_urlsafe(40))')"
-   python -m review_server --data-dir var/review_data create-admin boss     # asks you to choose a password (12+ characters)
-   python -m review_server --data-dir var/review_data serve --port 8000
-   ```
-   Open **http://127.0.0.1:8000/app/** and sign in as `boss`. On the Admin page you can add more reviewers, or run `python -m review_server --data-dir var/review_data create-user alice` for a one-time password. Keep the same `REVIEW_SECRET_KEY` next time, or everyone has to sign in again. Ctrl-C stops the server; your answers stay in `var/review_data`.
-7. **If something fails**, the three most likely causes:
+   It installs everything, **opens the kit's download page in your browser** (https://drive.google.com/file/d/17sU7Nk4tDCEGEZXviB_8fIHgaXJgF1-7/view?usp=sharing, sign in with the account the team shared it with), waits while you click **Download**, finds the file in your Downloads folder by itself, checks it downloaded whole (`starter-kit-20261202.zip`, SHA-256 `818d26cdffc9f380c96ad02dabee4c989a12527c4297353073575274f5026042`), imports it and runs the pipeline. You only sign in and click Download.
+3. **Open the app**: `just app`. It asks once for a password for the admin login `boss` (12+ characters), starts the server and opens http://127.0.0.1:8000/app/.
+4. **The museum originals zip is not needed for this.** The kit already carries the finished package. Only if you want to rebuild everything from the photos, get "Brick Store Museum--Experiential Project Fall _26.zip" (about 835 MB) from the project owner, put it in the repository root (do not unzip it; the pipeline checks and unpacks it) and run `just full starter-kit-20261202.zip`. Never share it.
+
+No `just`? The long version of steps 2 and 3:
+```sh
+uv venv --python 3.11 .venv && source .venv/bin/activate
+uv pip install -e ".[cv,web]"
+(cd webapp && npm ci && npm run build)
+python scripts/get_starter_kit.py                      # opens the download page, waits, checks, imports, runs the pipeline
+export REVIEW_ENV=dev REVIEW_INSECURE_COOKIES=1 REVIEW_SECRET_KEY="$(python -c 'import secrets;print(secrets.token_urlsafe(40))')"
+python -m review_server --data-dir var/review_data create-admin boss
+python -m review_server --data-dir var/review_data serve --port 8000
+```
+
+**What you will see while it runs.** It prints each step as `[3/17] name: what it does`, then `done.` or `skip: output already exists`. Steps the kit already covers are skipped. The first run installs packages and builds the front end (a few minutes). It stops at the first problem and says what to do. Run the same command again and finished steps are skipped. At the end it prints `Pipeline finished.` and a `next (local, one computer):` hint.
+5. **If something fails**, the three most likely causes:
    - *Python or Node too old* (`Python 3.10 or newer is needed`, or Vite complains): use `uv venv --python 3.11 .venv`, `source .venv/bin/activate`, and Node 20.19+.
    - *`Missing private file` or `The museum photo folder is missing`*: the kit or the originals zip is not in the repository root, or its name was changed. Put both there with their original names.
    - *Checksum mismatch or `Address already in use`*: the download is damaged (get it again), or port 8000 is taken (use `--port 8001`).
