@@ -14,11 +14,11 @@ demo-docker:
     docker compose -f deploy/docker-compose.demo.yml up --build
 
 # EASIEST: installs everything, opens the download page for the starter kit, waits for the file in Downloads, checks it, imports it and runs the pipeline.
-start:
+start kit="":
     uv venv --python 3.11 .venv -q
     uv pip install -q -e ".[cv,web]"
     cd webapp && npm ci --no-audit --no-fund && npm run build
-    .venv/bin/python scripts/get_starter_kit.py
+    .venv/bin/python scripts/get_starter_kit.py {{kit}}
 
 # The real thing: needs the museum photos (zip or folder) and the private bundle or the starter kit (see docs/SHARING.md). Pass the bundle once:  just full ~/Downloads/bundle.zip
 full bundle="":
