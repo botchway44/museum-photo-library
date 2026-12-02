@@ -1,7 +1,7 @@
 # Museum Photo Library
 
-![The Home screen of the review app, shown with made-up demo data](docs/img/02-home.png)
-*The app's Home screen (demo data: drawn pictures and invented names; the real photographs are private).*
+![The Home screen of the review app](docs/img/real/home.png)
+*The app's Home screen with the real collection. These screenshots show real museum photographs; keep this repository private.*
 
 A private tool for a local history museum. It helps staff and volunteers look through about 2,100 historical photographs, see which
 faces might be the same person, and record what they know. It has three parts: a **data pipeline** that prepares the photographs, a **review
@@ -15,17 +15,19 @@ How it fits together: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Setting up s
 
 ## What you will see
 
-Every picture below is a real screenshot of the running app on the **demo data** (drawn pictures, invented names). Nothing from the museum is shown.
+These screenshots show real museum photographs; keep this repository private. They come from the running app (reviewer `demo`); nothing was answered or saved to take them.
 
 | | |
 |---|---|
-| ![Sign-in](docs/img/01-sign-in.png) | **Sign-in.** Use the login your project lead gave you. The first time you choose your own password. |
-| ![Same person?](docs/img/03-same-person.png) | **Same person?** (Tasks). Two faces: answer Same person, Different people, Not sure or Skip. Your answer is what counts, never the computer's guess. |
-| ![Name read from the photo](docs/img/04-face-labelling.png) | **Name read from the photo.** The computer read a name off a caption; say whether it is right and which face it belongs to. |
-| ![Browse](docs/img/05-browse.png) | **Browse.** Look through photographs, names and albums, and search. |
-| ![Photograph](docs/img/06-photograph.png) | **Photograph.** One photo with its faces and "This face looks closer to" suggestions (suggestions only). |
-| ![Look-alike map](docs/img/07-look-alike-map.png) | **Look-alike map.** Lines join faces the computer finds alike. They are not confirmed. |
-| ![Family](docs/img/08-family.png) | **Family.** The collection by album, plus "Looks closer to" and a family tree that only holds what reviewers entered. |
+| ![Sign-in](docs/img/real/sign_in.png) | **Sign-in.** Use the login your project lead gave you. The first time you choose your own password. |
+| ![Tasks](docs/img/real/tasks.png) | **Tasks.** One tile per task with your own progress. |
+| ![Same person?](docs/img/real/pair.png) | **Same person?** Two faces: answer Same person, Different people, Not sure or Skip. Your answer is what counts, never the computer's guess. |
+| ![Browse](docs/img/real/browse.png) | **Browse.** Look through photographs, and search. |
+| ![Browse names](docs/img/real/browse_names.png) | **Browse, Names.** The cleaned-up names, one tile each. |
+| ![Browse albums](docs/img/real/browse_albums.png) | **Browse, Albums.** The museum's albums; the year or folder code is part of the album name. |
+| ![Photograph](docs/img/real/photo.png) | **Photograph.** One photo with its faces and "This face looks closer to" suggestions (suggestions only). |
+| ![Look-alike map](docs/img/real/graph.png) | **Look-alike map.** Lines join faces the computer finds alike. They are not confirmed. |
+| ![Family](docs/img/real/family.png) | **Family.** The collection by album, plus "Looks closer to" and a family tree that only holds what reviewers entered. |
 
 The Home screen (top of this page) is where you start: **Tasks** are the questions to answer, the other tiles are for exploring.
 
@@ -36,6 +38,14 @@ just demo          # needs just, uv and Node 20.19+; or:  docker compose -f depl
 ```
 
 Open http://127.0.0.1:8770/app/ and sign in with a login the command prints (reviewer `review1`, admin `boss`). Ctrl-C stops it and deletes the demo data.
+
+The demo shows drawn pictures and invented names (nothing from the museum):
+
+| | | |
+|---|---|---|
+| ![Demo sign-in](docs/img/01-sign-in.png) | ![Demo home](docs/img/02-home.png) | ![Demo same person](docs/img/03-same-person.png) |
+| ![Demo name from photo](docs/img/04-face-labelling.png) | ![Demo browse](docs/img/05-browse.png) | ![Demo photograph](docs/img/06-photograph.png) |
+| ![Demo look-alike map](docs/img/07-look-alike-map.png) | ![Demo family](docs/img/08-family.png) | |
 
 ## Using the starter kit
 
