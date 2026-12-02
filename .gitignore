@@ -19,6 +19,8 @@ Brick Store Museum--Experiential Project Fall _26/
 *.jpg
 *.jpeg
 *.png
+# real screenshots of the synthetic demo app, used by the README (the only png folder we track besides the app icon)
+!docs/img/*.png
 *.bmp
 *.webp
 

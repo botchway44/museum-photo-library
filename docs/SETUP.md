@@ -1,5 +1,7 @@
 # Setting up (for a teammate who just cloned the repository)
 
+**Got a starter kit?** Follow the numbered steps with pictures in the README: [Using the starter kit](../README.md#using-the-starter-kit). They are not repeated here so they cannot drift apart.
+
 **Shortest way:** `docker compose -f deploy/docker-compose.demo.yml up --build` (demo, only Docker needed) or `just demo` / `just full <bundle.zip>`. The steps below are the long version of the same thing.
 
 Two paths. A needs nothing private and takes about 5 minutes. B reproduces the real data work and needs two private things (the photos
@@ -45,7 +47,7 @@ is alive: `curl http://127.0.0.1:8770/healthz`. Ctrl-C stops it and deletes the 
    It refuses to overwrite files you already have (`--force` moves the old ones aside). Without it, steps that need the judged names or the
    frozen pilot list stop with a message that says what is missing; the AI judging of names cannot be re-made by a script.
 
-**Shortcut: the starter kit.** If the project owner sends a *starter kit* (a bundle with the derived data, see docs/SHARING.md; named teammates only,
+**Shortcut: the starter kit** (step by step with screenshots: [README](../README.md#using-the-starter-kit)). If the project owner sends a *starter kit* (a bundle with the derived data, see docs/SHARING.md; named teammates only,
 private channel), run `just full path/to/starter-kit-....zip`. It imports the kit, then the pipeline skips detection and every other step
 the kit covers and does not ask for the face model. With a kit that includes the package (`--with-package`) nothing needs the photos any more;
 without it only `pilot_pages` and `package` do. Check first with `python scripts/run_pipeline.py --dry-run`. Project owner: `just kit` makes it.
