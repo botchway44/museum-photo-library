@@ -48,6 +48,8 @@ def main(argv=None) -> int:
     if r["manifest"].get("contains_photo_thumbnails") and not a.no_package:
         print("this bundle held a review package (small photo thumbnails): keep it private")
     print(B.LABEL)
+    if r["manifest"].get("starter_kit"):
+        print(B.KIT_NOTICE)
     print("next: python scripts/run_pipeline.py --list     (steps whose outputs now exist are skipped)")
     return 0
 

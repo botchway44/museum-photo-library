@@ -13,13 +13,17 @@ demo:
 demo-docker:
     docker compose -f deploy/docker-compose.demo.yml up --build
 
-# The real thing: needs the museum photos folder and the private bundle (see docs/SHARING.md). Pass the bundle once:  just full ~/Downloads/bundle.zip
+# The real thing: needs the museum photos (zip or folder) and the private bundle or the starter kit (see docs/SHARING.md). Pass the bundle once:  just full ~/Downloads/bundle.zip
 full bundle="":
     uv venv --python 3.11 .venv -q
     uv pip install -q -e ".[cv,web]"
     cd webapp && npm ci --no-audit --no-fund && npm run build
     {{ if bundle != "" { ".venv/bin/python scripts/import_private_bundle.py " + bundle } else { "true" } }}
     .venv/bin/python scripts/run_pipeline.py
+
+# Project owner only: pack the starter kit (derived data + the finished package) so a teammate can skip the slow steps. PRIVATE, see docs/SHARING.md
+kit *args:
+    .venv/bin/python scripts/export_private_bundle.py --starter-kit --with-package {{args}}
 
 # Run the checks
 test:

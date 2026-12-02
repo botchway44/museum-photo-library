@@ -63,6 +63,7 @@ class Step:
     node: bool = False                           # needs node + npm
     private: list = field(default_factory=list)  # relative paths that must exist before this step (not made by earlier steps)
     inputs: list = field(default_factory=list)   # relative paths made by earlier steps that must exist before this one
+    skip_if: list = field(default_factory=list)  # relative paths: the step is also skipped when ANY of these exists (it only feeds that file)
     heavy: str = ""                              # a note shown in --list
     note: str = ""
 
@@ -120,7 +121,8 @@ def build_steps(package_date: str, review_data: str) -> list:
              [], inputs=[PRIV + "/manifest.csv"]),
         Step("pilot_pages", "Display copies (max 1600 px) of the 80 face-labelling pilot photos, for the face-labelling section.",
              [py("scripts/build_annotation_page.py")], outputs=[OUT + "/annotate/annotate.config.json"], collection=True,
-             inputs=[PRIV + "/manifest.csv", OUT + "/detections"], private=[PRIV + "/pilot_v1_frozen.csv", PRIV + "/blind_subset.csv"]),
+             inputs=[PRIV + "/manifest.csv", OUT + "/detections"], private=[PRIV + "/pilot_v1_frozen.csv", PRIV + "/blind_subset.csv"],
+             skip_if=[zip_rel], note="only feeds the review zip: skipped when that finished zip is already there (starter kit made with --with-package)"),
         Step("groups_set", "Choose the 'groups' face-labelling images by a fixed rule and write their display copies.",
              [py("scripts/build_groups_set.py")], outputs=[PRIV + "/groups_set.csv"], collection=True,
              inputs=[PRIV + "/manifest.csv", OUT + "/detections", PRIV + "/caption_leads.csv"],
@@ -142,6 +144,19 @@ def build_steps(package_date: str, review_data: str) -> list:
 
 def exists(rel) -> bool:
     return (ROOT / rel).exists()
+
+
+def is_done(s: Step) -> bool:
+    """The step's outputs are all there, or the finished file it only feeds is there."""
+    return (bool(s.outputs) and all(exists(o) for o in s.outputs)) or any(exists(o) for o in s.skip_if)
+
+
+def will_run(steps, redo=False, explicit=()) -> list:
+    """Steps (other than 'check') that would really execute. The model download is only needed when a step that uses the model will run."""
+    todo = [s for s in steps if s.name != "check" and (redo or not is_done(s))]
+    if not redo and "model" not in explicit and not any(s.model for s in todo):
+        todo = [s for s in todo if s.name != "model"]
+    return todo
 
 
 def python_ok() -> bool:
@@ -179,25 +194,30 @@ def problems_for(step: Step, redo_names=()) -> list:
     return out
 
 
-def check_everything(steps) -> int:
-    """The 'check' step: report every prerequisite once, never change anything. Returns the number of hard problems."""
+def check_everything(steps, todo=None) -> int:
+    """The 'check' step: report every prerequisite once, never change anything. Returns the number of hard problems.
+    Only what the steps that will really run need is required (todo): after a starter kit import, no model and no CV packages are needed
+    for the steps it covers. With nothing done yet, everything is required, as before."""
     bad = 0
+    if todo is None:
+        todo = [s for s in steps if s.name != "check"]
+    need = lambda attr: any(getattr(s, attr) for s in todo)
 
-    def line(ok, what, fix=""):
+    def line(ok, what, fix="", needed=True):
         nonlocal bad
-        print("   [%s] %s" % ("ok" if ok else "MISSING", what))
-        if not ok:
+        print("   [%s] %s" % ("ok" if ok else ("MISSING" if needed else "not needed"), what))
+        if not ok and needed:
             bad += 1
             if fix:
                 print("        " + fix.replace("\n", "\n        "))
 
     line(python_ok(), "Python >= 3.10 (this is %s)" % platform.python_version(), "On macOS use:  uv venv --python 3.11 .venv && source .venv/bin/activate")
-    line(bool(shutil.which("node") and shutil.which("npm")), "node + npm (20.19 or newer)", "Only needed to build the web front end (step webapp).")
-    line(all(have_module(m) for m in ("numpy", "cv2", "insightface")), "CV packages (numpy, opencv, insightface)", 'uv pip install -e ".[cv]"')
-    line(all(have_module(m) for m in ("fastapi", "uvicorn", "argon2")), "web packages (fastapi, uvicorn, argon2)", 'uv pip install -e ".[web]"')
-    line(COLLECTION.is_dir(), "photo folder '%s/'" % COLLECTION_NAME, NO_COLLECTION)
-    line(MODEL_FILE.exists(), "face model files (var/models)", NO_MODEL.format(rel=MODEL_FILE.relative_to(ROOT)))
-    priv_needed = sorted({p for s in steps for p in s.private})
+    line(bool(shutil.which("node") and shutil.which("npm")), "node + npm (20.19 or newer)", "Only needed to build the web front end (step webapp).", need("node"))
+    line(all(have_module(m) for m in ("numpy", "cv2", "insightface")), "CV packages (numpy, opencv, insightface)", 'uv pip install -e ".[cv]"', need("cv"))
+    line(all(have_module(m) for m in ("fastapi", "uvicorn", "argon2")), "web packages (fastapi, uvicorn, argon2)", 'uv pip install -e ".[web]"', need("web"))
+    line(COLLECTION.is_dir(), "photo folder '%s/'" % COLLECTION_NAME, NO_COLLECTION, need("collection"))
+    line(MODEL_FILE.exists(), "face model files (var/models)", NO_MODEL.format(rel=MODEL_FILE.relative_to(ROOT)), need("model"))
+    priv_needed = sorted({p for s in todo for p in s.private})
     for rel in priv_needed:
         line(exists(rel), "private file " + rel, NO_PRIVATE.format(rel=rel))
     line(shutil.which("swiftc") is not None, "swiftc (only for local caption OCR, macOS; skip it if you use the private bundle)")
@@ -305,20 +325,23 @@ def main(argv=None) -> int:
         i1 = names.index(a.stop) if a.stop else len(steps) - 1
         selected = steps[i0:i1 + 1]
 
+    todo = will_run(selected, a.redo, a.only or [])
     mode = "DRY RUN (nothing is executed)" if a.dry_run else "RUN"
     print("%s: %s" % (mode, " -> ".join(s.name for s in selected)))
     print("Photo folder: %s (read only)\n" % COLLECTION_NAME)
     for n, s in enumerate(selected, 1):
         print("[%d/%d] %s: %s" % (n, len(selected), s.name, s.title))
         if s.name == "check":
-            bad = check_everything(selected)
+            bad = check_everything(selected, todo)
             if bad and not a.dry_run:
                 print("\nStopped: fix the MISSING items above, then run again.")
                 return 2
             continue
-        done = bool(s.outputs) and all(exists(o) for o in s.outputs)
-        if done and not a.redo:
-            print("   skip: output already exists (%s). Use --redo to run it again." % s.outputs[0])
+        if not a.redo and is_done(s):
+            print("   skip: output already exists (%s). Use --redo to run it again." % (s.outputs[0] if s.outputs and all(exists(o) for o in s.outputs) else s.skip_if[0]))
+            continue
+        if s not in todo:
+            print("   skip: not needed (no step that uses it will run).")
             continue
         blockers = problems_for(s)
         if blockers:

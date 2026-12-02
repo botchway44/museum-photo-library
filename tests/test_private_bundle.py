@@ -130,6 +130,96 @@ class BundleTest(unittest.TestCase):
         B.import_bundle(self.out, root=dst, force=True)
         self.assertTrue((dst / "var/outputs/museum-review-test.zip").exists())
 
+    def add_kit_files(self):
+        d = self.src / "data" / "private"
+        (d / "manifest.config.json").write_text("{}")
+        (d / "dup_candidates.csv").write_text("a,b\n1,2\n")
+        (d / "groups_set.csv").write_text("image_id\nabc\n")
+        o = self.src / "var" / "outputs"
+        (o / "embeddings.npy").write_bytes(b"\x93NUMPYfake")
+        (o / "embeddings_index.csv").write_text("row,image_id\n0,abc\n")
+        (o / "detections").mkdir()
+        (o / "detections" / "abc.json").write_text('{"faces": [[1, 2, 3, 4]]}')
+        (o / "detections" / "_failures.csv").write_text("image_id\n")
+        (o / "detections" / "abc.jpg").write_bytes(b"\xff\xd8")          # must never go in
+        (o / "model.onnx").write_bytes(b"onnx")
+        (self.src / "var" / "review_data").mkdir()
+        (self.src / "var" / "review_data" / "review.sqlite3").write_bytes(b"SQLite")
+        (self.src / ".env").write_text("SECRET=1")
+
+    def test_default_bundle_has_no_kit_files(self):
+        self.add_kit_files()
+        m = B.build_bundle(self.out, root=self.src)
+        paths = [e["path"] for e in m["files"]]
+        self.assertFalse(m["starter_kit"])
+        self.assertFalse([p for p in paths if p.startswith("var/") or p.endswith(("manifest.csv", "dup_candidates.csv"))])
+        self.assertEqual({e["kind"] for e in m["files"]}, {"decisions"})
+
+    def test_starter_kit_contents_and_exclusions(self):
+        self.add_kit_files()
+        m = B.build_bundle(self.out, root=self.src, starter_kit=True)
+        paths = [e["path"] for e in m["files"]]
+        self.assertTrue(m["starter_kit"] and m["contains_derived_museum_data"])
+        self.assertIn("PRIVATE", m["notice"])
+        self.assertIn("face boxes", m["notice"])
+        for want in ("data/private/manifest.csv", "data/private/dup_candidates.csv", "data/private/groups_set.csv", "var/outputs/embeddings.npy",
+                     "var/outputs/embeddings_index.csv", "var/outputs/detections/abc.json", "var/outputs/detections/_failures.csv",
+                     "data/private/name_cleanup/mapping.json"):
+            self.assertIn(want, paths)
+        for bad in (".jpg", ".onnx", ".sqlite3", ".env", ".png", ".pyc", ".log"):
+            self.assertFalse([p for p in paths if p.endswith(bad)], bad)
+        self.assertFalse([p for p in paths if "review_data" in p])
+        self.assertEqual(len(paths), len(set(paths)))
+        with zipfile.ZipFile(self.out) as z:
+            self.assertIn("derived museum data", z.read(B.README_NAME).decode())
+        self.assertEqual(B.verify_bundle(self.out)["format"], B.FORMAT)
+
+    def test_kit_roundtrip_same_safety(self):
+        self.add_kit_files()
+        B.build_bundle(self.out, root=self.src, starter_kit=True)
+        dst = Path(self.tmp.name) / "kdst"
+        r = B.import_bundle(self.out, root=dst)
+        self.assertEqual((dst / "var/outputs/embeddings.npy").read_bytes(), b"\x93NUMPYfake")
+        self.assertTrue((dst / "var/outputs/detections/abc.json").is_file())
+        with self.assertRaises(B.BundleError) as cm:
+            B.import_bundle(self.out, root=dst)
+        self.assertIn("--force", str(cm.exception))
+        (dst / "var/outputs/embeddings_index.csv").write_text("changed")
+        r = B.import_bundle(self.out, root=dst, force=True, now=7)
+        self.assertIn("var/outputs/embeddings_index.csv", r["moved"])
+        old = list((dst / "data/private").glob("_replaced_by_import_*/var/outputs/embeddings_index.csv"))
+        self.assertEqual(old[0].read_text(), "changed")
+
+    def test_kit_tampering_and_bad_paths_refused(self):
+        self.add_kit_files()
+        B.build_bundle(self.out, root=self.src, starter_kit=True)
+        bad = Path(self.tmp.name) / "bad.zip"
+        with zipfile.ZipFile(self.out) as zi, zipfile.ZipFile(bad, "w") as zo:
+            for n in zi.namelist():
+                zo.writestr(n, b"tampered" if n.endswith("embeddings.npy") else zi.read(n))
+        with self.assertRaises(B.BundleError):
+            B.import_bundle(bad, root=Path(self.tmp.name) / "d")
+        for rel, kind in (("var/outputs/other.npy", "kit"), ("var/outputs/detections/x.jpg", "kit"), ("var/outputs/detections/../x.json", "kit"),
+                          ("data/private/x.npy", "kit"), ("var/review_data/review.sqlite3", "kit"), ("var/models/m.onnx", "kit")):
+            z = Path(self.tmp.name) / "u.zip"
+            if z.exists():
+                z.unlink()
+            m = dict(format=B.FORMAT, label=B.LABEL, files=[dict(path=rel, sha256=B.sha256_bytes(b"x"), bytes=1, kind=kind)])
+            with zipfile.ZipFile(z, "w") as zo:
+                zo.writestr("MANIFEST.json", json.dumps(m))
+                zo.writestr("files/" + rel, b"x")
+            with self.assertRaises(B.BundleError, msg=rel):
+                B.verify_bundle(z)
+
+    def test_kit_script_prints_private_notice(self):
+        self.add_kit_files()
+        r = subprocess.run([sys.executable, "scripts/export_private_bundle.py", "--root", str(self.src), "--out", str(self.out), "--starter-kit"],
+                           capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("derived museum data", r.stdout)
+        self.assertIn("PRIVATE", r.stdout)
+        self.assertIn("Northeastern", r.stdout)
+
     def test_scripts_end_to_end(self):
         run = lambda *a: subprocess.run([sys.executable, *a], capture_output=True, text=True, cwd=ROOT)
         r = run("scripts/export_private_bundle.py", "--root", str(self.src), "--out", str(self.out))

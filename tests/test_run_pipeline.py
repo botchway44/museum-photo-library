@@ -99,6 +99,65 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("never GitHub", msgs)
         self.assertIn("Missing input data/private/manifest.csv", msgs)
 
+    def test_kit_skips_covered_steps_without_model_or_photos(self):
+        """After a starter kit import: the covered steps are skipped, the model download is not required, photos are not required."""
+        with tempfile.TemporaryDirectory() as t:
+            old = (RP.ROOT, RP.COLLECTION, RP.MODEL_FILE)
+            RP.ROOT, RP.COLLECTION, RP.MODEL_FILE = Path(t), Path(t) / "no_photos", Path(t) / "no_model.onnx"
+            try:
+                steps = RP.build_steps(RP.DEFAULT_PACKAGE_DATE, RP.REVIEW_DATA)
+                for s in steps:
+                    for o in s.outputs:
+                        if not o.startswith(("webapp/", "var/review_data")):
+                            (Path(t) / o).parent.mkdir(parents=True, exist_ok=True)
+                            (Path(t) / o).write_text("x")
+                for rel in ("data/private/manifest.csv", RP.OUT + "/detections/a.json", RP.PRIV + "/pilot_v1_frozen.csv", RP.PRIV + "/blind_subset.csv"):
+                    (Path(t) / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (Path(t) / rel).write_text("x")
+                code, out = run("--dry-run")
+                self.assertEqual(code, 0, out)
+                for name in ("model", "manifest", "duplicates", "detect", "aliases", "leads", "links", "captions", "name_cleanup", "groups_set", "package"):
+                    block = out.split("] %s:" % name)[1].split("\n[")[0]
+                    self.assertIn("skip:", block, name)
+                self.assertNotIn("BLOCKED", out)
+                check = out.split("] webapp:")[0]
+                self.assertNotIn("[MISSING]", check)
+                self.assertIn("[not needed] face model files", check)
+                self.assertIn("[not needed] photo folder", check)
+            finally:
+                RP.ROOT, RP.COLLECTION, RP.MODEL_FILE = old
+
+    def test_pilot_pages_skipped_when_package_exists(self):
+        with tempfile.TemporaryDirectory() as t:
+            old = RP.ROOT
+            RP.ROOT = Path(t)
+            try:
+                s = {s.name: s for s in RP.build_steps("x", "d")}
+                self.assertFalse(RP.is_done(s["pilot_pages"]))
+                (Path(t) / "var/outputs").mkdir(parents=True)
+                (Path(t) / "var/outputs/museum-review-small-nb-x.zip").write_text("z")
+                self.assertTrue(RP.is_done(s["pilot_pages"]))
+            finally:
+                RP.ROOT = old
+
+    def test_normal_run_still_needs_everything(self):
+        """With nothing done, the model and the photo folder are still required (behaviour of a normal full run is unchanged)."""
+        with tempfile.TemporaryDirectory() as t:
+            old = (RP.ROOT, RP.COLLECTION, RP.MODEL_FILE)
+            RP.ROOT, RP.COLLECTION, RP.MODEL_FILE = Path(t), Path(t) / "no_photos", Path(t) / "no_model.onnx"
+            try:
+                steps = RP.build_steps("x", "d")
+                todo = RP.will_run(steps)
+                self.assertEqual([s.name for s in todo], [s.name for s in steps if s.name != "check"])
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    bad = RP.check_everything(steps, todo)
+                self.assertIn("[MISSING] photo folder", buf.getvalue())
+                self.assertIn("[MISSING] face model", buf.getvalue())
+                self.assertGreaterEqual(bad, 2)
+            finally:
+                RP.ROOT, RP.COLLECTION, RP.MODEL_FILE = old
+
     def test_stops_on_first_failure(self):
         with tempfile.TemporaryDirectory() as t:
             old = (RP.build_steps, RP.ROOT)

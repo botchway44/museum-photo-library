@@ -36,6 +36,24 @@ DECISION_FILES = [
     "data/private/caption_leads.csv",
     "data/private/caption_names.csv",
 ]
+# Starter kit (--starter-kit): the DERIVED data of the slow steps, so a teammate can skip them. Names, collection paths, face boxes and face
+# embeddings (biometric): PRIVATE. Still no photographs, no model weights, no database, no answers, no accounts, no .env.
+KIT_DATA_FILES = [
+    "data/private/manifest.csv", "data/private/manifest.config.json",
+    "data/private/dup_candidates.csv", "data/private/dup_decisions_template.csv",
+    "data/private/person_aliases_auto.csv", "data/private/person_aliases_auto.csv.config.json",
+    "data/private/person_alias_suggestions.csv", "data/private/person_alias_candidates.csv",
+    "data/private/people_leads.csv", "data/private/people_leads.config.json",
+    "data/private/face_suggestions.csv", "data/private/link_edges.csv", "data/private/same_photo_pairs.csv",
+    "data/private/face_links.csv", "data/private/face_links.config.json", "data/private/link_components.csv",
+    "data/private/caption_leads.csv.config.json", "data/private/caption_names.csv.config.json",
+    "data/private/groups_set.csv", "data/private/groups_set.config.json", "data/private/pilot.csv", "data/private/pilot.config.json",
+]
+KIT_NPY = "var/outputs/embeddings.npy"
+KIT_VAR_FILES = [KIT_NPY, "var/outputs/embeddings_index.csv"]
+KIT_DETECTIONS_DIR = "var/outputs/detections"  # one small .json per photo (face boxes, no pixels), plus _config.json and _failures.csv
+KIT_NOTICE = ("This starter kit contains derived museum data: names, collection file names, face boxes, face embeddings (face numbers) and, "
+              "with the package, thumbnails of museum photographs. It is PRIVATE.")
 FORBIDDEN_SUFFIX = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp", ".gif", ".heic", ".sqlite", ".sqlite3", ".db", ".onnx", ".npy", ".pt", ".pth", ".env"}
 MAX_FILE_BYTES = 64 * 1024 * 1024
 ALLOWED_DEST_PREFIX = ("data/private/",)
@@ -66,7 +84,11 @@ def safe_rel(rel: str) -> str:
 
 
 def dest_allowed(rel: str) -> bool:
-    return rel.startswith(ALLOWED_DEST_PREFIX) or (rel.startswith("var/outputs/") and rel.count("/") == 2 and rel.endswith(".zip"))
+    if rel.startswith(ALLOWED_DEST_PREFIX):
+        return True
+    if rel.startswith("var/outputs/") and rel.count("/") == 2 and (rel.endswith(".zip") or rel in KIT_VAR_FILES):
+        return True
+    return rel.startswith(KIT_DETECTIONS_DIR + "/") and rel.count("/") == 3 and rel.endswith((".json", ".csv"))
 
 
 def collect_decision_files(root: Path = ROOT) -> list:
@@ -86,12 +108,24 @@ def collect_decision_files(root: Path = ROOT) -> list:
     return found
 
 
-def build_bundle(out: Path, root: Path = ROOT, package: Path | None = None, now: float | None = None) -> dict:
+def collect_kit_files(root: Path = ROOT) -> list:
+    """Relative paths (posix) of the derived data files of the starter kit that exist under root (the decision files are separate)."""
+    found = [rel for rel in KIT_DATA_FILES + KIT_VAR_FILES if (root / rel).is_file()]
+    d = root / KIT_DETECTIONS_DIR
+    if d.is_dir():
+        found += [p.relative_to(root).as_posix() for p in sorted(d.iterdir()) if p.is_file() and p.suffix.lower() in (".json", ".csv")]
+    return found
+
+
+def build_bundle(out: Path, root: Path = ROOT, package: Path | None = None, now: float | None = None, starter_kit: bool = False) -> dict:
     """Write the bundle zip. Returns the manifest dict. Refuses an existing output file and any image/database/model-like file."""
     out = Path(out)
     if out.exists():
         raise BundleError("%s already exists; choose another name (nothing is overwritten)" % out)
     files = [(rel, root / rel, "decisions") for rel in collect_decision_files(root)]
+    if starter_kit:
+        have = {rel for rel, _, _ in files}
+        files += [(rel, root / rel, "kit") for rel in collect_kit_files(root) if rel not in have]
     if package is not None:
         package = Path(package)
         if not package.is_file() or package.suffix.lower() != ".zip":
@@ -101,15 +135,22 @@ def build_bundle(out: Path, root: Path = ROOT, package: Path | None = None, now:
         raise BundleError("nothing to export: %s is missing or empty" % (root / NC_DIR))
     entries = []
     for rel, p, kind in files:
-        if p.suffix.lower() in FORBIDDEN_SUFFIX or (kind == "decisions" and p.stat().st_size > MAX_FILE_BYTES):
+        if (p.suffix.lower() in FORBIDDEN_SUFFIX and not (kind == "kit" and rel == KIT_NPY)) or (kind != "package" and p.stat().st_size > MAX_FILE_BYTES):
             raise BundleError("refusing %s (image, database, model or too large)" % rel)
         entries.append(dict(path=rel, sha256=sha256_file(p), bytes=p.stat().st_size, kind=kind))
     manifest = dict(format=FORMAT, label=LABEL, created_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now if now is not None else time.time())),
-                    contains_photo_thumbnails=package is not None, files=entries)
+                    contains_photo_thumbnails=package is not None, starter_kit=bool(starter_kit),
+                    contains_derived_museum_data=bool(starter_kit), files=entries)
+    if starter_kit:
+        manifest["notice"] = KIT_NOTICE
     readme = (LABEL + "\n\nThis zip holds cleaned-up names, the judge's and the curators' decisions, and (only if the manifest says\n"
               "contains_photo_thumbnails: true) a review package with small thumbnails of museum photographs.\n"
               "It holds no original photographs. It is for the project team only. Do not post it, commit it or put it in a shared drive.\n"
               "Unpack it with:  python scripts/import_private_bundle.py <this file>\nSee docs/SHARING.md.\n")
+    if starter_kit:
+        readme += "\n" + KIT_NOTICE + "\nIt is a STARTER KIT: it lets the pipeline skip detection and the other slow steps. The museum photographs, the museum\n" \
+                  "archive, the face model, databases, answers and accounts are NOT in it. Only named teammates, on a Northeastern drive, with\n" \
+                  "the museum's / instructor's permission. Never GitHub.\n"
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".part")
     try:
@@ -153,7 +194,8 @@ def verify_bundle(path: Path) -> dict:
             rel = safe_rel(e["path"])
             if not dest_allowed(rel):
                 raise BundleError("bundle wants to write outside data/private/ (and var/outputs/*.zip): %s" % rel)
-            if Path(rel).suffix.lower() in FORBIDDEN_SUFFIX and e.get("kind") != "package":
+            kit_npy = e.get("kind") == "kit" and rel == KIT_NPY
+            if Path(rel).suffix.lower() in FORBIDDEN_SUFFIX and e.get("kind") != "package" and not kit_npy:
                 raise BundleError("bundle holds a forbidden file type: %s" % rel)
             listed[PREFIX + rel] = e
         names = set(z.namelist())

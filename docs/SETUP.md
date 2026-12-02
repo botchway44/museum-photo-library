@@ -45,6 +45,11 @@ is alive: `curl http://127.0.0.1:8770/healthz`. Ctrl-C stops it and deletes the 
    It refuses to overwrite files you already have (`--force` moves the old ones aside). Without it, steps that need the judged names or the
    frozen pilot list stop with a message that says what is missing; the AI judging of names cannot be re-made by a script.
 
+**Shortcut: the starter kit.** If the project owner sends a *starter kit* (a bundle with the derived data, see docs/SHARING.md; named teammates only,
+private channel), run `just full path/to/starter-kit-....zip`. It imports the kit, then the pipeline skips detection and every other step
+the kit covers and does not ask for the face model. With a kit that includes the package (`--with-package`) nothing needs the photos any more;
+without it only `pilot_pages` and `package` do. Check first with `python scripts/run_pipeline.py --dry-run`. Project owner: `just kit` makes it.
+
 ### Run
 
 ```sh

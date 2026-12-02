@@ -35,7 +35,7 @@ just full path/to/private-bundle.zip
 ```
 
 That unpacks the archive if needed (after checking its checksum), installs everything, imports the cleaned names and decisions, and runs every data step in order (steps already done are skipped; it
-stops at the first problem and says what to do). The individual steps are in `scripts/run_pipeline.py --list`.
+stops at the first problem and says what to do). The individual steps are in `scripts/run_pipeline.py --list`. With a private **starter kit** instead of the plain bundle (`just full path/to/starter-kit.zip`, from the project owner, named teammates only), detection and the other slow steps are skipped; see [docs/SHARING.md](docs/SHARING.md).
 
 ## Requirements
 
