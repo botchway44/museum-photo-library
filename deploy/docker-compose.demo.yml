@@ -1,0 +1,11 @@
+# One command for teammates (no museum photos needed):  docker compose -f deploy/docker-compose.demo.yml up --build
+# Then open http://localhost:8770/app/  (logins are printed in the log). Ctrl-C stops it and deletes everything.
+services:
+  demo:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.demo
+    environment:
+      RIG_HOST: "0.0.0.0"
+    ports:
+      - "127.0.0.1:8770:8770"

@@ -10,41 +10,32 @@ about how accurately it identifies anyone. A photograph set aside as "blind" is 
 
 How it fits together: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Setting up step by step: [docs/SETUP.md](docs/SETUP.md).
 
-## Start here: pick A or B
+## Start here (one command)
 
-### A. Try it in 5 minutes (no museum photos needed)
-
-Uses made-up faces and invented names. No model download, no internet after the install.
+**Try it, no museum photos needed** (made-up faces and names, nothing to download):
 
 ```sh
-git clone <this repository> && cd <folder>
-uv venv --python 3.11 .venv && source .venv/bin/activate     # uv: https://docs.astral.sh/uv/
-uv pip install -e ".[web]"
-(cd webapp && npm ci && npm run build)                          # Node 20.19 or newer
-python scripts/demo_server.py --port 8770
+docker compose -f deploy/docker-compose.demo.yml up --build     # needs only Docker
 ```
 
-Open http://127.0.0.1:8770/app/ and sign in with a user and password the script prints (reviewer `review1`, admin `boss`). Ctrl-C stops
-it and deletes the demo data.
-
-### B. The full pipeline on the real collection
-
-You need the museum photos and (for the exact same results as the team) the private bundle. Both are obtained privately, see
-"What is never shared" below and [docs/SHARING.md](docs/SHARING.md).
+or, without Docker (needs [just](https://github.com/casey/just), uv and Node 20.19+):
 
 ```sh
-uv venv --python 3.11 .venv && source .venv/bin/activate
-uv pip install -e ".[cv,web]"
-# 1. put the photo folder "Brick Store Museum--Experiential Project Fall _26/" in the repository root (read only; never edited)
-# 2. optional but recommended: unpack the team's private bundle (cleaned names and decisions)
-python scripts/import_private_bundle.py path/to/private-bundle.zip
-python scripts/run_pipeline.py --list          # the steps in order
-python scripts/run_pipeline.py --dry-run       # the exact commands, nothing executed
-python scripts/run_pipeline.py                 # runs everything; a step whose output exists is skipped; stops at the first failure
+just demo
 ```
 
-The last steps build the review package and import it into a local database (`var/review_data`). Then create a user and serve it, as
-printed at the end of the run (details in docs/SETUP.md). With Docker instead: [docs/DEPLOY.md](docs/DEPLOY.md).
+Open http://127.0.0.1:8770/app/ and sign in with a login the command prints (reviewer `review1`, admin `boss`). Ctrl-C stops it and deletes
+the demo data.
+
+**The real collection** (needs the museum photos and the team's private bundle, both obtained privately, see "What is never shared" and
+[docs/SHARING.md](docs/SHARING.md)): put the photo folder in the repository root, then
+
+```sh
+just full path/to/private-bundle.zip
+```
+
+That installs everything, imports the cleaned names and decisions, and runs every data step in order (steps already done are skipped; it
+stops at the first problem and says what to do). The individual steps are in `scripts/run_pipeline.py --list`.
 
 ## Requirements
 

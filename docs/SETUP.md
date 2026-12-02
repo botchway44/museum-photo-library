@@ -1,5 +1,7 @@
 # Setting up (for a teammate who just cloned the repository)
 
+**Shortest way:** `docker compose -f deploy/docker-compose.demo.yml up --build` (demo, only Docker needed) or `just demo` / `just full <bundle.zip>`. The steps below are the long version of the same thing.
+
 Two paths. A needs nothing private and takes about 5 minutes. B reproduces the real data work and needs two private things (the photos
 and, ideally, the private bundle). Commands are run from the repository root.
 

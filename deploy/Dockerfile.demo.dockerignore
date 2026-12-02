@@ -1,0 +1,12 @@
+.git
+.venv
+**/node_modules
+webapp/dist
+var
+data
+Brick Store Museum--Experiential Project Fall _26
+*.zip
+*.sqlite3
+.env
+.env.*
+**/__pycache__

@@ -63,7 +63,7 @@ class Rig:
         self.cli("import-package", str(self.pkg))
         port = free_port()
         self.base = "http://127.0.0.1:%d" % port
-        cmd = [sys.executable, str(ROOT / "tests" / self.server_script), str(port)] if self.server_script else [sys.executable, "-m", "review_server", "--data-dir", str(self.data_dir), "serve", "--port", str(port)]
+        cmd = [sys.executable, str(ROOT / "tests" / self.server_script), str(port)] if self.server_script else [sys.executable, "-m", "review_server", "--data-dir", str(self.data_dir), "serve", "--port", str(port)] + (["--host", os.environ["RIG_HOST"]] if os.environ.get("RIG_HOST") else [])
         self.srv = subprocess.Popen(cmd, cwd=ROOT, env=self.env, stdout=subprocess.DEVNULL, stderr=open(self.log, "wb"))
         for _ in range(100):
             try:

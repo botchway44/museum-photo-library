@@ -1,0 +1,26 @@
+# Install just once:  brew install just     Then:  just        (shows this list)
+default:
+    @just --list
+
+# Try the app with made-up data. No museum photos, nothing else to set up. Needs uv and Node.
+demo:
+    uv venv --python 3.11 .venv -q
+    uv pip install -q -e ".[web]"
+    cd webapp && npm ci --no-audit --no-fund && npm run build
+    .venv/bin/python scripts/demo_server.py --port 8770
+
+# Same demo with Docker only (no Python or Node needed)
+demo-docker:
+    docker compose -f deploy/docker-compose.demo.yml up --build
+
+# The real thing: needs the museum photos folder and the private bundle (see docs/SHARING.md). Pass the bundle once:  just full ~/Downloads/bundle.zip
+full bundle="":
+    uv venv --python 3.11 .venv -q
+    uv pip install -q -e ".[cv,web]"
+    cd webapp && npm ci --no-audit --no-fund && npm run build
+    {{ if bundle != "" { ".venv/bin/python scripts/import_private_bundle.py " + bundle } else { "true" } }}
+    .venv/bin/python scripts/run_pipeline.py
+
+# Run the checks
+test:
+    .venv/bin/python -m unittest discover -s tests -v

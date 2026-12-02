@@ -1,0 +1,21 @@
+# DEMO image: made-up data only, no museum photos, no model. Run from the repo root:  docker compose -f deploy/docker-compose.demo.yml up --build
+FROM node:22-slim AS webapp
+WORKDIR /w
+COPY webapp/package.json webapp/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY webapp/ ./
+RUN npm run build
+
+FROM python:3.11-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app
+WORKDIR /app
+COPY deploy/requirements-web.txt /tmp/r.txt
+RUN pip install --no-cache-dir -r /tmp/r.txt "httpx>=0.27,<1"
+COPY pyproject.toml ./
+COPY museum_backend ./museum_backend
+COPY cv_experiments ./cv_experiments
+COPY review_server ./review_server
+COPY tests ./tests
+COPY scripts/demo_server.py ./scripts/demo_server.py
+COPY --from=webapp /w/dist ./webapp/dist
+CMD ["python", "scripts/demo_server.py", "--port", "8770", "--seconds", "86400"]
