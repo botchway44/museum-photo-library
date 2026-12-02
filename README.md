@@ -39,14 +39,6 @@ just demo          # needs just, uv and Node 20.19+; or:  docker compose -f depl
 
 Open http://127.0.0.1:8770/app/ and sign in with a login the command prints (reviewer `review1`, admin `boss`). Ctrl-C stops it and deletes the demo data.
 
-The demo shows drawn pictures and invented names (nothing from the museum):
-
-| | | |
-|---|---|---|
-| ![Demo sign-in](docs/img/01-sign-in.png) | ![Demo home](docs/img/02-home.png) | ![Demo same person](docs/img/03-same-person.png) |
-| ![Demo name from photo](docs/img/04-face-labelling.png) | ![Demo browse](docs/img/05-browse.png) | ![Demo photograph](docs/img/06-photograph.png) |
-| ![Demo look-alike map](docs/img/07-look-alike-map.png) | ![Demo family](docs/img/08-family.png) | |
-
 ## Using the starter kit
 
 The **starter kit** is a private zip (about 88 MB) with the cleaned names, the decisions people made, and the slow computer steps already done, so you do not wait for face detection. It contains museum data. It comes **from the team's drive, never from GitHub**, and only named teammates get it. Do not upload it anywhere or paste it into an AI chat.

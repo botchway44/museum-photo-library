@@ -391,9 +391,9 @@ def run(c, base, cfg, check):
     gear = c.ev("(function(){var b=Array.from(document.querySelectorAll('.kiosk-bottom button')).filter(function(x){return x.getAttribute('aria-label')==='Settings'})[0];return {has:!!(b&&b.querySelector('path.icon-gear')), rays:b?b.querySelectorAll('svg path').length:0}})()")
     check("the Settings button in the bottom bar is a gear (cog), not a sun", gear["has"], str(gear))
     badge = c.ev("(function(){var e=document.querySelector('.kiosk-count');return e?getComputedStyle(e).backgroundColor:null})()")
-    check("the notification count badge is solid ink (no yellow anywhere)", badge in (None, "rgb(17, 20, 24)"), str(badge))
+    check("the notification count badge is the blue accent (no yellow anywhere)", badge in (None, "rgb(26, 68, 189)"), str(badge))
     here = c.ev("(function(){var e=document.querySelector('.kiosk-tool.here');return e?getComputedStyle(e,'::after').backgroundColor:null})()")
-    check("the active bottom-bar tool has a near-black underline (not blue, not gold)", here in (None, "rgb(17, 20, 24)"), str(here))
+    check("the active bottom-bar tool has a blue underline (the accent)", here in (None, "rgb(26, 68, 189)"), str(here))
     check("the palette is on screen: near-white page, white bars and tiles, near-black text, ONE blue primary pill with white text", base_look["ok"], str(base_look))
     for name, ratio in base_look["ratios"].items():
         check("live contrast %s is at least 7:1 (%.2f)" % (name, ratio), ratio >= 7, str(ratio))

@@ -100,11 +100,12 @@ describe('WCAG contrast from the tokens', () => {
     const app = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8');
     expect(css + app).not.toMatch(/--mp-yellow|#FFD400/i);
     expect(app).toMatch(/\.kiosk-count \{[^}]*background: var\(--mp-ink\)[^}]*color: var\(--mp-white\)[^}]*2px solid var\(--mp-white\)/);
+    expect(app).toMatch(/\.kiosk-count \{ background: var\(--mp-blue\); \}/);  // the accent pass makes the badge blue
   });
-  it('the blue accent is used only for the primary button, the focus ring, the active tab, the caret and the chosen name option', () => {
+  it('the blue accent marks state only: primary button, focus ring, active tab, selected states, count badge', () => {
     const app = readFileSync(resolve(__dirname, '../styles/app.css'), 'utf8').split('\n');
     const lines = app.filter(l => /var\(--mp-blue(-deep)?\)/.test(l)).map(l => l.trim().split(' {')[0]);
-    for (const sel of lines) expect(sel, sel).toMatch(/astryx-button\[data-variant="primary"\]|focus|\[role="tab"\]|astryx-text|caret|nc-opt\.on|itile\.on|tablist|ex-select|astryx-selector/);
+    for (const sel of lines) expect(sel, sel).toMatch(/astryx-button\[data-variant="primary"\]|focus|\[role="tab"\]|astryx-text|caret|nc-opt\.on|itile\.on|tablist|ex-select|astryx-selector|kiosk-(tool|count)|rv-ans|side-nav|progress-bar|radiogroup|aria-pressed/);
   });
 });
 

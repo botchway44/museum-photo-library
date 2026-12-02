@@ -599,7 +599,7 @@ body { color: var(--mp-ink); }
 .kiosk-bottom { background: var(--mp-paper); border-top: 1px solid var(--mp-line); }
 .kiosk-top button, .kiosk-bottom button { color: var(--mp-ink); }
 .kiosk-tool { position: relative; }
-.kiosk-tool.here::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 3px; height: 0.28rem; border-radius: 9999px; background: var(--mp-ink); }
+.kiosk-tool.here::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 3px; height: 0.28rem; border-radius: 9999px; background: var(--mp-blue); }
 .kiosk-count { background: var(--mp-ink); color: var(--mp-white); border: 2px solid var(--mp-white); box-sizing: border-box; }   /* the count badge: solid ink, white text, white ring against the bar */
 
 /* buttons: primary = a blue pill with white text; secondary = a white pill with a clear line; ghost = text only. The tokens do the switching. */
@@ -617,7 +617,7 @@ dialog button:focus-visible { outline: 3px solid var(--mp-blue); outline-offset:
 
 /* progress: a neutral ink fill on a quiet track (green when finished); the number beside it carries the meaning */
 .astryx-progress-bar-track { background: var(--mp-page-2) !important; box-shadow: inset 0 0 0 1px var(--mp-line); }
-.astryx-progress-bar-fill, .astryx-progress-bar-fill[data-variant] { background: var(--mp-ink) !important; }
+.astryx-progress-bar-fill, .astryx-progress-bar-fill[data-variant] { background: var(--mp-blue) !important; }
 .astryx-progress-bar-fill[data-variant="success"] { background: var(--mp-green-ink) !important; }
 
 /* inputs: white, ink text, a clear pill line, a blue focus ring */
@@ -650,7 +650,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .menu-drawer { background: var(--mp-paper) !important; color: var(--mp-ink); }
 .menu-sec { position: relative; }
 .menu-sec::before { content: none; }   /* no coloured marker: the section heading carries the name */
-.astryx-side-nav-item[data-selected] { background: var(--mp-ink) !important; color: var(--mp-white) !important; }
+.astryx-side-nav-item[data-selected] { background: var(--mp-blue) !important; color: var(--mp-white) !important; }
 .astryx-side-nav-item[data-selected] * { color: var(--mp-white) !important; }
 
 /* the notification sheet (right drawer) is paper too */
@@ -694,10 +694,10 @@ kbd { background: var(--mp-page-2); color: var(--mp-ink); border-color: var(--mp
 /* review answers: a soft green yes and a soft red no, each with a coloured line AND its words; an outline for not sure. The chosen one is solid ink with a tick. */
 .rv-ans.good:not(.sel) { background: var(--mp-green-soft) !important; color: var(--mp-ink) !important; box-shadow: inset 0 0 0 2px var(--mp-green-ink) !important; }
 .rv-ans.bad:not(.sel) { background: var(--mp-red-soft) !important; color: var(--mp-ink) !important; box-shadow: inset 0 0 0 2px var(--mp-red-ink) !important; }
-.rv-ans.sel { background: var(--mp-ink) !important; color: var(--mp-white) !important; box-shadow: none !important; }
+.rv-ans.sel { background: var(--mp-blue) !important; color: var(--mp-white) !important; box-shadow: none !important; }
 .rv-ans.sel::before { content: '✓ '; }
 /* any chosen toggle (a pressed button, a chip, a page choice) is solid ink with a tick, so it never relies on colour alone */
-.astryx-button[data-variant="primary"][aria-pressed="true"] { background: var(--mp-ink); color: var(--mp-white); }
+.astryx-button[data-variant="primary"][aria-pressed="true"] { background: var(--mp-blue); color: var(--mp-white); }
 .astryx-button[aria-pressed="true"]::before { content: '✓\00a0'; font-weight: 800; }
 .rv-ans.sel[aria-pressed="true"]::before { content: '✓\00a0'; }
 .rv-ans[aria-pressed="true"]::after, .rv-faces .astryx-button::after { content: none; }
@@ -725,7 +725,7 @@ kbd { background: var(--mp-page-2); color: var(--mp-ink); border-color: var(--mp
 /* segmented controls (Role choice): a quiet track, the chosen one solid ink with its word and a tick */
 [role="radiogroup"] { background: var(--mp-page-2) !important; border-color: var(--mp-field-line) !important; }
 [role="radiogroup"] [role="radio"] { color: var(--mp-ink) !important; background: transparent !important; }
-[role="radiogroup"] [role="radio"][aria-checked="true"], [role="radiogroup"] [role="radio"][data-selected], [role="radiogroup"] [role="radio"][data-state="checked"] { background: var(--mp-ink) !important; color: var(--mp-white) !important; }
+[role="radiogroup"] [role="radio"][aria-checked="true"], [role="radiogroup"] [role="radio"][data-selected], [role="radiogroup"] [role="radio"][data-state="checked"] { background: var(--mp-blue) !important; color: var(--mp-white) !important; }
 [role="radiogroup"] [role="radio"][aria-checked="true"]::before { content: '✓\00a0'; font-weight: 800; }
 
 /* tabs (the Astryx tab strip): the active tab is bold with a thick blue line under it, the others are plain */
@@ -1037,3 +1037,5 @@ kbd { background: var(--mp-page-2); color: var(--mp-ink); border-color: var(--mp
 .ex-pop:has(.nc-pop) > .kiosk-actions, .kiosk-dialog:has(.nc-pop) > .kiosk-actions { position: static; box-shadow: none !important; padding-top: 0.75rem; }
 /* the Photograph page's side column keeps its scroll to itself */
 .ex-photo-side { overscroll-behavior: contain; }
+/* The accent marks STATE only (selected, active, primary, focus, the count badge); chrome (outlines, icons, dots) stays ink. */
+.kiosk-count { background: var(--mp-blue); }
