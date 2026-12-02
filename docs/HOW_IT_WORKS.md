@@ -2,6 +2,8 @@
 
 Written for the project owner. No jargon without an explanation. Where a fact comes from a file, the file is named so you can check it.
 
+To run it yourself: docs/SETUP.md (a demo with made-up data, or the whole pipeline with `scripts/run_pipeline.py`). What may be shared with whom: docs/SHARING.md.
+
 ## 1. The goal in one paragraph
 
 The Brick Store Museum has about 2,140 scanned old photographs (portraits, albums, group pictures). The project asks: **can a computer help the museum work out who is in them?** A computer program makes guesses. People at the museum check the guesses. Only what people confirm counts as true. The computer's guesses are never treated as facts.

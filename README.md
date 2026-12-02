@@ -1,52 +1,93 @@
 # Museum Photo Library
 
-A local desktop application for reviewing historical photographs and curator-confirmed identities. CV experiments first; Electron + React + TypeScript is the eventual desktop interface.
+A private tool for a local history museum. It helps staff and volunteers look through about 2,100 historical photographs, see which
+faces might be the same person, and record what they know. It has three parts: a **data pipeline** that prepares the photographs, a **review
+web app** (React front end plus a small Python server) where people answer questions, and **exports** of those answers.
 
-## Current priority
+**The one rule: only answers that people confirm count as truth.** Everything the computer produces is a proposal: face detections, "looks
+like" suggestions, names read from captions, and name clean-ups judged by an AI. None of it is ground truth, and this project makes no claim
+about how accurately it identifies anyone. A photograph set aside as "blind" is shown without any computer help.
 
-Validate face detection and recognition on verified museum photographs before expanding the application. Follow [the experiment protocol](docs/EXPERIMENTS.md). The catalog below is supporting code; API, job queue and desktop work are deferred until feasibility is assessed.
+How it fits together: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Setting up step by step: [docs/SETUP.md](docs/SETUP.md).
 
-## Implemented
+## Start here: pick A or B
 
-- Python library and command-line interface.
-- SQLite schema version 1 with stable photo IDs and source provenance.
-- SHA-256 duplicate detection, managed byte-preserving originals, and paginated listing.
-- JPG, JPEG, PNG, BMP, TIFF, and WebP import; full frame decoding for validation.
-- Repeatable imports, per-file failure reporting, and original recovery by reimport.
+### A. Try it in 5 minutes (no museum photos needed)
 
-No face recognition, identity labeling, HTTP service, Electron application, or model downloads are implemented yet. Imports are synchronous; rerunning an interrupted import skips previously cataloged content through deduplication. Detection and recognition experiments are the next work.
-
-## Run from this folder
-
-Python 3.10+ is required (the system `python3` on macOS is 3.9; use 3.11 via uv). For an isolated environment with the CV dependencies:
+Uses made-up faces and invented names. No model download, no internet after the install.
 
 ```sh
-uv venv --python 3.11 .venv
-source .venv/bin/activate
-uv pip install -e ".[cv,notebook]"
-python -m cv_experiments.env_check --download   # fetches buffalo_l into var/models, verifies checksums
-python -m museum_backend.cli --library var/library import "Brick Store Museum--Experiential Project Fall _26"
-python -m museum_backend.cli --library var/library stats
-python -m museum_backend.cli --library var/library list --limit 10
-python -m unittest discover -s tests -v
+git clone <this repository> && cd <folder>
+uv venv --python 3.11 .venv && source .venv/bin/activate     # uv: https://docs.astral.sh/uv/
+uv pip install -e ".[web]"
+(cd webapp && npm ci && npm run build)                          # Node 20.19 or newer
+python scripts/demo_server.py --port 8770
 ```
 
-Import copies originals and therefore needs additional disk space. The input collection is never edited. The library directory contains the database and managed originals; back it up together while the application is closed. Image content is private project data and excluded from source control.
+Open http://127.0.0.1:8770/app/ and sign in with a user and password the script prints (reviewer `review1`, admin `boss`). Ctrl-C stops
+it and deletes the demo data.
 
-See [the build plan](docs/BUILD_PLAN.md) for the task breakdown, [the plan](docs/PLAN.md), [desktop contract](docs/DESKTOP_CONTRACT.md), and [Claude handoff](docs/HANDOFF.md).
+### B. The full pipeline on the real collection
 
-## React front end (webapp/)
-
-The review web app is ONE app: the React 19 + Astryx design system front end (TypeScript, Vite) in `webapp/`, served by the FastAPI server at `/app/`. The site root `/` and every address of the old plain-HTML pages (`home.html`, `review.html?task=...`, `annotate.html`, `team.html`, `admin.html`, ...) redirect to the matching `/app/...` screen (`review_server/legacy.py`); the old pages themselves are gone. `/api`, `/media` and `/healthz` are unchanged, and the offline review package and annotation page (`cv_experiments`) are untouched. The app has ONE colour theme (a warm off-white page with near-black text, white cards, the museum photographs carry the colour, and one blue accent for the primary action, the focus ring and the active tab; no light / dark switch). The whole palette is the `--mp-*` block at the top of `webapp/src/theme/skin.css`; `npm test` checks contrast from it (7:1 for body text). Accessibility: [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) (axe-core and scripted checks of every screen; what is and is not verified). Details: the "React front end" and "One colour theme" sections of [docs/HANDOFF.md](docs/HANDOFF.md).
+You need the museum photos and (for the exact same results as the team) the private bundle. Both are obtained privately, see
+"What is never shared" below and [docs/SHARING.md](docs/SHARING.md).
 
 ```sh
-cd webapp
-npm ci                 # Node 20.19+ (the Docker build uses Node 22)
-npm test               # Vitest unit tests
-npm run build          # type-check + build into webapp/dist (served at /app/ when it exists)
-# Dev server with hot reload, proxying /api, /media and the old page addresses (they redirect) to a running review server:
-.venv/bin/python -m review_server serve --port 8000        # in another terminal, from the repo root (REVIEW_INSECURE_COOKIES=1 for http)
-npm run dev                                                 # http://localhost:5173/app/  (REVIEW_DEV_SERVER=http://host:port to point elsewhere)
+uv venv --python 3.11 .venv && source .venv/bin/activate
+uv pip install -e ".[cv,web]"
+# 1. put the photo folder "Brick Store Museum--Experiential Project Fall _26/" in the repository root (read only; never edited)
+# 2. optional but recommended: unpack the team's private bundle (cleaned names and decisions)
+python scripts/import_private_bundle.py path/to/private-bundle.zip
+python scripts/run_pipeline.py --list          # the steps in order
+python scripts/run_pipeline.py --dry-run       # the exact commands, nothing executed
+python scripts/run_pipeline.py                 # runs everything; a step whose output exists is skipped; stops at the first failure
 ```
 
-Browser end-to-end tests (need a built `webapp/dist` and Chrome): `.venv/bin/python -W ignore -m unittest discover -s tests -p "test_webapp_*_e2e.py"` (shell and Home, review tasks, Browse / Photo / map / Family, Face labelling, Team and Admin, Find faces).
+The last steps build the review package and import it into a local database (`var/review_data`). Then create a user and serve it, as
+printed at the end of the run (details in docs/SETUP.md). With Docker instead: [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Requirements
+
+- Python 3.10 or newer. The system `python3` on macOS is 3.9, so use [uv](https://docs.astral.sh/uv/) with Python 3.11.
+- Node 20.19 or newer (only to build `webapp/`).
+- Docker (optional, for the local or hosted stack in `deploy/`).
+- Google Chrome (only for the browser tests).
+- Path B: about 3 GB free disk, and a Mac if you want to redo the caption reading yourself (Apple Vision OCR; otherwise take
+  `caption_leads.csv` from the private bundle).
+
+## Tests
+
+```sh
+python -m unittest discover -s tests                         # the whole suite (long; includes browser tests that need Chrome and webapp/dist)
+python -m unittest tests.test_private_bundle tests.test_run_pipeline tests.test_manifest tests.test_name_cleanup    # quick check
+(cd webapp && npm test)                                      # front-end unit tests
+```
+
+## Folder map
+
+| Folder | What is in it |
+|---|---|
+| `scripts/` | command-line steps: `run_pipeline.py` (runs them all), `demo_server.py`, `build_*`, `export/import_private_bundle.py` |
+| `cv_experiments/` | the library behind the scripts (manifest, duplicates, detection, linking, name clean-up, package builder) |
+| `review_server/` | the FastAPI server, database, API and login; `data/album_display_names.json` (committed) |
+| `webapp/` | the React front end, built into `webapp/dist` and served at `/app/` |
+| `museum_backend/` | the first catalogue library and `museum-library` command (SQLite, import of originals) |
+| `deploy/` | Dockerfile, compose files, Caddy for a small server |
+| `docs/` | how it works, setup, sharing, admin guide, name clean-up, API notes, history (`HANDOFF.md`) |
+| `tests/` | unit, server and browser tests (synthetic data only) |
+| `data/private/`, `var/` | YOUR private working data and outputs: git-ignored, never committed |
+
+## What is never shared
+
+Museum photographs, the photo archive and its `.sha256`, `data/private/` (manifests, names, decisions), `var/` (models, detections, packages,
+databases), `.env` files, `deploy/incoming/`. They are git-ignored. Nothing is sent to a cloud service: face detection and caption reading run on
+your computer. The review package has only small thumbnails; the originals never leave the machine.
+
+A teammate gets the photos from the museum or the course (we do not redistribute images) and the cleaned-up work from the project owner as
+a private bundle over a private channel (`scripts/export_private_bundle.py`, never GitHub). See [docs/SHARING.md](docs/SHARING.md).
+
+## More documents
+
+[SETUP](docs/SETUP.md) · [SHARING](docs/SHARING.md) · [HOW_IT_WORKS](docs/HOW_IT_WORKS.md) · [ADMIN_GUIDE](docs/ADMIN_GUIDE.md) · [NAME_CLEANUP](docs/NAME_CLEANUP.md) ·
+[ALBUM_NAMES](docs/ALBUM_NAMES.md) · [REVIEW_WORKFLOW](docs/REVIEW_WORKFLOW.md) · [DEPLOY](docs/DEPLOY.md) · [SERVER_OPERATIONS](docs/SERVER_OPERATIONS.md) ·
+[ACCESSIBILITY](docs/ACCESSIBILITY.md) · [HANDOFF](docs/HANDOFF.md) (dated log of what was done and decided)

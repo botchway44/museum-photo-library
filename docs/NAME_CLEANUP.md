@@ -92,6 +92,8 @@ the ID and the search still finds the raw name, the label and the number. The ma
 
 ## Re-running
 
+`python scripts/run_pipeline.py --only name_cleanup leads_clean --redo` runs all of this in order (docs/SETUP.md). On a copy of the private folder it reproduced `mapping.json`, `applied.csv`, `review.csv`, `variants.csv` and the structured files byte for byte (2026-12-02). The judge outputs are inputs: they come from the private bundle (docs/SHARING.md).
+
 ```
 .venv/bin/python scripts/name_cleanup.py extract
 .venv/bin/python scripts/name_cleanup.py stage1        # writes stage1.csv, batches/in_NN.json, pass2/in.json
