@@ -41,9 +41,9 @@ Open http://127.0.0.1:8770/app/ and sign in with a login the command prints (rev
 
 ## Using the starter kit
 
-The **starter kit** is a private zip (about 88 MB) with the cleaned names, the decisions people made, and the slow computer steps already done, so you do not wait for face detection. It contains museum data. It comes **from the team's drive, never from GitHub**, and only named teammates get it. Do not upload it anywhere or paste it into an AI chat.
+The **starter kit** is a private zip (about 88 MB) with the cleaned names, the decisions people made, and the slow computer steps already done, so you do not wait for face detection. It contains museum data. It comes **from the team's drive (link in step 1), never from GitHub**, and only named teammates get it. Do not upload it anywhere or paste it into an AI chat.
 
-1. **Get the kit.** The team will send you the download link directly. Save `starter-kit-20261202.zip` into the repository root (the folder with this README). Check it downloaded whole:
+1. **Get the kit.** Download it from the team's drive: https://drive.google.com/file/d/17sU7Nk4tDCEGEZXviB_8fIHgaXJgF1-7/view?usp=sharing (you must be signed in with an account the owner shared it with). Save `starter-kit-20261202.zip` into the repository root (the folder with this README). Check it downloaded whole:
    ```sh
    shasum -a 256 starter-kit-20261202.zip
    ```
