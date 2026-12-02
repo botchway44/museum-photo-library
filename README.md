@@ -28,13 +28,13 @@ Open http://127.0.0.1:8770/app/ and sign in with a login the command prints (rev
 the demo data.
 
 **The real collection** (needs the museum photos and the team's private bundle, both obtained privately, see "What is never shared" and
-[docs/SHARING.md](docs/SHARING.md)): put the photo folder in the repository root, then
+[docs/SHARING.md](docs/SHARING.md)): put the museum archive (the `.zip`, or its unpacked folder) in the repository root, then
 
 ```sh
 just full path/to/private-bundle.zip
 ```
 
-That installs everything, imports the cleaned names and decisions, and runs every data step in order (steps already done are skipped; it
+That unpacks the archive if needed (after checking its checksum), installs everything, imports the cleaned names and decisions, and runs every data step in order (steps already done are skipped; it
 stops at the first problem and says what to do). The individual steps are in `scripts/run_pipeline.py --list`.
 
 ## Requirements

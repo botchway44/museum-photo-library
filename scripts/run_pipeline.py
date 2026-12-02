@@ -236,6 +236,37 @@ def run_cmd(argv, cwd) -> int:
     return subprocess.run(argv, cwd=str(cwd)).returncode
 
 
+def unpack_collection(dry: bool) -> None:
+    """If only the museum archive (.zip) is in the repository root, check its hash and unpack it here. The archive is only read."""
+    zp = ROOT / (COLLECTION_NAME + ".zip")
+    if COLLECTION.is_dir() or not zp.is_file():
+        return
+    import hashlib
+    import zipfile
+    if dry:
+        print("(dry run) would verify and unpack %s into the repository root" % zp.name)
+        return
+    sha_file = zp.with_name(zp.name + ".sha256")
+    if sha_file.is_file():
+        want = sha_file.read_text().split()[0]
+        h = hashlib.sha256()
+        with open(zp, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() != want:
+            raise SystemExit("The archive's checksum does not match %s. Get the file again; nothing was unpacked." % sha_file.name)
+        print("archive checksum ok")
+    else:
+        print("note: no .sha256 file next to the archive, so its checksum was not checked (expected value: docs/SETUP.md)")
+    with zipfile.ZipFile(zp) as z:
+        for n in z.namelist():
+            t = (ROOT / n).resolve()
+            if not str(t).startswith(str(ROOT.resolve()) + "/"):
+                raise SystemExit("The archive holds an unsafe path (%s); nothing was unpacked." % n)
+        print("unpacking the museum photos into the repository root ...")
+        z.extractall(ROOT)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     ap.add_argument("--list", action="store_true", help="list the steps and exit")
@@ -248,6 +279,7 @@ def main(argv=None) -> int:
     ap.add_argument("--review-data", default=REVIEW_DATA, help="data folder of the LOCAL review server to import into (default %(default)s)")
     a = ap.parse_args(argv)
 
+    unpack_collection(a.dry_run or a.list)
     steps = build_steps(a.package_date, a.review_data)
     names = [s.name for s in steps]
     for n in (a.start, a.stop, *(a.only or [])):
