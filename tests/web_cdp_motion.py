@@ -118,7 +118,7 @@ def run(c, rig):
     # ------------------------------------------------------------------ the badge pops (keyed by count)
     goto_ready(c, base, "/app/", "document.querySelector('#greeting')")
     b = c.ev("(function(){var e=document.querySelector('.kiosk-count');if(!e)return 'none';var cs=getComputedStyle(e);return {an:cs.animationName,bg:cs.backgroundColor,col:cs.color,bw:cs.borderTopWidth}})()")
-    check("the count badge is solid ink with white text and pops (mp-pop); no yellow", b == "none" or (b["an"] == "mp-pop" and b["bg"] == "rgb(17, 20, 24)" and b["col"] == "rgb(255, 255, 255)" and b["bw"] == "2px"), b)
+    check("the count badge is solid blue with white text and pops (mp-pop); no yellow", b == "none" or (b["an"] == "mp-pop" and b["bg"] == "rgb(26, 68, 189)" and b["col"] == "rgb(255, 255, 255)" and b["bw"] == "2px"), b)
 
     # ------------------------------------------------------------------ REDUCED MOTION
     c.send("Emulation.setEmulatedMedia", features=REDUCE)
