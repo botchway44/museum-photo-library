@@ -104,7 +104,7 @@ python -m unittest tests.test_private_bundle tests.test_run_pipeline tests.test_
 | `webapp/` | the React front end, built into `webapp/dist` and served at `/app/` |
 | `museum_backend/` | the first catalogue library and `museum-library` command (SQLite, import of originals) |
 | `deploy/` | Dockerfile, compose files, Caddy for a small server |
-| `docs/` | how it works, setup, sharing, admin guide, name clean-up, API notes, history (`HANDOFF.md`) |
+| `docs/` | start at `docs/README.md`: setup, how it works, sharing, admin guide, deploy; `reference/` (details), `archive/` (old plans) |
 | `tests/` | unit, server and browser tests (synthetic data only) |
 | `data/private/`, `var/` | YOUR private working data and outputs: git-ignored, never committed |
 
