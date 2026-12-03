@@ -1,6 +1,6 @@
 # Build plan — CV experiments
 
-Execution plan for docs/EXPERIMENTS.md. Each task is bounded, has acceptance criteria, and names its owner agent.
+Execution plan for docs/archive/EXPERIMENTS.md. Each task is bounded, has acceptance criteria, and names its owner agent.
 
 ## Roles
 

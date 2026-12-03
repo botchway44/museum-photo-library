@@ -88,7 +88,7 @@ You run it through Docker (a box that holds the server). Locally it is at http:/
 
 ## 8. The albums, in this package
 
-There are 7 album folders; 1,617 of the 2,140 photographs are in none. An album is context only: being filed together says nothing about who is in a photograph. The folder name is used as an ID and shown as a cleaned display name (`review_server/album_names.py`, `docs/ALBUM_NAMES.md`).
+There are 7 album folders; 1,617 of the 2,140 photographs are in none. An album is context only: being filed together says nothing about who is in a photograph. The folder name is used as an ID and shown as a cleaned display name (`review_server/album_names.py`, `docs/reference/ALBUM_NAMES.md`).
 
 ## 9. How it all fits together
 
@@ -113,10 +113,10 @@ museum photographs (your machine, untouched)
 - `docs/REPORT.md` – the project report (methods, data, results so far).
 - `docs/HANDOFF.md` – a dated log of what was built and why.
 - `docs/ADMIN_GUIDE.md` – running the server, accounts, packages.
-- `docs/SERVER_API_NOTES.md` – every server address and what it returns.
-- `docs/ACCESSIBILITY.md` – what was done for accessibility and what is not yet tested.
-- `docs/ALBUM_NAMES.md` – the album-name proposals waiting for confirmation.
-- `docs/VERIFIED_LABELS.md` – how human labels become the answer key.
+- `docs/reference/SERVER_API_NOTES.md` – every server address and what it returns.
+- `docs/reference/ACCESSIBILITY.md` – what was done for accessibility and what is not yet tested.
+- `docs/reference/ALBUM_NAMES.md` – the album-name proposals waiting for confirmation.
+- `docs/reference/VERIFIED_LABELS.md` – how human labels become the answer key.
 
 ## 11. Not done or not known yet
 

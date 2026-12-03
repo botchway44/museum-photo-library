@@ -8,7 +8,7 @@ Usage: .venv/bin/python scripts/pipeline/build_review_package.py [--seed 0] [--d
 Writes var/outputs/review_package/, var/outputs/museum-review-<date>.zip and
 var/outputs/review_package.config.json (version record kept OUTSIDE the zipped folder).
 
-Small first package (a short first ask; docs/REVIEW_WORKFLOW.md, "Small first package"):
+Small first package (a short first ask; docs/reference/REVIEW_WORKFLOW.md, "Small first package"):
   .venv/bin/python scripts/pipeline/build_review_package.py --small-first-ask [--seed 0] [--date YYYYMMDD]
 or the individual limits --pairs-limit N [--pair-strategy informative|random] --labels-limit N --dups-limit N --aliases-limit N --groups-limit N.
 A limited build writes to NEW names (var/outputs/review_package_small_<date>/, museum-review-small-<date>.zip,
@@ -175,7 +175,7 @@ def assemble(args):
     if args.limit:
         rows = rows[:args.limit]
     nc_report = None
-    if args.name_cleanup:  # safe name fixes (docs/NAME_CLEANUP.md): name_lead is replaced in memory, the original goes to name_lead_raw
+    if args.name_cleanup:  # safe name fixes (docs/reference/NAME_CLEANUP.md): name_lead is replaced in memory, the original goes to name_lead_raw
         nc_report = NC.apply_to_rows(rows, NC.load_mapping(args.name_cleanup), NC.load_meta(args.name_cleanup))
     valid = {r["image_id"] for r in rows}
     rowmap = {r["image_id"]: r for r in rows}

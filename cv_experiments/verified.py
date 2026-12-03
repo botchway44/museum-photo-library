@@ -2,7 +2,7 @@
 
 Inputs (all optional): review exports (pairs, 'Is the name right?', aliases, same-photograph), face-labelling exports of the web app
 (per-user annotation CSVs, the combined CSV, the suggestion log), filename leads (people_leads.csv) and typed captions
-(caption_names.csv). Rules, in one place (docs/VERIFIED_LABELS.md repeats them in plain language):
+(caption_names.csv). Rules, in one place (docs/reference/VERIFIED_LABELS.md repeats them in plain language):
 
 * A vote = one reviewer's identity for one face: a name typed in a face annotation (annotation_typed), an accepted suggestion
   (annotation_accepted), 'Is the name right?' confirm/correct (reviewer_label), or a 'Same person?' answer against a face whose

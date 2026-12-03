@@ -1,7 +1,7 @@
 """Name cleanup for file-name-derived names (`name_lead`): deterministic rules + judge records + safe-apply policy.
 
 Stage 1 (`stage1`): rules that never change letters inside a name, only junk around it, punctuation, whitespace and case.
-Stage 2 (the LLM judge, run by hand, see docs/NAME_CLEANUP.md): one JSON record per distinct string.
+Stage 2 (the LLM judge, run by hand, see docs/reference/NAME_CLEANUP.md): one JSON record per distinct string.
 Apply (`split_judgments`, `apply_to_rows`): only SAFE records change a name; everything else goes to a review table.
 
 Everything here works on plain strings. Nothing reads images. AI output is never ground truth: the mapping is a display

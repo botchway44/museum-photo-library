@@ -119,6 +119,6 @@ a private bundle over a private channel (`scripts/owner/export_private_bundle.py
 
 ## More documents
 
-[SETUP](docs/SETUP.md) · [SHARING](docs/SHARING.md) · [HOW_IT_WORKS](docs/HOW_IT_WORKS.md) · [ADMIN_GUIDE](docs/ADMIN_GUIDE.md) · [NAME_CLEANUP](docs/NAME_CLEANUP.md) ·
-[ALBUM_NAMES](docs/ALBUM_NAMES.md) · [REVIEW_WORKFLOW](docs/REVIEW_WORKFLOW.md) · [DEPLOY](docs/DEPLOY.md) · [SERVER_OPERATIONS](docs/SERVER_OPERATIONS.md) ·
-[ACCESSIBILITY](docs/ACCESSIBILITY.md) · [HANDOFF](docs/HANDOFF.md) (dated log of what was done and decided)
+[All docs](docs/README.md) · [SETUP](docs/SETUP.md) · [SHARING](docs/SHARING.md) · [HOW_IT_WORKS](docs/HOW_IT_WORKS.md) · [ADMIN_GUIDE](docs/ADMIN_GUIDE.md) · [NAME_CLEANUP](docs/reference/NAME_CLEANUP.md) ·
+[ALBUM_NAMES](docs/reference/ALBUM_NAMES.md) · [REVIEW_WORKFLOW](docs/reference/REVIEW_WORKFLOW.md) · [DEPLOY](docs/DEPLOY.md) · [SERVER_OPERATIONS](docs/reference/SERVER_OPERATIONS.md) ·
+[ACCESSIBILITY](docs/reference/ACCESSIBILITY.md) · [HANDOFF](docs/HANDOFF.md) (dated log of what was done and decided)

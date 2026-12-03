@@ -7,7 +7,7 @@ const L = E.meta;
 export interface Meta { type: string; text: string }
 
 export interface NamePerson { name?: string; title?: string; role_or_relation?: string; maiden_or_other_name?: string; position?: string; uncertain?: boolean }
-/** The structured record of a file name (docs/NAME_CLEANUP.md): who, what the picture shows, where, when, and the codes left out of the name. */
+/** The structured record of a file name (docs/reference/NAME_CLEANUP.md): who, what the picture shows, where, when, and the codes left out of the name. */
 export interface NameMeta {
   people?: NamePerson[]; is_group?: boolean; group_label?: string; event_or_subject?: string; place?: string; notes?: string; confidence?: string;
   dates?: {text: string; kind?: string}[]; catalog_ids?: string[]; counters?: string[]; folder_codes?: string[];

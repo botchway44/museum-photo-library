@@ -1,4 +1,4 @@
-"""Find similar faces from a photograph a reviewer uploads (OFF by default; see docs/PHOTO_SEARCH.md and docs/ADMIN_GUIDE.md).
+"""Find similar faces from a photograph a reviewer uploads (OFF by default; see docs/reference/PHOTO_SEARCH.md and docs/ADMIN_GUIDE.md).
 
 Pieces, all in memory and with no route code in here:
   * switch      `enabled()`: REVIEW_PHOTO_SEARCH=1 (settings.photo_search_env) AND the administrator's toggle in the database (app_settings

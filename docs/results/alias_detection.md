@@ -1,6 +1,6 @@
 # Name alias detection (task A8)
 
-Aggregate numbers only; the pair-level data is in data/private/ (person_alias_candidates.csv, person_aliases_auto.csv, person_alias_suggestions.csv). No LLM, no network. See docs/ALIASES.md.
+Aggregate numbers only; the pair-level data is in data/private/ (person_alias_candidates.csv, person_aliases_auto.csv, person_alias_suggestions.csv). No LLM, no network. See docs/reference/ALIASES.md.
 
 ## Inputs
 

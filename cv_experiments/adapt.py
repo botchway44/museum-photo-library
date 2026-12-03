@@ -1,6 +1,6 @@
 """Level-1 adapter on frozen face embeddings, plus the leakage-controlled evaluation around it.
 
-Everything here is numpy only (torch is not installed; see docs/ADAPTER.md for what it would add).
+Everything here is numpy only (torch is not installed; see docs/archive/ADAPTER.md for what it would add).
 The face model itself is never touched: an adapter is a centring vector and a linear map
 512 -> k followed by L2 normalisation, so any existing linking/eval code can use its output.
 

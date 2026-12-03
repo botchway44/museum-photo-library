@@ -1,4 +1,4 @@
-/** Shapes of the server's JSON (docs/SERVER_API_NOTES.md). Only what the front end reads is typed. */
+/** Shapes of the server's JSON (docs/reference/SERVER_API_NOTES.md). Only what the front end reads is typed. */
 
 export type Role = 'admin' | 'reviewer';
 

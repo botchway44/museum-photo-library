@@ -109,7 +109,7 @@ def write_report(path, n, ev, sens):
               n["sp_cos"], n["sp_geom"], n["n_sp1"], n["repro_cos"], n["repro_geom"], n["repro_aspect"], L.REPRO_MIN_FACE, L.REPRO_STEM_MAX_FACES, n["repro_phash"], n["n_sp2"], n["n_sp2_new"],
               n["n_same_photo_pairs"], n["n_same_photo_groups"], n["n_same_photo_images"], n["review_dir"],
               n["adj_cos"], n["adj_geom"], n["n_adjacent_pairs"]),
-          "- Label quality flags (not removed): %d keys with low mean intra-key cosine (label_conflicts.csv); %d alias suggestions for review (person_alias_suggestions.csv; the 'auto' ones are applied provisionally, see docs/ALIASES.md)." % (n["n_conflicts"], n["n_alias_sugg"]),
+          "- Label quality flags (not removed): %d keys with low mean intra-key cosine (label_conflicts.csv); %d alias suggestions for review (person_alias_suggestions.csv; the 'auto' ones are applied provisionally, see docs/reference/ALIASES.md)." % (n["n_conflicts"], n["n_alias_sugg"]),
           "- Suggestions: %d faces have >=1 suggestion; top-%d distinct people, max similarity per person" % (n["n_faces_with_sug"], k),
           "- Link threshold for face_links.csv: %.3f (cosine); face links: %d; image-level edges: %d (%d among images with <=%d faces)" % (
               n["threshold"], n["n_links"], n["n_edges"], n["n_edges_small"], SMALL_IMAGE_FACES), ""]

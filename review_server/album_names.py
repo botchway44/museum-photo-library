@@ -5,7 +5,7 @@ review_server/data/album_display_names.json {raw folder name: display name}; a m
 an object {"label": ..., "meta": [{"type": ..., "text": ...}]}. Nothing else is guessed: no spelling fixes; a trailing number leaves the label only through the mapping file and is always kept in `album_meta`.
 Metadata (`album_meta`, [{type, text}]) is derived from the raw name and never lost when a label is shortened: a trailing 4-digit number from
 1700 to 2030 is a `year`; any other trailing number is a `folder_code`. The shipped mapping file takes that number out of the label of three folders
-(the number stays in `album_meta` and in search); the raw name stays the ID. Proposals live in docs/ALBUM_NAMES.md and are applied only by editing the JSON file.
+(the number stays in `album_meta` and in search); the raw name stays the ID. Proposals live in docs/reference/ALBUM_NAMES.md and are applied only by editing the JSON file.
 The raw name is kept as secondary text and as a search term."""
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Train a Level-1 frozen-embedding adapter (task: adapter dry run). See docs/ADAPTER.md.
+"""Train a Level-1 frozen-embedding adapter (task: adapter dry run). See docs/archive/ADAPTER.md.
 
 Fits closed-form candidates on TRAIN persons only, picks hyperparameters on VALIDATION persons only,
 never reads TEST persons. Labels are weak filename leads (no alias merges). Pilot and blind images
@@ -46,14 +46,14 @@ def build_parser():
     ap.add_argument("--out-dir", default=str(v / "adapter"))
     ap.add_argument("--split-out", default=str(d / "adapter_split.json"))
     ap.add_argument("--stage2-augment", action="store_true",
-                    help="Stage 2 (domain adaptation with augmented crops): NOT IMPLEMENTED, see docs/ADAPTER.md section 6")
+                    help="Stage 2 (domain adaptation with augmented crops): NOT IMPLEMENTED, see docs/archive/ADAPTER.md section 6")
     return ap
 
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
     if a.stage2_augment:
-        print("--stage2-augment: not implemented. Design, cost and risks are in docs/ADAPTER.md (section 6). Nothing was run.")
+        print("--stage2-augment: not implemented. Design, cost and risks are in docs/archive/ADAPTER.md (section 6). Nothing was run.")
         return 2
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)

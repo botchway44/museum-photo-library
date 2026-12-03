@@ -117,7 +117,7 @@ The passwords given by `create-user`/`reset-password`, or typed, are checked aga
 .venv/bin/python scripts/analysis/merge_reviews.py --in-dir var/outputs/review_exports
 .venv/bin/python scripts/analysis/eval_reviews.py
 ```
-See `docs/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names and typed corrections: store them under `data/private/` or `var/` only. Exporting is recorded in the audit log (with `"safe": true/false`). Face-labelling exports (Admin page, per user and mode) go to `scripts/analysis/score_annotations.py` the same way, safe or raw. The local annotation page (`cv_experiments/js/annmath.js`) does not understand the safe variant: use the raw file if you want to load a server export back into the local tool.
+See `docs/reference/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names and typed corrections: store them under `data/private/` or `var/` only. Exporting is recorded in the audit log (with `"safe": true/false`). Face-labelling exports (Admin page, per user and mode) go to `scripts/analysis/score_annotations.py` the same way, safe or raw. The local annotation page (`cv_experiments/js/annmath.js`) does not understand the safe variant: use the raw file if you want to load a server export back into the local tool.
 
 ## Retention, purging and removing a person
 

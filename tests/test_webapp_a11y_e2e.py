@@ -1,4 +1,4 @@
-"""Accessibility scan of every screen and dialog of the React app (axe-core plus scripted checks, see web_cdp_a11y.py and docs/ACCESSIBILITY.md), landscape 1024x768 and
+"""Accessibility scan of every screen and dialog of the React app (axe-core plus scripted checks, see web_cdp_a11y.py and docs/reference/ACCESSIBILITY.md), landscape 1024x768 and
 portrait 768x1024, headless Chrome against the REAL review server with a synthetic package. Fails on any axe violation, an unnamed control, a target under 48 px, a control
 without a visible focus indicator, a toast without a live region, state shown by colour alone, a dialog that traps or loses focus, or an animation under reduced motion.
 Skipped without a built webapp/dist or webapp/node_modules/axe-core. Takes a few minutes; `A11Y_ONLY="Home,Browse"` limits it to screens whose name contains those words."""
@@ -21,7 +21,7 @@ if HAVE:
 
 BUILT = (ROOT / "webapp" / "dist" / "index.html").is_file() and (ROOT / "webapp" / "node_modules" / "axe-core" / "axe.min.js").is_file()
 
-# things the scan reports but that are decided, not defects (each is explained in docs/ACCESSIBILITY.md)
+# things the scan reports but that are decided, not defects (each is explained in docs/reference/ACCESSIBILITY.md)
 # the combobox caret: the list opens with the arrow keys (ARIA combobox pattern); the tile-size switch is a radio group: Tab reaches the chosen size, the arrow keys move to the other one
 KNOWN_NOT_IN_TAB_ORDER = {"BUTTON:Show known names", "BUTTON:Smaller tiles, more on the", "BUTTON:Larger tiles, fewer on the"}
 

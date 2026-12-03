@@ -1,8 +1,8 @@
 # Museum Review desktop shell (Electron)
 
-A locked-down window that loads the **hosted** review web app (`review_server/`). It adds no features of its own in v1. Plan: `docs/WEBAPP_PLAN.md` (phase W4).
+A locked-down window that loads the **hosted** review web app (`review_server/`). It adds no features of its own in v1. Plan: `docs/archive/WEBAPP_PLAN.md` (phase W4).
 
-## Differences from `docs/DESKTOP_CONTRACT.md`
+## Differences from `docs/archive/DESKTOP_CONTRACT.md`
 
 That older contract described a bundled local Python service on 127.0.0.1 with a per-launch token, a `/v1` API and a Python packaging gate. **None of that applies.** The newer decision (WEBAPP_PLAN.md) is a thin client for the hosted app, so:
 

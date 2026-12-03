@@ -122,7 +122,7 @@ def policy_reminder(path=None):
     return DEFAULT_POLICY_LINE
 
 
-# ---------- CSV (schema from docs/EXPERIMENTS.md; mirrors AnnMath.encodeCsv/decodeCsv) ----------
+# ---------- CSV (schema from docs/archive/EXPERIMENTS.md; mirrors AnnMath.encodeCsv/decodeCsv) ----------
 def fmt_num(v):
     if v in ("", None):
         return ""

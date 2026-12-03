@@ -58,7 +58,7 @@ Faces any reviewer marked unassessable are left out. A face a reviewer drew by h
 
 ## 4. How much data is enough
 
-The report says "insufficient data" for any rate with fewer than 20 items and prints no percentage. Recognition accuracy (leave-one-photograph-out top-1/top-5, person-level validation/test split with the threshold chosen on validation people only) needs at least **20 verified people with faces in 2 or more distinct source photographs**, counted on model-independent evidence; below that the report says it is unsupported and claims nothing. That is also the Phase C gate in `docs/BUILD_PLAN.md`. Even above it, intervals are optimistic (faces repeat within people), and the "test" half is a half of the verified people, not the project's frozen final test.
+The report says "insufficient data" for any rate with fewer than 20 items and prints no percentage. Recognition accuracy (leave-one-photograph-out top-1/top-5, person-level validation/test split with the threshold chosen on validation people only) needs at least **20 verified people with faces in 2 or more distinct source photographs**, counted on model-independent evidence; below that the report says it is unsupported and claims nothing. That is also the Phase C gate in `docs/archive/BUILD_PLAN.md`. Even above it, intervals are optimistic (faces repeat within people), and the "test" half is a half of the verified people, not the project's frozen final test.
 
 Read the headline (section 6 of the report) as counts: how many unidentified and album faces now have a verified identity, and how many suggestions for unlabelled faces were judged right by two agreeing reviewers.
 

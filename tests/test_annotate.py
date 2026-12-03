@@ -42,10 +42,10 @@ class TestCsv(unittest.TestCase):
             annotate.decode_rows("image_id,x\r\na,1\r\n")
 
     def test_schema_matches_docs(self):
-        """FIELDS (from annotation_schema.json) == the column list in docs/EXPERIMENTS.md == annmath.js FIELDS."""
-        docs = (ROOT / "docs" / "EXPERIMENTS.md").read_text()
+        """FIELDS (from annotation_schema.json) == the column list in docs/archive/EXPERIMENTS.md == annmath.js FIELDS."""
+        docs = (ROOT / "docs" / "archive" / "EXPERIMENTS.md").read_text()
         m = re.search(r"<!-- annotation-csv-columns -->\s*`([^`]+)`\s*<!-- /annotation-csv-columns -->", docs)
-        self.assertIsNotNone(m, "schema block missing from docs/EXPERIMENTS.md")
+        self.assertIsNotNone(m, "schema block missing from docs/archive/EXPERIMENTS.md")
         self.assertEqual(annotate.FIELDS, m.group(1).split(","))
         if NODE:
             r = subprocess.run([NODE, "-e", "console.log(JSON.stringify(require(process.argv[1]).FIELDS))",

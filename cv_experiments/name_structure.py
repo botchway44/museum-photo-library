@@ -1,4 +1,4 @@
-"""Structured, lossless name records (docs/NAME_CLEANUP.md).
+"""Structured, lossless name records (docs/reference/NAME_CLEANUP.md).
 
 One record per distinct name string: who is named (people[], titles, relations), what the picture shows (event_or_subject), where (place),
 dates, catalogue ids, counters, folder codes, a group label and notes. The record supersedes the typed fragments `[{type, text}]` of

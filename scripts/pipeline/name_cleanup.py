@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Name cleanup driver (docs/NAME_CLEANUP.md).
+"""Name cleanup driver (docs/reference/NAME_CLEANUP.md).
 
   extract   manifest.csv -> <dir>/distinct_raw.csv (raw, count)
   stage1    distinct_raw.csv -> <dir>/stage1.csv and judge batches <dir>/batches/in_NN.json (about 60 strings each)

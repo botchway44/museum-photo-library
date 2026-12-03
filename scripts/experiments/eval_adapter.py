@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Evaluate a trained adapter against the raw embeddings, same protocol for both. See docs/ADAPTER.md.
+"""Evaluate a trained adapter against the raw embeddings, same protocol for both. See docs/archive/ADAPTER.md.
 
 Default: held-out TEST persons from adapter_split.json (weak filename labels; the test split is
 evaluated once per adapter, a second run refuses unless --allow-retest, which is then flagged).

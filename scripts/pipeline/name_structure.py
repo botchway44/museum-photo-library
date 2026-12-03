@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Structured, lossless name records (docs/NAME_CLEANUP.md, section 'Structured names').
+"""Structured, lossless name records (docs/reference/NAME_CLEANUP.md, section 'Structured names').
 
   apply   structured_pass1.json (+ pass2/structured_out.json) -> structured_names.json, structured_names.csv, and the structured `meta`
           plus the extra display-name fixes in mapping.json / applied.csv / apply_log.json (run scripts/pipeline/name_cleanup.py apply first)

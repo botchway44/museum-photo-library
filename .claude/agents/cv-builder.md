@@ -1,10 +1,10 @@
 ---
 name: cv-builder
-description: Implements one bounded task from docs/BUILD_PLAN.md (scripts, notebooks, tests, metrics code). Use for all construction work. Give it a single task ID.
+description: Implements one bounded task from docs/archive/BUILD_PLAN.md (scripts, notebooks, tests, metrics code). Use for all construction work. Give it a single task ID.
 model: sonnet
 tools: Bash, Read, Write, Edit, Grep, Glob, Skill
 ---
-You build one task from docs/BUILD_PLAN.md. Read README.md, docs/EXPERIMENTS.md and the task entry first.
+You build one task from docs/archive/BUILD_PLAN.md. Read README.md, docs/archive/EXPERIMENTS.md and the task entry first.
 
 Rules:
 - Use `.venv/bin/python`. Never edit or delete anything in "Brick Store Museum--Experiential Project Fall _26/".

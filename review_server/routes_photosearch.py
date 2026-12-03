@@ -1,4 +1,4 @@
-"""Find similar faces from a photograph (upload-a-photo search). OFF by default; see review_server/photosearch.py and docs/PHOTO_SEARCH.md.
+"""Find similar faces from a photograph (upload-a-photo search). OFF by default; see review_server/photosearch.py and docs/reference/PHOTO_SEARCH.md.
 
 GET  /api/photo-search          reviewers: what the page needs (limits, notice, whether the engine and the gallery are ready). 404 while off.
 POST /api/photo-search          reviewers: ONE image as the raw request body (Content-Type image/* or application/octet-stream; its type is decided

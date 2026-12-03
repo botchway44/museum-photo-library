@@ -9,7 +9,7 @@ from cv_experiments import review_merge as RM
 from review_server.repo import LABEL_LIVE_ITEM
 
 TASKS = ("pair", "label", "dup", "alias")  # decision tasks with a queue
-TASK_ALIASES = {"same_person": "pair", "labels": "label", "dups": "dup", "aliases": "alias"}  # names used in docs/WEBAPP_PLAN.md
+TASK_ALIASES = {"same_person": "pair", "labels": "label", "dups": "dup", "aliases": "alias"}  # names used in docs/archive/WEBAPP_PLAN.md
 DECISIONS = {t: tuple(sorted(RM.VALID[t])) for t in TASKS}
 # fields of an item that are only returned with ?details=1 (and then logged as details_used)
 DETAIL_FIELDS = {"pair": ("score", "prov", "rank", "bin", "sn"), "dup": ("score", "src")}

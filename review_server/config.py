@@ -15,7 +15,7 @@ REVIEW_TRUSTED_IP_DAYS     an address that logged in as a user within this many 
 REVIEW_WEBAPP_DIR      folder with the built React front end (default <repo>/webapp/dist; served at /app/ only when it holds an index.html)
 REVIEW_HELP_CONTACT    optional one line shown on the Help page as 'who to contact' (for example a name and an email address; default empty)
 REVIEW_AUDIT_RETENTION_DAYS  `purge` deletes audit rows older than this (default 365)
-REVIEW_PHOTO_SEARCH    1 = the 'Find similar faces from a photo' feature MAY be switched on (default off; museum approval first, see docs/PHOTO_SEARCH.md).
+REVIEW_PHOTO_SEARCH    1 = the 'Find similar faces from a photo' feature MAY be switched on (default off; museum approval first, see docs/reference/PHOTO_SEARCH.md).
                        It still needs an administrator to switch it on (Admin page) and is a 404 for everybody until both are on
 REVIEW_PHOTO_SEARCH_MAX_MB / _MAX_MP   largest upload (default 8 MB) and largest decoded picture (default 36 megapixels)
 REVIEW_PHOTO_SEARCH_PER_HOUR           searches one person may start per hour (default 12; and 3 per minute)

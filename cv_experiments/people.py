@@ -13,7 +13,7 @@ lists them in data/private/person_aliases.csv (alias_key,canonical_key,note), wh
 build_people_leads applies when given. That file is never written by code. Since task A8 a detector
 (cv_experiments/aliases.py) also proposes PROVISIONAL merges in person_aliases_auto.csv; precedence is
 reviewer-rejected > reviewer-confirmed (person_aliases_confirmed.csv) > manual > auto, see resolve_aliases and
-docs/ALIASES.md. Auto merges are reversible (--no-aliases-auto).
+docs/reference/ALIASES.md. Auto merges are reversible (--no-aliases-auto).
 """
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Build the verified-label answer key from all reviewer output (task A7). See docs/VERIFIED_LABELS.md.
+"""Build the verified-label answer key from all reviewer output (task A7). See docs/reference/VERIFIED_LABELS.md.
 
 Reads (all optional): reviewer exports in --exports-dir (review CSV/JSON, per-user annotation CSVs, the combined annotation CSV, the suggestion log),
 people_leads.csv, caption_names.csv, the alias files (person_aliases_rejected > person_aliases_confirmed > person_aliases > person_aliases_auto),

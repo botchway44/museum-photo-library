@@ -170,7 +170,7 @@ class TestAuthzMatrix(ServerCase):
 
 class TestTasks(ServerCase):
     def test_queue_is_the_reviewer_share_order_and_deterministic(self):
-        # reviewer shares (docs/REVIEW_WORKFLOW.md): shared core first, then this reviewer's own hash order. The offline page keeps the old
+        # reviewer shares (docs/reference/REVIEW_WORKFLOW.md): shared core first, then this reviewer's own hash order. The offline page keeps the old
         # order (cv_experiments/review_build.queue_order, parity in tests/test_review_js.py); the hosted app uses tasks.reviewer_order.
         from review_server import tasks
         a = self.client_for("alice")
