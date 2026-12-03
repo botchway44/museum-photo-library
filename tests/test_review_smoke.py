@@ -15,12 +15,13 @@ from pathlib import Path
 
 import review_synth as S
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

@@ -20,4 +20,4 @@ The server needs the embeddings of the collection's faces, which are not in the 
 - The page keeps nothing in the browser (no storage, no URL): the preview is a canvas, dropped by Clear or by leaving. The text of the notice on the page and in Help: not kept, proposals only, only use photographs the museum allows.
 
 ## Checks
-`tests/test_server_photosearch.py` (39), `tests/test_server_relexport.py`, `tests/js/photosearchlogic.test.js`, `tests/test_web_photosearch_e2e.py` (Chrome), and on the real package `scripts/verify_photo_search_real.py <package.zip> <empty scratch dir> --real-engine` (every real face as a query, a leak scan for the blind subset with negative controls, then the package's own display pictures through the real engine).
+`tests/test_server_photosearch.py` (39), `tests/test_server_relexport.py`, `tests/js/photosearchlogic.test.js`, `tests/test_web_photosearch_e2e.py` (Chrome), and on the real package `scripts/experiments/verify_photo_search_real.py <package.zip> <empty scratch dir> --real-engine` (every real face as a query, a leak scan for the blind subset with negative controls, then the package's own display pictures through the real engine).

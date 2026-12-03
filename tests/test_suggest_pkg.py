@@ -1,4 +1,4 @@
-"""Builder side of the 'looks like' suggestions and the groups set (task A5): cv_experiments/suggest_pkg.py, scripts/build_groups_set.py and
+"""Builder side of the 'looks like' suggestions and the groups set (task A5): cv_experiments/suggest_pkg.py, scripts/pipeline/build_groups_set.py and
 the package builder, on the synthetic world of tests/review_synth.py. No real data."""
 import contextlib
 import csv
@@ -15,11 +15,12 @@ from PIL import Image
 import review_synth as S
 from cv_experiments import annotate, linking as L, people as P, suggest_pkg as SP
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

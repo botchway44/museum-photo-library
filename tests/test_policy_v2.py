@@ -1,5 +1,5 @@
 """Annotation policy v2 (task A5): mounted prints / cabinet cards / album-page photographs are NORMAL faces, only depicted objects in the
-scene are unassessable. The hash is always computed from the file, never pinned as a literal. Also scripts/build_groups_set.py."""
+scene are unassessable. The hash is always computed from the file, never pinned as a literal. Also scripts/pipeline/build_groups_set.py."""
 import contextlib
 import csv
 import hashlib
@@ -15,12 +15,13 @@ from PIL import Image
 
 from cv_experiments import annotate
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = ROOT / "docs" / "results" / "annotation_policy.md"
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

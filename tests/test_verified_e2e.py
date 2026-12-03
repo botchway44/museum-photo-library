@@ -1,6 +1,6 @@
 """Verified labels (task A7), end to end: four simulated reviewers (alice, bob, carol = rubber-stamper, dave = noisy) work in the REAL server
 (tests/annotate_helpers.py + server_helpers.py), every export format is downloaded exactly as the admin page would, then
-scripts/build_verified_labels.py and scripts/eval_verified.py run on the files. Synthetic data; every expected value is worked out in the comments.
+scripts/analysis/build_verified_labels.py and scripts/analysis/eval_verified.py run on the files. Synthetic data; every expected value is worked out in the comments.
 
 Faces (A = alice, B = bob, C = carol, D = dave; ctl = control suggestion, whose first candidate is the deliberately weak 'wanda weak'):
   ann03_0  A,B,C accept 'quentin sugg'                -> verified (A,B); C is flagged (accepted ann04_0, a control), so her answer weighs 0
@@ -35,6 +35,7 @@ from annotate_helpers import AnnotateCase, annotate_images, make_annotate_packag
 from review_server import packages
 from server_helpers import ServerCase
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 CONTROLS = ["ann04_0", "grp00_1"]
 PAIRS = [("Q01", "img00", "img07", "sug_unid", 1, "0.30-0.40"), ("Q02", "img01", "img08", "sug_unid", 1, "0.30-0.40"),
@@ -45,7 +46,7 @@ PAIRS = [("Q01", "img00", "img07", "sug_unid", 1, "0.30-0.40"), ("Q02", "img01",
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

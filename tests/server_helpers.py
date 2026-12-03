@@ -37,7 +37,7 @@ def jpeg_bytes(seed=0):
 
 
 def make_package(folder, package_id="abc123def456", n=12):
-    """Writes a miniature package in the layout of scripts/build_review_package.py. Returns the data dict."""
+    """Writes a miniature package in the layout of scripts/pipeline/build_review_package.py. Returns the data dict."""
     folder = Path(folder)
     (folder / "thumbs").mkdir(parents=True)
     (folder / "crops").mkdir()

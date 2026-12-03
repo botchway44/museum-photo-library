@@ -440,7 +440,7 @@ def export_rows(conn, pid, uid, username, mode, set_name=None):
 def export_csv(conn, clock, pid, user, mode, safe=False, set_name="pilot"):
     """The exact CSV of the local annotation page (same header lines, same columns), for one user, one mode and one set. The pilot
     file is unchanged (byte for byte). The groups file is the same format with `# set=groups`, the fingerprint of the groups boxes
-    and the page id of the groups image list: scripts/score_annotations.py reports it separately (non-random images).
+    and the page id of the groups image list: scripts/analysis/score_annotations.py reports it separately (non-random images).
     safe=True adds the header line `# excel_safe=1` and quotes formula-looking cells (cv_experiments/csvsafe.py)."""
     meta = meta_row(conn, pid)
     if set_name == "groups":

@@ -1,4 +1,4 @@
-"""Private bundle export / import (cv_experiments/private_bundle.py, scripts/export_private_bundle.py, scripts/import_private_bundle.py).
+"""Private bundle export / import (cv_experiments/private_bundle.py, scripts/owner/export_private_bundle.py, scripts/owner/import_private_bundle.py).
 Synthetic files in temp folders only; nothing under the real data/private/ is read or written."""
 import json
 import subprocess
@@ -205,7 +205,7 @@ class BundleTest(unittest.TestCase):
         self.assertEqual((dst / "data/private/guide/GUIDE.pdf").read_bytes(), b"%PDF-1.4 fake")
         self.assertIn("data/private/guide/GUIDE.pdf", r["written"])
         out2 = Path(self.tmp.name) / "g2.zip"
-        res = subprocess.run([sys.executable, "scripts/import_private_bundle.py", str(self.out), "--root", str(Path(self.tmp.name) / "gdst2")],
+        res = subprocess.run([sys.executable, "scripts/owner/import_private_bundle.py", str(self.out), "--root", str(Path(self.tmp.name) / "gdst2")],
                              capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("picture guide", res.stdout)
@@ -237,7 +237,7 @@ class BundleTest(unittest.TestCase):
 
     def test_kit_script_prints_private_notice(self):
         self.add_kit_files()
-        r = subprocess.run([sys.executable, "scripts/export_private_bundle.py", "--root", str(self.src), "--out", str(self.out), "--starter-kit"],
+        r = subprocess.run([sys.executable, "scripts/owner/export_private_bundle.py", "--root", str(self.src), "--out", str(self.out), "--starter-kit"],
                            capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("derived museum data", r.stdout)
@@ -246,14 +246,14 @@ class BundleTest(unittest.TestCase):
 
     def test_scripts_end_to_end(self):
         run = lambda *a: subprocess.run([sys.executable, *a], capture_output=True, text=True, cwd=ROOT)
-        r = run("scripts/export_private_bundle.py", "--root", str(self.src), "--out", str(self.out))
+        r = run("scripts/owner/export_private_bundle.py", "--root", str(self.src), "--out", str(self.out))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("never GitHub", r.stdout)
         dst = Path(self.tmp.name) / "dst4"
-        self.assertEqual(run("scripts/import_private_bundle.py", str(self.out), "--root", str(dst), "--verify-only").returncode, 0)
+        self.assertEqual(run("scripts/owner/import_private_bundle.py", str(self.out), "--root", str(dst), "--verify-only").returncode, 0)
         self.assertFalse(dst.exists())
-        self.assertEqual(run("scripts/import_private_bundle.py", str(self.out), "--root", str(dst)).returncode, 0)
-        r = run("scripts/import_private_bundle.py", str(self.out), "--root", str(dst))
+        self.assertEqual(run("scripts/owner/import_private_bundle.py", str(self.out), "--root", str(dst)).returncode, 0)
+        r = run("scripts/owner/import_private_bundle.py", str(self.out), "--root", str(dst))
         self.assertEqual(r.returncode, 2)
         self.assertIn("refusing to overwrite", r.stderr)
 

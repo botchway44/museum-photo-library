@@ -1,4 +1,4 @@
-"""Package import from the folder / zip written by scripts/build_review_package.py.
+"""Package import from the folder / zip written by scripts/pipeline/build_review_package.py.
 
 Only data.json item payloads, thumbs/*.jpg and crops/*.jpg are read; everything else in the source (index.html,
 data.js, README, ...) is ignored. Names are validated against strict patterns, zip entries with '..', absolute

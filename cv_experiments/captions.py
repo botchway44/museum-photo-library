@@ -71,7 +71,7 @@ def run_ocr_tool(tool, paths, timeout=900):
     """Run the OCR tool on image paths; returns {path: record} parsed from its JSONL output."""
     tool = Path(tool)
     if not tool.exists():
-        raise OcrUnavailable("OCR tool not built: %s (run scripts/read_captions.py --build)" % tool)
+        raise OcrUnavailable("OCR tool not built: %s (run scripts/pipeline/read_captions.py --build)" % tool)
     try:
         r = subprocess.run([str(tool)] + [str(p) for p in paths], capture_output=True, text=True,
                            timeout=timeout)
@@ -666,7 +666,7 @@ def _printed(r):
 
 def process_image(image, raw, gray, faces, params=None):
     """OCR raw record + oriented gray array + faces -> (rows, blocks, parsed_by_block, links, rejected).
-    Used by scripts/link_captions.py and by the tests."""
+    Used by scripts/pipeline/link_captions.py and by the tests."""
     blocks, rejected = detect_blocks(raw.get("lines", []), gray)
     parsed = {}
     for b in blocks:

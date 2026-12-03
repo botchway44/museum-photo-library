@@ -19,6 +19,7 @@ from server_helpers import PW, ServerCase, test_settings  # noqa: E402
 from review_server import cli, repo, retention, security  # noqa: E402
 from review_server.config import ConfigError, Settings  # noqa: E402
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -518,7 +519,7 @@ class TestBackupScriptsDoNotUseTmp(unittest.TestCase):
         chunk = os.urandom(1024 * 1024)
         for i in range(105):  # > 100 MB, incompressible enough that the archive is large too
             (data / "media" / "thumb" / ("f%03d.bin" % i)).write_bytes(chunk[:1024 * 1024 - i] + bytes([i]) * i)
-        r = self.run_script([str(ROOT / "scripts" / "backup_server.sh"), "--data-dir", str(data), "--out-dir", str(out)])
+        r = self.run_script([str(script_path("backup_server.sh")), "--data-dir", str(data), "--out-dir", str(out)])
         self.assertEqual(r.returncode, 0, r.stderr)
         archives = sorted(out.glob("review-backup-*.tar.gz"))
         self.assertEqual(len(archives), 1)
@@ -527,7 +528,7 @@ class TestBackupScriptsDoNotUseTmp(unittest.TestCase):
         data2 = self.t / "data2"
         data2.mkdir()
         (data2 / "old.txt").write_text("keep me aside")
-        r = self.run_script([str(ROOT / "scripts" / "restore_server.sh"), "--data-dir", str(data2), "--yes", str(archives[0])])
+        r = self.run_script([str(script_path("restore_server.sh")), "--data-dir", str(data2), "--yes", str(archives[0])])
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual([p.name for p in data2.iterdir() if p.name.startswith(".")], [], "restore staging left behind")
         got = sqlite3.connect(str(data2 / "review.sqlite3")).execute("SELECT x FROM t").fetchone()[0]
@@ -543,7 +544,7 @@ class TestBackupScriptsDoNotUseTmp(unittest.TestCase):
 
     def test_scripts_never_reference_tmp(self):
         for name in ("backup_server.sh", "restore_server.sh"):
-            text = (ROOT / "scripts" / name).read_text()
+            text = (script_path(name)).read_text()
             self.assertNotRegex("\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#")), r"mktemp[^\n]*(TMPDIR|/tmp)", name)
 
 

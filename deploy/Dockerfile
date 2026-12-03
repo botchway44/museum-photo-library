@@ -33,7 +33,7 @@ COPY cv_experiments ./cv_experiments
 COPY review_server ./review_server
 # The built front end only (static files, no node_modules, no sources); the server serves it at /app/ (REVIEW_WEBAPP_DIR, default /app/webapp/dist).
 COPY --from=webapp /w/dist ./webapp/dist
-COPY scripts/backup_server.sh scripts/restore_server.sh /app/scripts/
+COPY scripts/owner/backup_server.sh scripts/owner/restore_server.sh /app/scripts/
 USER reviewapp
 VOLUME ["/data", "/backups"]
 EXPOSE 8000

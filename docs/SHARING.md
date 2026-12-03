@@ -26,7 +26,7 @@ applied/review/variants lists, `mapping.json`, structured names), the album peop
 with its sha256 in `MANIFEST.json`, labelled "PRIVATE: museum data, share only with the project team over a private channel, never GitHub".
 
 ```sh
-python scripts/export_private_bundle.py                 # writes var/outputs/private-bundle-<date-time>.zip
+python scripts/owner/export_private_bundle.py                 # writes var/outputs/private-bundle-<date-time>.zip
 shasum -a 256 var/outputs/private-bundle-*.zip          # tell the receiver this value in a separate message
 ```
 
@@ -34,8 +34,8 @@ Send it over a private channel (an encrypted messenger, a private team drive tha
 GitHub, not email to a mailing list, not a public link. The receiver:
 
 ```sh
-python scripts/import_private_bundle.py private-bundle-....zip --verify-only   # hashes must match
-python scripts/import_private_bundle.py private-bundle-....zip                 # into data/private/; refuses to overwrite (--force moves old files aside)
+python scripts/owner/import_private_bundle.py private-bundle-....zip --verify-only   # hashes must match
+python scripts/owner/import_private_bundle.py private-bundle-....zip                 # into data/private/; refuses to overwrite (--force moves old files aside)
 python scripts/run_pipeline.py --list                                          # steps with existing outputs are skipped
 ```
 
@@ -47,7 +47,7 @@ tell them to keep it out of cloud folders.
 
 The default bundle is small and holds only the names and decisions. The **starter kit** is the same bundle plus the derived data of the slow
 steps, so a teammate does not have to run detection (10 to 30 minutes), the links, the aliases or the package build. Make it with `just kit`
-(or `python scripts/export_private_bundle.py --starter-kit --with-package`; `--yes` skips the question). About 88 MB, 2210 files. It also carries a private picture guide with real screenshots (`data/private/guide/GUIDE.pdf`; the import tells you where it is).
+(or `python scripts/owner/export_private_bundle.py --starter-kit --with-package`; `--yes` skips the question). About 88 MB, 2210 files. It also carries a private picture guide with real screenshots (`data/private/guide/GUIDE.pdf`; the import tells you where it is).
 
 | In the kit | Not in the kit |
 |---|---|

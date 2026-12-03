@@ -76,14 +76,14 @@ def main(argv=None):
     p = sub.add_parser("argon2-bench", help="time one password verification with the configured argon2 settings (run on the real server)")
     p.add_argument("--runs", type=int, default=10)
     p = sub.add_parser("import-package")
-    p.add_argument("source", help="package folder or zip from scripts/build_review_package.py")
+    p.add_argument("source", help="package folder or zip from scripts/pipeline/build_review_package.py")
     p.add_argument("--force", action="store_true")
     p = sub.add_parser("export")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--package-id")
     p.add_argument("--excel-safe", action="store_true", help="Excel-safe variant (header `# excel_safe=1`, formula-looking cells quoted); merge_reviews.py reads it too")
     p = sub.add_parser("import-gallery", help="photo search: write the face gallery of the ACTIVE package (blind subset left out) from an embeddings array and its index CSV")
-    p.add_argument("--embeddings", required=True, help="embeddings.npy (n x 512, unit length) written by scripts/run_detection.py")
+    p.add_argument("--embeddings", required=True, help="embeddings.npy (n x 512, unit length) written by scripts/pipeline/run_detection.py")
     p.add_argument("--index", required=True, help="embeddings_index.csv (embedding_index,face_id,image_id)")
     p = sub.add_parser("serve")
     p.add_argument("--host", default="127.0.0.1")
@@ -172,7 +172,7 @@ def main(argv=None):
         path = out / ("review-export-%s%s.csv" % (pid, "-excel-safe" if args.excel_safe else ""))
         path.write_text(export.to_csv(recs, safe=args.excel_safe), encoding="utf-8", newline="")
         os.chmod(path, 0o600)
-        print("wrote %d rows to %s (merge with: scripts/merge_reviews.py --in-dir %s)" % (len(recs), path, out))
+        print("wrote %d rows to %s (merge with: scripts/analysis/merge_reviews.py --in-dir %s)" % (len(recs), path, out))
     elif args.cmd == "import-gallery":
         import csv
         from review_server.routes_explore import Index

@@ -98,7 +98,7 @@ python -m unittest tests.test_private_bundle tests.test_run_pipeline tests.test_
 
 | Folder | What is in it |
 |---|---|
-| `scripts/` | command-line steps: `run_pipeline.py` (runs them all), `demo_server.py`, `build_*`, `export/import_private_bundle.py` |
+| `scripts/` | command-line steps. `run_pipeline.py` runs them all; `pipeline/` (the steps), `analysis/` (after reviewers answer), `owner/` (private bundle, server backup), `experiments/`; `demo_server.py`, `get_starter_kit.py` |
 | `cv_experiments/` | the library behind the scripts (manifest, duplicates, detection, linking, name clean-up, package builder) |
 | `review_server/` | the FastAPI server, database, API and login; `data/album_display_names.json` (committed) |
 | `webapp/` | the React front end, built into `webapp/dist` and served at `/app/` |
@@ -115,7 +115,7 @@ databases), `.env` files, `deploy/incoming/`. They are git-ignored. Nothing is s
 your computer. The review package has only small thumbnails; the originals never leave the machine.
 
 A teammate gets the photos from the museum or the course (we do not redistribute images) and the cleaned-up work from the project owner as
-a private bundle over a private channel (`scripts/export_private_bundle.py`, never GitHub). See [docs/SHARING.md](docs/SHARING.md).
+a private bundle over a private channel (`scripts/owner/export_private_bundle.py`, never GitHub). See [docs/SHARING.md](docs/SHARING.md).
 
 ## More documents
 

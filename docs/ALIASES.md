@@ -4,7 +4,7 @@ Filenames spell the same person in different ways: Gracie and Grace Thompson, Li
 
 ## What the detector looks at
 
-`scripts/detect_aliases.py` compares every pair of person names that came from filenames. For each pair it collects three kinds of evidence.
+`scripts/pipeline/detect_aliases.py` compares every pair of person names that came from filenames. For each pair it collects three kinds of evidence.
 
 1. **Name evidence.** A built-in list of old nicknames and short forms (Gracie/Grace, Will/Willie/William, Nat/Nathaniel, Sue/Susan, Kate/Katherine, Lizzie/Eliza/Elizabeth, Chas/Charles, Wm/William, Geo/George and many more). Titles (Mr, Mrs, Capt, Dr, Aunt, Uncle) are ignored, so is a middle name that is missing or only an initial. Small spelling slips (Gilpatric/Gilpatrick) count as weak evidence.
 2. **Surname rule.** The surname has to match. The only exception is the married-woman pattern, where a name itself shows both forms, for example "Olive Lord (Mrs Edward Morton)" and "Olive Morton". A "Mrs" name that carries a man's first name ("Mrs George Little") is a wife, so it is never matched with a man ("George Little").
@@ -39,15 +39,15 @@ All of these have the columns `alias_key,canonical_key,note`. The auto file has 
 
 ## Switching it off
 
-Provisional merges are on by default. Add `--no-aliases-auto` to `scripts/normalize_leads.py` and `scripts/build_links.py` to ignore the auto file. The outputs are then identical to the ones produced before this feature existed (the people list, links, suggestions and split files are byte-for-byte the same; checked on the real data). Deleting `person_aliases_auto.csv` has the same effect.
+Provisional merges are on by default. Add `--no-aliases-auto` to `scripts/pipeline/normalize_leads.py` and `scripts/pipeline/build_links.py` to ignore the auto file. The outputs are then identical to the ones produced before this feature existed (the people list, links, suggestions and split files are byte-for-byte the same; checked on the real data). Deleting `person_aliases_auto.csv` has the same effect.
 
 ## Order of the commands
 
 ```
-.venv/bin/python scripts/detect_aliases.py
-.venv/bin/python scripts/normalize_leads.py
-.venv/bin/python scripts/build_links.py
-.venv/bin/python scripts/render_links.py
+.venv/bin/python scripts/pipeline/detect_aliases.py
+.venv/bin/python scripts/pipeline/normalize_leads.py
+.venv/bin/python scripts/pipeline/build_links.py
+.venv/bin/python scripts/analysis/render_links.py
 ```
 
 `detect_aliases.py` reads the raw names (before any merging), so running it again after a merge gives the same answer. It keeps the earlier reviewer-suggested rows in the suggestions file and replaces only its own.

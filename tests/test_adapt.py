@@ -1,4 +1,4 @@
-"""Synthetic-data tests for cv_experiments/adapt.py and scripts/train_adapter.py / eval_adapter.py.
+"""Synthetic-data tests for cv_experiments/adapt.py and scripts/experiments/train_adapter.py / eval_adapter.py.
 No real data is read."""
 import contextlib
 import csv
@@ -14,11 +14,12 @@ import numpy as np
 from cv_experiments import adapt as A
 from cv_experiments import linking as L
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

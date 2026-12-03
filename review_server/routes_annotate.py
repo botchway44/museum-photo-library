@@ -251,7 +251,7 @@ def admin_export_combined(package_id: str | None = Query(None, max_length=40), s
 def admin_export_suggestions(package_id: str | None = Query(None, max_length=40), safe: int = Query(0, ge=0, le=1), conn=Depends(get_conn),
                              auth: Auth = Depends(admin)):
     """The 'looks like' answer log (columns suggested_keys, accepted_key, action, control, score_band, ...). Contains the hidden control
-    flag and the stored scores: admins only; read by scripts/score_suggestions.py."""
+    flag and the stored scores: admins only; read by scripts/analysis/score_suggestions.py."""
     pid, meta = _pkg_any(conn, package_id)
     text = store.export_suggestions(conn, auth.clock, pid, safe=bool(safe))
     repo.audit(conn, auth.clock, auth.username, "annotate_export", {"user": "*", "kind": "suggestions", "package_id": pid, "safe": bool(safe)}, auth.ip)

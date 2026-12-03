@@ -133,7 +133,7 @@ class GroupTests(Base):
         dec = self.root / "dec.csv"
         dec.write_text("image_id_a,image_id_b,decision\nb,a,confirm\nb,c,Confirm\nd,e,reject\nc,e,\n")
         out = self.root / "sg.csv"
-        r = subprocess.run([sys.executable, str(ROOT / "scripts/apply_dup_decisions.py"), "--manifest",
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/pipeline/apply_dup_decisions.py"), "--manifest",
                             str(man), "--decisions", str(dec), "--out", str(out)],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -145,7 +145,7 @@ class GroupTests(Base):
         scene(1).save(self.root / "imgs/p.png")
         scene(1).resize((160, 120)).save(self.root / "imgs/q.png")
         man = self.make_manifest({"p1": ("imgs/p.png", (320, 240)), "q1": ("imgs/q.png", (160, 120))})
-        r = subprocess.run([sys.executable, str(ROOT / "scripts/find_duplicates.py"), "--root", str(self.root),
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/pipeline/find_duplicates.py"), "--root", str(self.root),
                             "--manifest", str(man), "--out-csv", str(self.root / "c/dup_candidates.csv"),
                             "--decisions", str(self.root / "c/dup_decisions.csv"),
                             "--sheet-dir", str(self.root / "sh"), "--workers", "1"],
@@ -175,7 +175,7 @@ class GroupTests(Base):
         scene(1).save(self.root / "imgs/p.png")
         scene(1).resize((160, 120)).save(self.root / "imgs/q.png")
         man = self.make_manifest({"p1": ("imgs/p.png", (320, 240)), "q1": ("imgs/q.png", (160, 120))})
-        args = [sys.executable, str(ROOT / "scripts/find_duplicates.py"), "--root", str(self.root), "--manifest", str(man),
+        args = [sys.executable, str(ROOT / "scripts/pipeline/find_duplicates.py"), "--root", str(self.root), "--manifest", str(man),
                 "--out-csv", str(self.root / "c/dup_candidates.csv"), "--decisions", str(self.root / "c/dup_decisions.csv"),
                 "--sheet-dir", str(self.root / "sh"), "--workers", "1"]
         self.assertEqual(subprocess.run(args, capture_output=True, text=True).returncode, 0)

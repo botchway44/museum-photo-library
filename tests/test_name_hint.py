@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from cv_experiments import namehint as NH  # noqa: E402
@@ -21,7 +22,7 @@ NAMES = ["Grace Thompson", "Gracie Thompson", "Gracy Thompson", "grace thompson"
 
 
 def load_gen():
-    spec = importlib.util.spec_from_file_location("gen_name_tables", ROOT / "scripts" / "gen_name_tables.py")
+    spec = importlib.util.spec_from_file_location("gen_name_tables", script_path("gen_name_tables.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -53,12 +54,12 @@ class TestGeneratedTable(unittest.TestCase):
     def test_checked_in_oracle_nicknames_matches_the_generator(self):
         gen = load_gen()
         self.assertEqual((ROOT / "webapp" / "src" / "test" / "oracle" / "nicknames.cjs").read_text(encoding="utf-8"), gen.render(),
-                         "run: .venv/bin/python scripts/gen_name_tables.py")
+                         "run: .venv/bin/python scripts/pipeline/gen_name_tables.py")
 
     def test_checked_in_nicknames_ts_matches_the_generator(self):
         gen = load_gen()
         self.assertEqual((ROOT / "webapp" / "src" / "names" / "nicknames.generated.ts").read_text(encoding="utf-8"), gen.render_ts(),
-                         "run: .venv/bin/python scripts/gen_name_tables.py")
+                         "run: .venv/bin/python scripts/pipeline/gen_name_tables.py")
 
     def test_generator_is_deterministic_and_writes_a_config_record(self):
         gen = load_gen()
@@ -69,7 +70,7 @@ class TestGeneratedTable(unittest.TestCase):
             self.assertEqual(out.read_text(encoding="utf-8"), gen.render())
             self.assertEqual(ts.read_text(encoding="utf-8"), gen.render_ts())
             cfg = json.loads((Path(t) / "c.json").read_text())
-            self.assertEqual(cfg["script"], "scripts/gen_name_tables.py")
+            self.assertEqual(cfg["script"], "scripts/pipeline/gen_name_tables.py")
 
 
 @unittest.skipIf(NODE is None, "node not installed")

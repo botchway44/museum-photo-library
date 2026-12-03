@@ -35,7 +35,7 @@ The model's output is bundled into one **package** (a zip file, for example `mus
 - the review tasks (pairs to check, names to check),
 - small thumbnails.
 
-The package is built by `scripts/build_review_package.py`. Each build gets a new ID (a fingerprint of its contents).
+The package is built by `scripts/pipeline/build_review_package.py`. Each build gets a new ID (a fingerprint of its contents).
 **The original museum photographs never leave your machine and are never edited.**
 
 ## 4. The server: the middle layer

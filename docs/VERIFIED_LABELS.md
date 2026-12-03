@@ -11,8 +11,8 @@ All commands run from the project root with `.venv/bin/python`.
    - for every reviewer and both modes the face-labelling export (admin page, "annotations"), and the same with `set=groups` for the groups set;
    - **the suggestion log** (`suggestions.csv`). Always include it. Without it the script cannot tell a name a reviewer typed from a suggestion they accepted, cannot see who rubber-stamped controls, and says so (`assisted_votes_without_suggestion_log`). The combined export (`export-combined.csv`) also carries the answers and is enough for this purpose.
    Exports may overlap or repeat (the Excel-safe variant is understood, a later snapshot of an image replaces an earlier one); missing files are fine.
-2. **Build the answer key**: `.venv/bin/python scripts/build_verified_labels.py`
-3. **Measure**: `.venv/bin/python scripts/eval_verified.py` (writes `docs/results/verified_labels.md`, aggregate numbers only).
+2. **Build the answer key**: `.venv/bin/python scripts/analysis/build_verified_labels.py`
+3. **Measure**: `.venv/bin/python scripts/analysis/eval_verified.py` (writes `docs/results/verified_labels.md`, aggregate numbers only).
 4. Re-run both whenever new exports arrive; same inputs give byte-identical outputs.
 
 Useful options: `--exports-dir`, `--out-dir`, `--min-reviewers 2`, `--flag-min-control-accepts 1` (0 = never flag), `--no-confirmed-aliases`, `--no-auto-aliases`, `--emit-all-different`. Inputs it reads if present (never writes): `people_leads.csv`, `caption_names.csv`, `manifest.csv`, the alias files, `same_photo_pairs.csv`, `same_photo_confirmed.csv`, `dup_candidates.csv`/`dup_decisions.csv`, `var/outputs/embeddings_index.csv` (file-name leads count only for photographs with exactly one detected face) and `var/outputs/review_package/data.json` (which pair is a control, its score band and rank). Every run prints and records (`data/private/verified_labels.config.json`) which alias files were used, the input fingerprints and the counts.
@@ -64,7 +64,7 @@ Read the headline (section 6 of the report) as counts: how many unidentified and
 
 ## 5. Promoting aliases, and feeding the gallery
 
-- Aliases: `scripts/merge_reviews.py` writes `person_aliases_confirmed.csv` (reviewer-agreed "same person" for name pairs). The verified-label build already applies it (and says so) but never changes `person_aliases.csv`. To make an alias permanent, open `person_aliases_confirmed.csv`, check it, and copy the rows you accept into `person_aliases.csv` yourself; a pair you reject goes into `person_aliases_rejected.csv`, which overrides every other file. Auto (provisional) aliases are never promoted by these scripts.
+- Aliases: `scripts/analysis/merge_reviews.py` writes `person_aliases_confirmed.csv` (reviewer-agreed "same person" for name pairs). The verified-label build already applies it (and says so) but never changes `person_aliases.csv`. To make an alias permanent, open `person_aliases_confirmed.csv`, check it, and copy the rows you accept into `person_aliases.csv` yourself; a pair you reject goes into `person_aliases_rejected.csv`, which overrides every other file. Auto (provisional) aliases are never promoted by these scripts.
 - Gallery: `--use-verified` in `build_links.py` is out of scope. Instead `verified_gallery_leads.csv` is written in the `people_leads.csv` format (`person_key, display_name, kind, image_ids, source, album`, `source=verified`, only `verified` and `verified_by_source` faces) with the extra columns `face_ids`, `n_faces`, `n_independent_faces`, so a later change can read it and add the verified faces to the gallery (including faces of multi-face photographs, which `people_leads.csv` alone cannot express). Prefer the model-independent faces if the gallery is later evaluated.
 
 ## 6. Privacy and what is committed

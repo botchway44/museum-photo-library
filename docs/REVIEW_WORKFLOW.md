@@ -9,7 +9,7 @@ All commands run from the project root with `.venv/bin/python`.
 500 pairs is far too much to ask of a museum volunteer (about 3.5 hours at 25 s each). Build a small package for the first ask:
 
 ```
-.venv/bin/python scripts/build_review_package.py --small-first-ask --date 20261028
+.venv/bin/python scripts/pipeline/build_review_package.py --small-first-ask --date 20261028
 ```
 
 Preset (explicit limits override it): `--pairs-limit 50 --pair-strategy informative --labels-limit 30 --dups-limit 20 --aliases-limit 12 --groups-limit 10`. Choose your own sizes with those options: pairs 30-60 for a 15-25 minute ask, name check 20-40, same photograph 10-30, same name up to the whole pool (36), groups images 5-15 (face labelling takes minutes per image, not seconds; the 80-image pilot is never reduced). A limited build writes to NEW names (`var/outputs/review_package_small_<date>/`, `museum-review-small-<date>.zip`, `review_package_small_<date>.config.json`) and refuses to overwrite any of them; without limits nothing changes.
@@ -27,8 +27,8 @@ With two or more reviewers each person gets their own order of the pool (`review
 ## 1. Build the package
 
 ```
-.venv/bin/python scripts/build_review_package.py            # seed 0, today's date
-.venv/bin/python scripts/build_review_package.py --seed 1 --date 20261101 --n-unid-top 400
+.venv/bin/python scripts/pipeline/build_review_package.py            # seed 0, today's date
+.venv/bin/python scripts/pipeline/build_review_package.py --seed 1 --date 20261101 --n-unid-top 400
 ```
 
 Writes (all under the ignored `var/` folder):
@@ -41,7 +41,7 @@ The build only reads the museum image folder. It is deterministic: the same inpu
 
 Current build (seed 0, 2140 photos, package b632ffa37971, built 2026-10-26, policy v2, caption crops, task A6): zip 115.7 MB, folder 124.4 MB (target < 200 MB); 2140 thumbnails, 665 face crops (reference faces of the suggestions), plus the face-labelling section (146 display images: 80 pilot + 66 groups) and 15 caption crops (0.3 MB). The previous packages (16198dfed2c9 with the old policy hash, c5b7f70c4eaf before the caption crops) are superseded; the 80-image pilot, its blind subset and its detections fingerprint are unchanged. Sizes are tuned with `--thumb-max`, `--browse-thumb-max`, `--thumb-quality`.
 
-Options added for the hosted server (task W5a): `--annotate/--no-annotate` (default: include `annotate/annotate.json` and `annotate/images/` when every image of `data/private/pilot_v1_frozen.csv` is in the manifest and has a display copy in `var/outputs/annotate/images/`, which `scripts/build_annotation_page.py` writes), `--pilot`, `--blind-file`, `--annotate-images`, `--policy`, `--leads`, `--exclude-images` (default `data/private/blind_subset.csv`). The annotate section holds model boxes of the blind subset, so it is NOT in `data.js`/`index.html`, but it is in the zip: the zip built with it is for the server; for the offline fallback build with `--no-annotate`. **The 20 blind-subset images are left out of the pair, name, same-photograph and same-name tasks** (they would show model crops/boxes before the blind pass); they remain in Browse, where the server hides their boxes until the reviewer finishes them blind.
+Options added for the hosted server (task W5a): `--annotate/--no-annotate` (default: include `annotate/annotate.json` and `annotate/images/` when every image of `data/private/pilot_v1_frozen.csv` is in the manifest and has a display copy in `var/outputs/annotate/images/`, which `scripts/pipeline/build_annotation_page.py` writes), `--pilot`, `--blind-file`, `--annotate-images`, `--policy`, `--leads`, `--exclude-images` (default `data/private/blind_subset.csv`). The annotate section holds model boxes of the blind subset, so it is NOT in `data.js`/`index.html`, but it is in the zip: the zip built with it is for the server; for the offline fallback build with `--no-annotate`. **The 20 blind-subset images are left out of the pair, name, same-photograph and same-name tasks** (they would show model crops/boxes before the blind pass); they remain in Browse, where the server hides their boxes until the reviewer finishes them blind.
 
 Name leads: the label task now also covers photos in albums whose file names give a lead (album captions with four or more name tokens become 'group' captions, as in `people.py`), and every task shows "Album folder: <name>" next to a face/photo that comes from an album. Pair, name and alias items are built from the regenerated `people_leads.csv` / `face_suggestions.csv` / `person_alias_suggestions.csv` (album leads included).
 
@@ -76,12 +76,12 @@ Task notes:
 ### Groups set, suggestions and controls (task A5) and captions (task A6)
 
 ```
-.venv/bin/python scripts/read_captions.py --all              # OCR over every image (local, resumable; once)
-.venv/bin/python scripts/link_captions.py --seed 0           # data/private/caption_leads.csv
-.venv/bin/python scripts/build_caption_names.py              # data/private/caption_names.csv: typed-class captions only (5 faces now)
-.venv/bin/python scripts/build_groups_set.py                 # data/private/groups_set.csv + display copies of the groups images (66 now)
-.venv/bin/python scripts/build_annotation_page.py            # local pages (policy hash, pilot only)
-.venv/bin/python scripts/build_review_package.py --annotate  # package incl. groups set, suggestions, control list
+.venv/bin/python scripts/pipeline/read_captions.py --all              # OCR over every image (local, resumable; once)
+.venv/bin/python scripts/pipeline/link_captions.py --seed 0           # data/private/caption_leads.csv
+.venv/bin/python scripts/pipeline/build_caption_names.py              # data/private/caption_names.csv: typed-class captions only (5 faces now)
+.venv/bin/python scripts/pipeline/build_groups_set.py                 # data/private/groups_set.csv + display copies of the groups images (66 now)
+.venv/bin/python scripts/pipeline/build_annotation_page.py            # local pages (policy hash, pilot only)
+.venv/bin/python scripts/pipeline/build_review_package.py --annotate  # package incl. groups set, suggestions, control list
 ```
 
 `--groups` (default `data/private/groups_set.csv`; used when the file exists), `--suggest/--no-suggest`, `--suggest-control-frac` (0.15), `--caption-names` (optional OCR hook CSV `image_id,face_id,caption_name`, default `data/private/caption_names.csv`), `--caption-leads` (default `data/private/caption_leads.csv`: every captioned face of the annotate images gets a caption crop) and `--captions/--no-captions`. Suggestions are built only for faces of the annotate images; candidates come from `data/private/face_suggestions.csv` (reference faces of blind-subset photographs are never used); the control list is seeded by `--seed`; reference crops are added to `crops/`. The summary printed by the build and `var/outputs/review_package.config.json` list the counts (faces with suggestions, controls, filename suggestions, reference crops). Details: `docs/SERVER_API_NOTES.md`, "Looks like suggestions".
@@ -90,7 +90,7 @@ Task notes:
 
 **Caption names and caption crops (A6).** `data/private/caption_names.csv` holds ONLY typed-class captions (text class `typed_label`, link `linked`/`group`, kind `single`, a parsed name; one row per face, `source=caption`): 5 faces in 4 images, 3 of them in the annotate images. Handwriting, light-region/unlabelled text and ambiguous links never become a text suggestion. Every captioned face of the annotate images gets a crop of its caption block in the package (`annotate/captions/<image>_cap<N>.jpg`, at most 700 px wide): 15 faces, 11 images, 15 crop files, of which 5 are ambiguous links and 3 carry a typed name. The server delivers a crop, a caption name or a caption link for a blind-subset photograph only after the same reviewer has unlocked it. Caption names are NOT added to the gallery or `people_leads`; they are recorded as source `caption` and reach the verified labels only when a reviewer accepted them (`accepted_source=caption` in the suggestion log; the verified-labels builder decides what to do with those).
 
-Evaluation after people have labelled (admin export of the suggestion log): `scripts/score_suggestions.py` (acceptance rate, acceptance on controls = rubber-stamp rate, acceptance by score band). The groups set is scored separately by `scripts/score_annotations.py` (see the admin guide) and is not part of the detection baseline.
+Evaluation after people have labelled (admin export of the suggestion log): `scripts/analysis/score_suggestions.py` (acceptance rate, acceptance on controls = rubber-stamp rate, acceptance by score band). The groups set is scored separately by `scripts/analysis/score_annotations.py` (see the admin guide) and is not part of the detection baseline.
 
 ## 2. Send it to the team
 
@@ -107,8 +107,8 @@ Put every file you receive into one folder, for example `var/outputs/review_expo
 ## 4. Merge
 
 ```
-.venv/bin/python scripts/merge_reviews.py --in-dir var/outputs/review_exports
-.venv/bin/python scripts/merge_reviews.py --in-dir var/outputs/review_exports --min-reviewers 1   # exploratory
+.venv/bin/python scripts/analysis/merge_reviews.py --in-dir var/outputs/review_exports
+.venv/bin/python scripts/analysis/merge_reviews.py --in-dir var/outputs/review_exports --min-reviewers 1   # exploratory
 ```
 
 Writes into `data/private/` (ignored by git; all contain names or ids):
@@ -130,7 +130,7 @@ Agreement is reported as percent agreement and Cohen's kappa for each pair of re
 ## 5. Evaluate
 
 ```
-.venv/bin/python scripts/eval_reviews.py            # writes docs/results/review_feedback.md
+.venv/bin/python scripts/analysis/eval_reviews.py            # writes docs/results/review_feedback.md
 ```
 
 Reports, with Wilson 95% intervals and counts: (i) precision of "looks like" suggestions as judged by reviewers, Same / (Same + Different), by score band, by rank and by photo type; (ii) the share of control pairs judged Same (low-score and different-name controls); (iii) the share of file-name names judged Wrong; (iv) leave-one-photograph-out top-1/top-5 on reviewer-verified identities, only if at least 20 verified people each have faces in 2 or more distinct photographs under the `linking.py` exclusion rules (reviewer-confirmed same-exposure pairs are added to those exclusions), otherwise it states that recognition is unsupported. The report holds aggregate numbers only (no names, file names or paths) and says it reflects reviewer judgment on a sample.

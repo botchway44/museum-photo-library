@@ -4,7 +4,7 @@ Never automatic, never committed (var/ and data/private/ are git-ignored). It ho
 package (optional, --with-package) is the one exception to "no pictures": it carries small thumbnails of the photographs, so adding it is an
 explicit, separately confirmed choice.
 
-  export: scripts/export_private_bundle.py      import: scripts/import_private_bundle.py      docs/SHARING.md
+  export: scripts/owner/export_private_bundle.py      import: scripts/owner/import_private_bundle.py      docs/SHARING.md
 """
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ def build_bundle(out: Path, root: Path = ROOT, package: Path | None = None, now:
     readme = (LABEL + "\n\nThis zip holds cleaned-up names, the judge's and the curators' decisions, and (only if the manifest says\n"
               "contains_photo_thumbnails: true) a review package with small thumbnails of museum photographs.\n"
               "It holds no original photographs. It is for the project team only. Do not post it, commit it or put it in a shared drive.\n"
-              "Unpack it with:  python scripts/import_private_bundle.py <this file>\nSee docs/SHARING.md.\n")
+              "Unpack it with:  python scripts/owner/import_private_bundle.py <this file>\nSee docs/SHARING.md.\n")
     if starter_kit:
         readme += "\n" + KIT_NOTICE + "\nIt is a STARTER KIT: it lets the pipeline skip detection and the other slow steps. The museum photographs, the museum\n" \
                   "archive, the face model, databases, answers and accounts are NOT in it. Only named teammates, on a Northeastern drive, with\n" \

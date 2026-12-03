@@ -9,11 +9,12 @@ import importlib.util
 
 from cv_experiments import annotate, detscore
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_script():
-    spec = importlib.util.spec_from_file_location("score_annotations", ROOT / "scripts" / "score_annotations.py")
+    spec = importlib.util.spec_from_file_location("score_annotations", script_path("score_annotations.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from cv_experiments import pilot
+from script_path import script_path  # noqa: E402
 
 
 def synthetic(n=300):
@@ -141,7 +142,7 @@ class TestSelectPilotScript(unittest.TestCase):
         import io
         from contextlib import redirect_stderr, redirect_stdout
         from pathlib import Path as P
-        spec = importlib.util.spec_from_file_location("select_pilot", P(__file__).resolve().parent.parent / "scripts" / "select_pilot.py")
+        spec = importlib.util.spec_from_file_location("select_pilot", script_path("select_pilot.py"))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         d = self.d

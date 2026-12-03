@@ -13,6 +13,7 @@ from pathlib import Path
 from review_server import packages
 from server_helpers import ServerCase, jpeg_bytes, make_package
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -289,7 +290,7 @@ class TestRealBuilds(unittest.TestCase):
         import tempfile
         import review_synth as S
         import importlib.util as iu
-        sp = iu.spec_from_file_location("build_review_package", ROOT / "scripts" / "build_review_package.py")
+        sp = iu.spec_from_file_location("build_review_package", script_path("build_review_package.py"))
         build = iu.module_from_spec(sp)
         sp.loader.exec_module(build)
         with tempfile.TemporaryDirectory() as t:

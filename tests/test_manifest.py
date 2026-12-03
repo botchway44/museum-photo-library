@@ -10,6 +10,7 @@ from PIL import Image
 
 from cv_experiments.manifest import ALBUM_NAME_LEAD_ALBUMS, build, parse_album_lead, parse_name_lead, scan
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -171,7 +172,7 @@ class ManifestBuild(unittest.TestCase):
         outs = []
         for i in range(2):
             out = self.base / f"out{i}" / "manifest.csv"
-            subprocess.run([sys.executable, str(ROOT / "scripts" / "build_manifest.py"),
+            subprocess.run([sys.executable, str(script_path("build_manifest.py")),
                             "--root", str(self.root), "--out", str(out)],
                            check=True, capture_output=True)
             outs.append(out.read_bytes())

@@ -25,12 +25,12 @@ full bundle="":
     uv venv --python 3.11 .venv -q
     uv pip install -q -e ".[cv,web]"
     cd webapp && npm ci --no-audit --no-fund && npm run build
-    {{ if bundle != "" { ".venv/bin/python scripts/import_private_bundle.py " + bundle } else { "true" } }}
+    {{ if bundle != "" { ".venv/bin/python scripts/owner/import_private_bundle.py " + bundle } else { "true" } }}
     .venv/bin/python scripts/run_pipeline.py
 
 # Project owner only: pack the starter kit (derived data + the finished package) so a teammate can skip the slow steps. PRIVATE, see docs/SHARING.md
 kit *args:
-    .venv/bin/python scripts/export_private_bundle.py --starter-kit --with-package {{args}}
+    .venv/bin/python scripts/owner/export_private_bundle.py --starter-kit --with-package {{args}}
 
 # Run the checks
 test:

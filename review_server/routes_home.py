@@ -256,7 +256,7 @@ def _rate(k, n):
 
 def control_results(conn, pid):
     """Per reviewer: answers on 'control' faces (a deliberately weak first suggestion) and on ordinary faces, and how many of each were
-    accepted. Same definition as scripts/score_suggestions.py (action == 'accepted'). Counts only; no face or image ids."""
+    accepted. Same definition as scripts/analysis/score_suggestions.py (action == 'accepted'). Counts only; no face or image ids."""
     per = {}
     for r in conn.execute("""SELECT u.username, s.control, s.action, COUNT(*) AS n FROM annotation_suggest s JOIN users u ON u.id=s.user_id
                              WHERE s.package_id=? GROUP BY u.username, s.control, s.action""", (pid,)):

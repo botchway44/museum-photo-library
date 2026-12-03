@@ -1,4 +1,4 @@
-"""Evaluation of the model using ONLY verified labels (task A7). Pure logic; scripts/eval_verified.py does the I/O.
+"""Evaluation of the model using ONLY verified labels (task A7). Pure logic; scripts/analysis/eval_verified.py does the I/O.
 
 Everything is a measurement against reviewer-verified labels on a sample; Wilson intervals treat items as independent although faces repeat
 within people and reviewers repeat across items, so they are optimistic. Cells with fewer than MIN_CELL items print 'insufficient data'.

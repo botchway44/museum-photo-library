@@ -8,8 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("run_pipeline", ROOT / "scripts" / "run_pipeline.py")
+spec = importlib.util.spec_from_file_location("run_pipeline", script_path("run_pipeline.py"))
 RP = importlib.util.module_from_spec(spec)
 sys.modules["run_pipeline"] = RP
 spec.loader.exec_module(RP)
@@ -38,7 +39,7 @@ class PipelineTest(unittest.TestCase):
     def test_dry_run_redo_prints_exact_package_command(self):
         code, out = run("--dry-run", "--redo", "--only", "manifest", "name_cleanup", "leads_clean", "package", "import")
         self.assertEqual(code, 0)
-        self.assertIn("would run: python scripts/build_manifest.py --root 'Brick Store Museum--Experiential Project Fall _26'", out)
+        self.assertIn("would run: python scripts/pipeline/build_manifest.py --root 'Brick Store Museum--Experiential Project Fall _26'", out)
         for sub in ("name_cleanup.py extract", "name_cleanup.py stage1", "name_cleanup.py apply", "name_structure.py apply"):
             self.assertIn(sub, out)
         self.assertIn("normalize_leads.py --name-cleanup data/private/name_cleanup/mapping.json --out data/private/name_cleanup/people_leads_clean.csv", out)
@@ -174,7 +175,7 @@ class PipelineTest(unittest.TestCase):
             self.assertFalse((Path(t) / "ran.txt").exists())
 
     def test_never_writes_into_the_photo_folder(self):
-        src = (ROOT / "scripts" / "run_pipeline.py").read_text()
+        src = (script_path("run_pipeline.py")).read_text()
         self.assertNotIn("rmtree", src)
         self.assertNotIn("os.remove", src)
         self.assertNotIn("unlink", src)

@@ -43,8 +43,8 @@ NO_COLLECTION = ("The museum photo folder is missing: " + COLLECTION_NAME + "/ m
                  "  then unzip it in the repository root. This tool only reads it.")
 NO_PRIVATE = ("Missing private file: {rel}\n"
               "  Decisions made by people and judged names are not in git. Ask the project owner for the private bundle (made with\n"
-              "  scripts/export_private_bundle.py, sent over a private channel, never GitHub) and unpack it with:\n"
-              "      python scripts/import_private_bundle.py <bundle.zip>\n"
+              "  scripts/owner/export_private_bundle.py, sent over a private channel, never GitHub) and unpack it with:\n"
+              "      python scripts/owner/import_private_bundle.py <bundle.zip>\n"
               "  See docs/SHARING.md.")
 NO_MODEL = ("Face model files are missing ({rel}). Download them (about 280 MB, checksummed, one time):\n"
             "      python -m cv_experiments.env_check --download     (or run the step:  python scripts/run_pipeline.py --only model)")
@@ -76,7 +76,7 @@ def build_steps(package_date: str, review_data: str) -> list:
     zip_rel = "%s/museum-review-small-nb-%s.zip" % (OUT, package_date)
     # Exactly the flags of the current package (config of var/outputs/review_package_small_nb_20261116d: the --small-first-ask preset =
     # 50 pairs, informative strategy, 30 / 20 / 12 / 10 limits, plus --neighbors, the cleaned people table and the name mapping).
-    package = py("scripts/build_review_package.py", "--small-first-ask", "--neighbors", "--date", package_date,
+    package = py("scripts/pipeline/build_review_package.py", "--small-first-ask", "--neighbors", "--date", package_date,
                  "--leads", NC + "/people_leads_clean.csv", "--name-cleanup", NC + "/mapping.json")
     return [
         Step("check", "Check this computer (Python, Node, packages, photo folder, model). Changes nothing.", [], collection=True),
@@ -86,45 +86,45 @@ def build_steps(package_date: str, review_data: str) -> list:
              [py("-m", "cv_experiments.env_check", "--download")], outputs=["var/models/models/buffalo_l/det_10g.onnx"], collection=True, cv=True,
              note="needs the internet once, for the model only; no photo leaves this computer"),
         Step("manifest", "Read the photo folder: one row per photo (id, size, folder, name from the file name).",
-             [py("scripts/build_manifest.py", "--root", COLLECTION_NAME)], outputs=[PRIV + "/manifest.csv"], collection=True),
+             [py("scripts/pipeline/build_manifest.py", "--root", COLLECTION_NAME)], outputs=[PRIV + "/manifest.csv"], collection=True),
         Step("duplicates", "Find copies and near-copies of the same scan (proposals for people to confirm).",
-             [py("scripts/find_duplicates.py")], outputs=[PRIV + "/dup_candidates.csv"], collection=True, inputs=[PRIV + "/manifest.csv"]),
+             [py("scripts/pipeline/find_duplicates.py")], outputs=[PRIV + "/dup_candidates.csv"], collection=True, inputs=[PRIV + "/manifest.csv"]),
         Step("detect", "Find faces and compute face embeddings (InsightFace buffalo_l, on this computer).",
-             [py("scripts/run_detection.py")], outputs=[OUT + "/embeddings.npy", OUT + "/embeddings_index.csv"], collection=True, model=True, cv=True,
+             [py("scripts/pipeline/run_detection.py")], outputs=[OUT + "/embeddings.npy", OUT + "/embeddings_index.csv"], collection=True, model=True, cv=True,
              inputs=[PRIV + "/manifest.csv"], heavy="the slow step: about 10-30 minutes on a laptop CPU for 2140 photos; resumable"),
         Step("aliases", "Propose 'same person, different spelling' name pairs (provisional, nobody confirmed them).",
-             [py("scripts/detect_aliases.py")], outputs=[PRIV + "/person_aliases_auto.csv"], cv=True,
+             [py("scripts/pipeline/detect_aliases.py")], outputs=[PRIV + "/person_aliases_auto.csv"], cv=True,
              inputs=[PRIV + "/manifest.csv", OUT + "/embeddings.npy"]),
         Step("leads", "Turn file-name names into a people table (before the name clean-up).",
-             [py("scripts/normalize_leads.py")], outputs=[PRIV + "/people_leads.csv"], inputs=[PRIV + "/manifest.csv"]),
+             [py("scripts/pipeline/normalize_leads.py")], outputs=[PRIV + "/people_leads.csv"], inputs=[PRIV + "/manifest.csv"]),
         Step("links", "Face links and 'looks like' suggestions (proposals only). Report goes to var/, not into docs/.",
-             [py("scripts/build_links.py", "--report", OUT + "/poc_linking_report.md")],
+             [py("scripts/pipeline/build_links.py", "--report", OUT + "/poc_linking_report.md")],
              outputs=[PRIV + "/face_suggestions.csv", PRIV + "/link_edges.csv", PRIV + "/same_photo_pairs.csv"], cv=True,
              inputs=[OUT + "/embeddings.npy", PRIV + "/people_leads.csv", PRIV + "/dup_candidates.csv"]),
         Step("captions", "Read caption text on the photos with Apple Vision on this Mac (local OCR), link it to faces, list typed names.",
-             [py("scripts/read_captions.py", "--all", "--build"), py("scripts/link_captions.py", "--seed", "0"), py("scripts/build_caption_names.py")],
+             [py("scripts/pipeline/read_captions.py", "--all", "--build"), py("scripts/pipeline/link_captions.py", "--seed", "0"), py("scripts/pipeline/build_caption_names.py")],
              outputs=[PRIV + "/caption_leads.csv", PRIV + "/caption_names.csv"], collection=True, inputs=[PRIV + "/manifest.csv", OUT + "/detections"],
              heavy="macOS only (needs swiftc). Not needed if you imported the private bundle: it already holds caption_leads.csv and caption_names.csv"),
         Step("name_cleanup", "Name clean-up: rules, then apply the judged names with the safe-apply policy, then structured names.",
-             [py("scripts/name_cleanup.py", "extract"), py("scripts/name_cleanup.py", "stage1"), py("scripts/name_cleanup.py", "agree"),
-              py("scripts/name_cleanup.py", "apply"), py("scripts/name_structure.py", "agree"), py("scripts/name_structure.py", "apply")],
+             [py("scripts/pipeline/name_cleanup.py", "extract"), py("scripts/pipeline/name_cleanup.py", "stage1"), py("scripts/pipeline/name_cleanup.py", "agree"),
+              py("scripts/pipeline/name_cleanup.py", "apply"), py("scripts/pipeline/name_structure.py", "agree"), py("scripts/pipeline/name_structure.py", "apply")],
              outputs=[NC + "/mapping.json", NC + "/applied.csv", NC + "/structured_names.json"], inputs=[PRIV + "/manifest.csv"],
              private=[NC + "/batches/out_00.json", NC + "/pass2/out.json", NC + "/structured_pass1.json", NC + "/pass2/structured_out.json",
                       NC + "/decisions.csv"],
              note="the judged names (batches/out_*.json, structured_pass1.json) are LLM work saved as files; they come from the private bundle. "
                   "Re-run with --redo to prove mapping.json is reproduced from them"),
         Step("leads_clean", "People table from the cleaned names (written next to the others; the original table is not overwritten).",
-             [py("scripts/normalize_leads.py", "--name-cleanup", NC + "/mapping.json", "--out", NC + "/people_leads_clean.csv",
+             [py("scripts/pipeline/normalize_leads.py", "--name-cleanup", NC + "/mapping.json", "--out", NC + "/people_leads_clean.csv",
                  "--album-review", NC + "/album_leads_review_clean.csv")],
              outputs=[NC + "/people_leads_clean.csv"], inputs=[PRIV + "/manifest.csv", NC + "/mapping.json"]),
         Step("albums", "Check the album display names (review_server/data/album_display_names.json, in git) against the folders. Changes nothing.",
              [], inputs=[PRIV + "/manifest.csv"]),
         Step("pilot_pages", "Display copies (max 1600 px) of the 80 face-labelling pilot photos, for the face-labelling section.",
-             [py("scripts/build_annotation_page.py")], outputs=[OUT + "/annotate/annotate.config.json"], collection=True,
+             [py("scripts/pipeline/build_annotation_page.py")], outputs=[OUT + "/annotate/annotate.config.json"], collection=True,
              inputs=[PRIV + "/manifest.csv", OUT + "/detections"], private=[PRIV + "/pilot_v1_frozen.csv", PRIV + "/blind_subset.csv"],
              skip_if=[zip_rel], note="only feeds the review zip: skipped when that finished zip is already there (starter kit made with --with-package)"),
         Step("groups_set", "Choose the 'groups' face-labelling images by a fixed rule and write their display copies.",
-             [py("scripts/build_groups_set.py")], outputs=[PRIV + "/groups_set.csv"], collection=True,
+             [py("scripts/pipeline/build_groups_set.py")], outputs=[PRIV + "/groups_set.csv"], collection=True,
              inputs=[PRIV + "/manifest.csv", OUT + "/detections", PRIV + "/caption_leads.csv"],
              private=[PRIV + "/pilot_v1_frozen.csv", PRIV + "/blind_subset.csv"]),
         Step("package", "Build the review package (the small first ask + neighbours; blind images stay blind). New file names; never overwrites.",

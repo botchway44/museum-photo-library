@@ -1,5 +1,5 @@
 """End to end: annotations made through the API by two users (blind pass, unlock, assisted pass), exported by the admin as the local
-tool's CSV, scored by scripts/score_annotations.py UNCHANGED (assisted CSV + blind CSV + --blind-file), and the numbers checked
+tool's CSV, scored by scripts/analysis/score_annotations.py UNCHANGED (assisted CSV + blind CSV + --blind-file), and the numbers checked
 against values worked out by hand below. Synthetic data only."""
 import contextlib
 import importlib.util
@@ -11,6 +11,7 @@ from pathlib import Path
 from cv_experiments import annotate
 from annotate_helpers import AnnotateCase, POLICY
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 M0 = [10.0, 10.0, 100.0, 100.0]
 M1 = [200.0, 10.0, 100.0, 100.0]
@@ -20,7 +21,7 @@ M0_MOVED = [12.0, 12.0, 100.0, 100.0]  # IoU with M0 = 9604 / 10396 = 0.92: stil
 
 
 def load_scorer():
-    spec = importlib.util.spec_from_file_location("score_annotations", ROOT / "scripts" / "score_annotations.py")
+    spec = importlib.util.spec_from_file_location("score_annotations", script_path("score_annotations.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

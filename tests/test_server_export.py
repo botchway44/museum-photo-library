@@ -1,4 +1,4 @@
-"""Export parity: decisions made through the API for 3 users -> export CSV -> scripts/merge_reviews.py, compared with
+"""Export parity: decisions made through the API for 3 users -> export CSV -> scripts/analysis/merge_reviews.py, compared with
 the offline path (the same decisions written as the review page's own export files)."""
 import contextlib
 import csv
@@ -14,11 +14,12 @@ from cv_experiments import review_merge as RM
 from review_exports import rec, write_csv_export, write_json_export
 from server_helpers import ServerCase
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -151,7 +152,7 @@ class TestExportParity(ServerCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         files = list(out.glob("*.csv"))
         self.assertEqual(len(files), 1)
-        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "merge_reviews.py"), "--in-dir", str(out), "--out-dir", str(self.tmp / "m")],
+        r = subprocess.run([sys.executable, str(script_path("merge_reviews.py")), "--in-dir", str(out), "--out-dir", str(self.tmp / "m")],
                            capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("reviewers: 3", r.stdout)

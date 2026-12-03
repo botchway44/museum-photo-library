@@ -12,7 +12,7 @@ All are `docker compose exec app python -m review_server [--data-dir DIR] <comma
 | `create-user <name> [--role reviewer\|admin] [--display-name X] [--prompt]` | New user; without `--prompt` a random password is generated and printed once, change forced at first sign-in. |
 | `reset-password <name> [--prompt]` | New password (generated and printed once, or prompted); every session of that user is revoked and a change is forced. The policy also checks the user's stored display name. |
 | `import-package <zip or folder> [--force]` | Import a review package (see "Package import" below). |
-| `export --out-dir DIR [--package-id ID] [--excel-safe]` | Decisions as `review-export-<package>.csv` (mode 600), the file `scripts/merge_reviews.py` reads. `--excel-safe` writes `review-export-<package>-excel-safe.csv` (header `# excel_safe=1`, cells starting `=+-@` quoted) for opening in a spreadsheet; merge reads both identically. |
+| `export --out-dir DIR [--package-id ID] [--excel-safe]` | Decisions as `review-export-<package>.csv` (mode 600), the file `scripts/analysis/merge_reviews.py` reads. `--excel-safe` writes `review-export-<package>-excel-safe.csv` (header `# excel_safe=1`, cells starting `=+-@` quoted) for opening in a spreadsheet; merge reads both identically. |
 | `purge [--audit-days N] [--sessions] [--dry-run]` | Delete expired/idle sessions (with `--sessions`), old sign-in attempts and audit rows older than N days (default `REVIEW_AUDIT_RETENTION_DAYS`, 365). Never touches decisions, comments or annotations. Prints the counts. |
 | `delete-user <name> [--yes]` | Anonymise a user (`deleted-<id>`), keep their answers, remove sessions, attempts and the name from the audit log. Asks you to type `DELETE` unless `--yes`. Refuses the last active admin. |
 | `argon2-bench [--runs N]` | Median/max time of one password check with the configured argon2 settings; run on the production machine, target 100 to 300 ms. |
@@ -35,7 +35,7 @@ Photographs are served `Cache-Control: private, max-age=3600` (a person's browse
 
 ## Backups
 
-`scripts/backup_server.sh` makes one `review-backup-<UTC timestamp>.tar.gz` per run: an SQLite online backup of the database (taken with SQLite's backup API through python, so it is consistent while the app is running; the live file is never copied), a copy of the media folder, and a SHA-256 manifest. It checks the backup copy with `PRAGMA integrity_check`, writes files with mode 600 and keeps the newest N archives (default 14, `--keep N` or `BACKUP_KEEP`). It stages in a hidden directory on the backup volume (needs free space of about the media size plus the archive), not in `/tmp`, which is a 64 MB tmpfs in the container. The script is inside the app image and writes to the `review_backups` volume (`/backups`).
+`scripts/owner/backup_server.sh` makes one `review-backup-<UTC timestamp>.tar.gz` per run: an SQLite online backup of the database (taken with SQLite's backup API through python, so it is consistent while the app is running; the live file is never copied), a copy of the media folder, and a SHA-256 manifest. It checks the backup copy with `PRAGMA integrity_check`, writes files with mode 600 and keeps the newest N archives (default 14, `--keep N` or `BACKUP_KEEP`). It stages in a hidden directory on the backup volume (needs free space of about the media size plus the archive), not in `/tmp`, which is a 64 MB tmpfs in the container. The script is inside the app image and writes to the `review_backups` volume (`/backups`).
 
 Run once:
 ```
@@ -114,10 +114,10 @@ The passwords given by `create-user`/`reset-password`, or typed, are checked aga
 1. Admin page, Export: **Download for Excel (safe)** (or `GET /api/admin/export.csv?safe=1`) or **Download raw CSV (for scripts)** (`GET /api/admin/export.csv`) downloads a CSV with the same columns as the offline page's export. The safe file starts with `# excel_safe=1` and has a quote in front of every cell that begins with `=`, `+`, `-`, `@`, a tab or a line break, so a note like `=HYPERLINK(...)` cannot run as a spreadsheet formula; `merge_reviews.py` and `score_annotations.py` strip exactly that quote, but only from files that carry the header line, so both variants give identical results. Open only the safe one in Excel; never save a spreadsheet's re-export over the original.
 2. On your computer put it in a folder with any older exports and run, from the project root:
 ```
-.venv/bin/python scripts/merge_reviews.py --in-dir var/outputs/review_exports
-.venv/bin/python scripts/eval_reviews.py
+.venv/bin/python scripts/analysis/merge_reviews.py --in-dir var/outputs/review_exports
+.venv/bin/python scripts/analysis/eval_reviews.py
 ```
-See `docs/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names and typed corrections: store them under `data/private/` or `var/` only. Exporting is recorded in the audit log (with `"safe": true/false`). Face-labelling exports (Admin page, per user and mode) go to `scripts/score_annotations.py` the same way, safe or raw. The local annotation page (`cv_experiments/js/annmath.js`) does not understand the safe variant: use the raw file if you want to load a server export back into the local tool.
+See `docs/REVIEW_WORKFLOW.md` sections 4 and 5. Exports contain reviewer names and typed corrections: store them under `data/private/` or `var/` only. Exporting is recorded in the audit log (with `"safe": true/false`). Face-labelling exports (Admin page, per user and mode) go to `scripts/analysis/score_annotations.py` the same way, safe or raw. The local annotation page (`cv_experiments/js/annmath.js`) does not understand the safe variant: use the raw file if you want to load a server export back into the local tool.
 
 ## Retention, purging and removing a person
 

@@ -1,9 +1,9 @@
 """Annotation section of the hosted review package (task W5): everything the review server needs to run the face-labelling
 task for the frozen pilot, in the layout `annotate/annotate.json` + `annotate/images/<image_id>.jpg`.
 
-Display images are the <= 1600 px EXIF-oriented JPEG copies written by scripts/build_annotation_page.py (var/outputs/annotate/
+Display images are the <= 1600 px EXIF-oriented JPEG copies written by scripts/pipeline/build_annotation_page.py (var/outputs/annotate/
 images/). Model boxes are in ORIGINAL EXIF-oriented pixels, rounded exactly like the local annotation page (2 decimals box,
-4 decimals score), so the detections fingerprint equals the one the local page and scripts/score_annotations.py compute.
+4 decimals score), so the detections fingerprint equals the one the local page and scripts/analysis/score_annotations.py compute.
 The section is kept out of data.json / data.js on purpose: the offline review page must never carry the blind subset's boxes.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ def read_ids(path):
 
 
 def policy_record(policy_path):
-    """{text, sha256, line}. sha256 is of the file's bytes (what scripts/score_annotations.py compares); text is that exact
+    """{text, sha256, line}. sha256 is of the file's bytes (what scripts/analysis/score_annotations.py compares); text is that exact
     content decoded as UTF-8, so sha256(text.encode('utf-8')) reproduces it."""
     raw = Path(policy_path).read_bytes()
     return {"text": raw.decode("utf-8"), "sha256": hashlib.sha256(raw).hexdigest(), "line": annotate.policy_reminder(policy_path)}

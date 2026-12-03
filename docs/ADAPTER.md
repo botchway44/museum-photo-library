@@ -30,8 +30,8 @@ Gallery = the held-out people's faces only. Each face that has another face of t
 ## 4. Commands
 
 ```
-.venv/bin/python scripts/train_adapter.py [--seed 0] [--verified-labels data/private/verified_faces.csv]
-.venv/bin/python scripts/eval_adapter.py  [--verified-labels data/private/verified_faces.csv] [--n-boot 2000]
+.venv/bin/python scripts/experiments/train_adapter.py [--seed 0] [--verified-labels data/private/verified_faces.csv]
+.venv/bin/python scripts/experiments/eval_adapter.py  [--verified-labels data/private/verified_faces.csv] [--n-boot 2000]
 ```
 Outputs: `var/outputs/adapter/adapter.npz` (+ `.config.json`, `val_grid.csv`; git-ignored), `data/private/adapter_split.json`, `docs/results/adapter_experiment.md` (+ `.config.json`; aggregate only). With `--verified-labels`, the held-out set is the model-independent verified faces (status and independent_status verified or verified_by_source), the adapter must have been trained with the same flag (otherwise eval refuses), and the report is `adapter_experiment_verified.md`, clearly labelled. No verified labels exist yet, so that path is tested on synthetic data only.
 

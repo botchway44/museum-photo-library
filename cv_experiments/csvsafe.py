@@ -5,7 +5,7 @@ Default exports are the unmodified machine format. The safe variant is opt-in (s
   * prefixes ONE single quote to every data cell that starts with  =  +  -  @  TAB  CR  LF  (a spreadsheet then shows the cell
     as text instead of evaluating it) and also to every cell that already starts with a single quote, so removing exactly
     one leading quote gives back the original text for every possible cell.
-Readers (scripts/merge_reviews.py via cv_experiments.review_merge, scripts/score_annotations.py via cv_experiments.annotate)
+Readers (scripts/analysis/merge_reviews.py via cv_experiments.review_merge, scripts/analysis/score_annotations.py via cv_experiments.annotate)
 remove that one quote ONLY when the file carries the header line. A file without it is read as is, so a note that really
 starts with a quote is never altered.
 """

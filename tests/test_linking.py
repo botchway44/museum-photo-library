@@ -11,11 +11,12 @@ from cv_experiments.people import Lead, normalize_lead
 import importlib.util
 import sys
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -583,7 +584,7 @@ class TestRenderWeak(unittest.TestCase):
         self.assertFalse(chain["b"]["weak"])
         self.assertTrue(chain["c"]["weak"])   # path a-b-c contains the 0.45 link
         self.assertNotIn("d", chain)           # 3 hops: beyond the default max_hops=2
-        ap = [l for l in (ROOT / "scripts/render_links.py").read_text().splitlines() if "--max-hops" in l][0]
+        ap = [l for l in (ROOT / "scripts/analysis/render_links.py").read_text().splitlines() if "--max-hops" in l][0]
         self.assertIn("default=2", ap)
 
 

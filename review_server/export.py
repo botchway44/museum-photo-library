@@ -1,4 +1,4 @@
-"""Export CSV (identical columns to the offline page, consumed unchanged by scripts/merge_reviews.py) and agreement."""
+"""Export CSV (identical columns to the offline page, consumed unchanged by scripts/analysis/merge_reviews.py) and agreement."""
 from __future__ import annotations
 
 import csv
@@ -44,7 +44,7 @@ def export_records(conn, package_id=None):
 def to_csv(records, safe=False) -> str:
     """Default: the unmodified machine format (byte-compatible with the offline export). safe=True: the Excel-safe variant
     (cv_experiments/csvsafe.py): first line `# excel_safe=1`, cells starting with = + - @ TAB CR LF (or a quote) get one leading
-    quote; scripts/merge_reviews.py removes that quote again because of the header line."""
+    quote; scripts/analysis/merge_reviews.py removes that quote again because of the header line."""
     buf = io.StringIO()
     if safe:
         buf.write(csvsafe.MARKER + "\n")
@@ -60,7 +60,7 @@ def to_csv(records, safe=False) -> str:
 
 
 def agreement_report(conn):
-    """Same functions as scripts/merge_reviews.py, applied to the live decisions."""
+    """Same functions as scripts/analysis/merge_reviews.py, applied to the live decisions."""
     recs, _ = RM.dedupe_latest(export_records(conn))
     cons = RM.consensus(recs)
     status = {t: {} for t in RM.JUDGED_TASKS}

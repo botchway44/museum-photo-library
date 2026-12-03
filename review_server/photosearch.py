@@ -7,7 +7,7 @@ Pieces, all in memory and with no route code in here:
                 are ignored), the pixel count is read from the header and refused above a limit BEFORE any pixel is decoded, only the first frame
                 is read, Pillow's decompression-bomb warning is treated as an error, EXIF orientation is applied, and the picture is cut down
                 to MAX_EDGE. Every refusal is an `ImageError` with a fixed message (no input is echoed).
-  * engine      `InsightEngine`: the same insightface buffalo_l models as scripts/run_detection.py (SCRFD det_10g + ArcFace w600k_r50), CPU only,
+  * engine      `InsightEngine`: the same insightface buffalo_l models as scripts/pipeline/run_detection.py (SCRFD det_10g + ArcFace w600k_r50), CPU only,
                 loaded lazily on the first search. It is OPTIONAL: the default Docker image has no insightface/onnxruntime/model, then
                 `engine_status()` says why and the feature answers 503. Tests inject a fake engine (`app.state.photo_engine`).
   * gallery     `Gallery`: face embeddings of the active package, written by `python -m review_server import-gallery` into

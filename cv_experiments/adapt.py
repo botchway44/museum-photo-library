@@ -373,7 +373,7 @@ def reliability(ev):
 
 
 def read_verified_faces(path, face_ids):
-    """verified_faces.csv (scripts/build_verified_labels.py) -> (gallery, skipped counts, image_ids, person_keys).
+    """verified_faces.csv (scripts/analysis/build_verified_labels.py) -> (gallery, skipped counts, image_ids, person_keys).
     Only model-independent verified evidence counts: status AND independent_status in verified /
     verified_by_source. Faces not in the embedding index (hand-drawn '@reviewer' boxes) are skipped."""
     good = ("verified", "verified_by_source")

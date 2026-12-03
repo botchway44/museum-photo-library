@@ -2,8 +2,8 @@
 
 Everything here is deterministic given the inputs and a seed. Nothing is ground truth:
 suggestions are cosine similarities, names are filename leads. The reviewers' decisions
-(collected through the page built by scripts/build_review_package.py) are what become
-verified labels, via scripts/merge_reviews.py.
+(collected through the page built by scripts/pipeline/build_review_package.py) are what become
+verified labels, via scripts/analysis/merge_reviews.py.
 
 Hashing contract shared with cv_experiments/js/reviewlogic.js (parity is unit-tested):
   hash32(s) = fmix32(fnv1a32(utf8(s))),  u = hash32 / 2**32

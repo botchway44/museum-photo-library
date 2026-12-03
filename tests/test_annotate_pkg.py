@@ -1,4 +1,4 @@
-"""Annotate section of the review package: builder (cv_experiments/annotate_pkg.py + scripts/build_review_package.py), album leads in
+"""Annotate section of the review package: builder (cv_experiments/annotate_pkg.py + scripts/pipeline/build_review_package.py), album leads in
 the label task, album-folder context, exclusion of the blind subset from the review tasks, and import of the builder's output
 by the server. Synthetic data only."""
 import contextlib
@@ -16,11 +16,12 @@ from PIL import Image
 import review_synth as S
 from cv_experiments import annotate, annotate_pkg as AP, review_build as RB
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

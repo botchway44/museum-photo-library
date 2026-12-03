@@ -84,10 +84,10 @@ def main(argv=None) -> int:
     print("Checksum ok.")
 
     if (ROOT / "data" / "private" / "name_cleanup" / "mapping.json").exists():
-        print("The kit is already imported here (data/private/ has its files), so I skip the import. To replace those files use:\n  python scripts/import_private_bundle.py %s --force" % kit)
+        print("The kit is already imported here (data/private/ has its files), so I skip the import. To replace those files use:\n  python scripts/owner/import_private_bundle.py %s --force" % kit)
         r = subprocess.CompletedProcess([], 0)
     else:
-        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "import_private_bundle.py"), str(kit)], cwd=ROOT)
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "owner" / "import_private_bundle.py"), str(kit)], cwd=ROOT)
     if r.returncode != 0:
         print("\nThe import stopped (see above). If it says files already exist, the kit is probably imported already: run the next step directly:\n  python scripts/run_pipeline.py", file=sys.stderr)
         return r.returncode

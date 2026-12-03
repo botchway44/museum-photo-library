@@ -41,8 +41,8 @@ is alive: `curl http://127.0.0.1:8770/healthz`. Ctrl-C stops it and deletes the 
    The pipeline only reads this folder.
 2. **The private bundle** (cleaned names and the decisions people made), from the project owner over a private channel, never GitHub:
    ```sh
-   python scripts/import_private_bundle.py path/to/private-bundle-....zip --verify-only   # checks every hash
-   python scripts/import_private_bundle.py path/to/private-bundle-....zip                 # unpacks into data/private/
+   python scripts/owner/import_private_bundle.py path/to/private-bundle-....zip --verify-only   # checks every hash
+   python scripts/owner/import_private_bundle.py path/to/private-bundle-....zip                 # unpacks into data/private/
    ```
    It refuses to overwrite files you already have (`--force` moves the old ones aside). Without it, steps that need the judged names or the
    frozen pilot list stop with a message that says what is missing; the AI judging of names cannot be re-made by a script.

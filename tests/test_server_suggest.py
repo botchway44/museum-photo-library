@@ -12,12 +12,13 @@ from cv_experiments import annotate
 from review_server import packages
 from server_helpers import ServerCase
 
+from script_path import script_path  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 CONTROLS = ["ann04_0", "ann00_1", "grp00_1"]
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, script_path(name))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -410,7 +411,7 @@ class TestControlsAndExports(SuggestCase):
 
 
 class TestGroupsExcludedFromTheBaseline(SuggestCase):
-    """Annotations of both sets exported, scored by scripts/score_annotations.py: the groups set is reported separately and the
+    """Annotations of both sets exported, scored by scripts/analysis/score_annotations.py: the groups set is reported separately and the
     baseline numbers come from the pilot images only (also when a groups image sneaks into a pilot CSV)."""
 
     def setUp(self):

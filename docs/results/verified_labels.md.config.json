@@ -30,6 +30,6 @@
  },
  "min_cell": 20,
  "min_people": 20,
- "script": "scripts/eval_verified.py",
+ "script": "scripts/analysis/eval_verified.py",
  "version": "verified-labels-v1"
 }

@@ -307,7 +307,7 @@ class TestRestoreRefusesRunningApp(unittest.TestCase):
         db_.execute("INSERT INTO t VALUES (7)")
         db_.commit()
         db_.close()
-        r = self.run_sh(["scripts/backup_server.sh", "--data-dir", str(src), "--out-dir", str(out)])
+        r = self.run_sh(["scripts/owner/backup_server.sh", "--data-dir", str(src), "--out-dir", str(out)])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.archive = next(out.glob("review-backup-*.tar.gz"))
         self.data = self.t / "live"
@@ -324,7 +324,7 @@ class TestRestoreRefusesRunningApp(unittest.TestCase):
         return subprocess.run(["bash", str(ROOT / args[0])] + args[1:], capture_output=True, text=True, env=e, timeout=120, cwd=ROOT, input="", **kw)
 
     def restore(self, *extra, env=None):
-        return self.run_sh(["scripts/restore_server.sh", "--data-dir", str(self.data), "--yes", *extra, str(self.archive)], env=env)
+        return self.run_sh(["scripts/owner/restore_server.sh", "--data-dir", str(self.data), "--yes", *extra, str(self.archive)], env=env)
 
     def value(self):
         c = sqlite3.connect(str(self.data / "review.sqlite3"))
